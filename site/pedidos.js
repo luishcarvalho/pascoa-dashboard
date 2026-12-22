@@ -35,6 +35,17 @@ function getBaseUrl() {
   return document.querySelector("base")?.href ?? window.location.href.replace(/[^/]*$/, "");
 }
 
+// Escapa texto para uso em innerHTML (conteúdo e atributos entre aspas).
+// Aplique uma única vez, no ponto em que o dado entra no HTML.
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function setStatus(msg) {
   statusEl.textContent = msg;
 }
@@ -92,11 +103,11 @@ function sortIdx(arr, val) {
 const PRIV = "•••";
 
 function masked(val) {
-  return isLocked ? `<span class="priv">${PRIV}</span>` : (val || `<span style="color:var(--text3)">—</span>`);
+  return isLocked ? `<span class="priv">${PRIV}</span>` : plain(val);
 }
 
 function plain(val) {
-  return val || `<span style="color:var(--text3)">—</span>`;
+  return val ? escapeHtml(val) : `<span style="color:var(--text3)">—</span>`;
 }
 
 function faltanteCell(val) {
@@ -104,7 +115,7 @@ function faltanteCell(val) {
   if (!val || val === "R$ 0,00" || val === "R$ 0.00") {
     return `<span class="faltante-zero">R$ 0,00</span>`;
   }
-  return `<span class="faltante-pos">${val}</span>`;
+  return `<span class="faltante-pos">${escapeHtml(val)}</span>`;
 }
 
 function entregaBadge(tipo) {
@@ -122,11 +133,12 @@ const OBS_LIMIT = 10;
 function obsCell(val) {
   if (isLocked) return `<span class="priv">${PRIV}</span>`;
   if (!val) return `<span style="color:var(--text3)">—</span>`;
-  if (val.length <= OBS_LIMIT) return `<span class="obs-text">${val}</span>`;
+  if (val.length <= OBS_LIMIT) return `<span class="obs-text">${escapeHtml(val)}</span>`;
+  // Corta antes de escapar, para não partir uma entidade ao meio
   const preview = val.slice(0, OBS_LIMIT).trimEnd();
   return `<details class="obs-details">
-    <summary class="obs-summary">${preview}…</summary>
-    <span class="obs-full">${val}</span>
+    <summary class="obs-summary">${escapeHtml(preview)}…</summary>
+    <span class="obs-full">${escapeHtml(val)}</span>
   </details>`;
 }
 
@@ -162,7 +174,7 @@ function buildTable(pedidos) {
     const alt = groups[i] ? " group-alt" : "";
     const inf = infantilBadge(p.infantil);
     return `<tr class="${alt}">
-      <td><span class="pedido-num">${p.pedido || "—"}</span></td>
+      <td><span class="pedido-num">${escapeHtml(p.pedido || "—")}</span></td>
       <td>${masked(p.nome)}</td>
       <td>${plain(p.tipo)}</td>
       <td>${plain(p.recheio)}</td>
@@ -222,7 +234,7 @@ function renderDay(dia) {
   const statsEl = document.getElementById("pedidos-day-stats");
   if (statsEl) {
     statsEl.innerHTML =
-      `<div class="day-stat">Total <strong>${total}</strong></div>` +
+      `<div class="day-stat">Total <strong>${escapeHtml(total)}</strong></div>` +
       `<div class="day-stat">Entregas <strong>${totalEntregas}</strong></div>` +
       `<div class="day-stat">Retiradas <strong>${totalRetiradas}</strong></div>` +
       (!isLocked ? `<div class="day-stat">A receber <strong>${faltanteStr}</strong></div>` : "");
@@ -265,14 +277,14 @@ function renderDay(dia) {
       }
 
       turnosHtml += `<div class="turno-section">
-        <div class="turno-label">${turno}</div>
+        <div class="turno-label">${escapeHtml(turno)}</div>
         ${tiposHtml}
       </div>`;
     }
 
     html += `<div class="cidade-section">
       <div class="cidade-label">
-        ${cidade}
+        ${escapeHtml(cidade)}
         <span class="cidade-badge">${Object.values(turnos).reduce((s, t) =>
           s + Object.values(t).reduce((a, b) => a + b.length, 0), 0)} pedidos</span>
       </div>
@@ -298,7 +310,7 @@ async function loadPedidos(silent = false) {
     startTimeAgo();
 
     const days = payload.available_days ?? [];
-    daySelect.innerHTML = days.map(d => `<option value="${d}">${d}</option>`).join("");
+    daySelect.innerHTML = days.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
 
     if (days.length > 0) renderDay(days[0]);
     else contentEl.innerHTML = '<p class="empty-day">Nenhum pedido encontrado.</p>';
@@ -358,10 +370,10 @@ document.getElementById("btnPrint").addEventListener("click", () => {
     h.className = "turno-page-header";
     h.innerHTML =
       `<div class="turno-page-header-top">` +
-        `<span class="print-header-title">Pedidos · ${dia}</span>` +
+        `<span class="print-header-title">Pedidos · ${escapeHtml(dia)}</span>` +
         `<span class="print-header-sub">Páscoa 2026</span>` +
       `</div>` +
-      (cidade ? `<div class="turno-page-cidade">${cidade}</div>` : "");
+      (cidade ? `<div class="turno-page-cidade">${escapeHtml(cidade)}</div>` : "");
     section.insertBefore(h, section.firstChild);
 
     if (idx > 0) section.classList.add("print-page-break");
