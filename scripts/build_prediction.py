@@ -1,7 +1,7 @@
 """
 build_prediction.py
 Gera dist/data/prediction.json com predição bayesiana de ingredientes para Páscoa 2026.
-Combina histórico de 2024/2025 com dados atuais via regressão beta ponderada + Monte Carlo.
+Combina histórico de 2024/2025 com dados atuais via Dirichlet/Beta ponderadas por ano + Monte Carlo.
 """
 
 import json
@@ -230,6 +230,44 @@ def extract_counts(df: pd.DataFrame) -> tuple[int, dict, int, dict]:
     return len(valid), counts, n_colher, doc_counts
 
 
+# ── MODELO ────────────────────────────────────────────────────────────────────
+
+def dirichlet_alpha(
+    counts_por_ano: dict[int, dict[str, int]],
+    weights: dict[int, float],
+    categorias: list[str],
+) -> np.ndarray:
+    """Alpha da posterior: 1 + soma(peso do ano x contagem), na ordem de categorias."""
+    return np.array([
+        1.0 + sum(weights[y] * counts.get(c, 0) for y, counts in counts_por_ano.items())
+        for c in categorias
+    ])
+
+
+def marginais_beta(categorias: list[str], alpha: np.ndarray) -> dict:
+    """Marginal de cada categoria na Dirichlet: Beta(alpha_i, soma(alpha) - alpha_i)."""
+    total = float(alpha.sum())
+    params = {}
+    for c, a in zip(categorias, alpha.tolist()):
+        b    = total - a
+        mean = a / total
+        var  = (a * b) / (total ** 2 * (total + 1))
+        params[c] = {
+            "alpha": round(a, 3),
+            "beta":  round(b, 3),
+            "mean":  round(mean, 4),
+            "std":   round(math.sqrt(var), 4),
+        }
+    return params
+
+
+def proporcao_com_docinho(year_stats: dict, weights: dict[int, float]) -> float:
+    """Proporção de pedidos com docinho, ponderada por ano; 0.0 sem pedidos."""
+    com_doc = sum(weights[y] * sum(s["doc_counts"].values()) for y, s in year_stats.items())
+    total   = sum(weights[y] * s["total"] for y, s in year_stats.items())
+    return com_doc / total if total else 0.0
+
+
 # ── MAIN ──────────────────────────────────────────────────────────────────────
 
 def main() -> None:
@@ -250,29 +288,19 @@ def main() -> None:
         total, counts, n_colher, doc_counts = extract_counts(df)
         year_stats[y] = {"total": total, "counts": counts, "n_colher": n_colher, "doc_counts": doc_counts}
 
-    # ── Beta bayesiano por recheio ─────────────────────────────────────────────
-    beta_params: dict = {}
-    historico:   dict = {}
+    # ── Dirichlet por recheio ──────────────────────────────────────────────────
+    alpha_rec = dirichlet_alpha(
+        {y: s["counts"] for y, s in year_stats.items()}, weights, RECHEIOS
+    )
+    beta_params = marginais_beta(RECHEIOS, alpha_rec)
 
+    historico: dict = {}
     for r in RECHEIOS:
-        alpha, beta_ = 1.0, 1.0
         historico[r] = {}
         for y in years_order:
-            stats = year_stats[y]
-            w     = weights[y]
-            cnt   = stats["counts"].get(r, 0)
-            tot   = stats["total"]
+            cnt = year_stats[y]["counts"].get(r, 0)
+            tot = year_stats[y]["total"]
             historico[r][str(y)] = round(cnt / tot * 100, 1) if tot else 0.0
-            alpha  += w * cnt
-            beta_  += w * (tot - cnt)
-        mean = alpha / (alpha + beta_)
-        var  = (alpha * beta_) / ((alpha + beta_) ** 2 * (alpha + beta_ + 1))
-        beta_params[r] = {
-            "alpha": round(alpha, 3),
-            "beta":  round(beta_, 3),
-            "mean":  round(mean, 4),
-            "std":   round(math.sqrt(var), 4),
-        }
 
     # ── Beta para proporção Colher ─────────────────────────────────────────────
     alpha_c, beta_c = 1.0, 1.0
@@ -283,50 +311,24 @@ def main() -> None:
         beta_c  += w * (stats["total"] - stats["n_colher"])
     p_colher_mean = alpha_c / (alpha_c + beta_c)
 
-    # ── Beta bayesiano por tipo de docinho ────────────────────────────────────
-    beta_params_doc: dict = {}
-    for t in DOCINHO_TIPOS:
-        alpha_d, beta_d = 1.0, 1.0
-        for y in years_order:
-            stats  = year_stats[y]
-            w      = weights[y]
-            cnt    = stats["doc_counts"].get(t, 0)
-            # total de docinhos pedidos (excluindo "sem docinho" / None)
-            tot_doc = sum(stats["doc_counts"].values())
-            alpha_d += w * cnt
-            beta_d  += w * max(tot_doc - cnt, 0)
-        mean_d = alpha_d / (alpha_d + beta_d)
-        var_d  = (alpha_d * beta_d) / ((alpha_d + beta_d) ** 2 * (alpha_d + beta_d + 1))
-        beta_params_doc[t] = {
-            "alpha": round(alpha_d, 3),
-            "beta":  round(beta_d,  3),
-            "mean":  round(mean_d,  4),
-            "std":   round(math.sqrt(var_d), 4),
-        }
+    # ── Dirichlet por tipo de docinho ─────────────────────────────────────────
+    alpha_doc = dirichlet_alpha(
+        {y: s["doc_counts"] for y, s in year_stats.items()}, weights, DOCINHO_TIPOS
+    )
+    beta_params_doc = marginais_beta(DOCINHO_TIPOS, alpha_doc)
 
     # ── Monte Carlo (amostras únicas reutilizadas por target) ─────────────────
-    alphas_arr = np.array([beta_params[r]["alpha"] for r in RECHEIOS])
-    betas_arr  = np.array([beta_params[r]["beta"]  for r in RECHEIOS])
-
-    # (N_SIM, n_recheios) — proporções normalizadas
-    x_rec = rng.beta(alphas_arr, betas_arr, size=(N_SIM, len(RECHEIOS)))
-    p_rec = x_rec / x_rec.sum(axis=1, keepdims=True)
+    # (N_SIM, n_recheios) — cada linha soma 1
+    p_rec = rng.dirichlet(alpha_rec, size=N_SIM)
 
     # (N_SIM,) — proporção Colher
     p_col = rng.beta(alpha_c, beta_c, size=N_SIM)
 
-    # (N_SIM, n_tipos_docinho) — proporções normalizadas de docinhos
-    alphas_doc = np.array([beta_params_doc[t]["alpha"] for t in DOCINHO_TIPOS])
-    betas_doc  = np.array([beta_params_doc[t]["beta"]  for t in DOCINHO_TIPOS])
-    x_doc = rng.beta(alphas_doc, betas_doc, size=(N_SIM, len(DOCINHO_TIPOS)))
-    p_doc = x_doc / x_doc.sum(axis=1, keepdims=True)
+    # (N_SIM, n_tipos_docinho) — cada linha soma 1
+    p_doc = rng.dirichlet(alpha_doc, size=N_SIM)
 
-    # Proporção histórica de pedidos COM docinho (qualquer tipo) — constante
-    tot_doc_hist = sum(
-        sum(year_stats[y]["doc_counts"].values()) for y in years_order
-    )
-    tot_ov_hist  = sum(year_stats[y]["total"] for y in years_order)
-    p_tem_doc    = tot_doc_hist / max(tot_ov_hist, 1)
+    # Proporção de pedidos COM docinho (qualquer tipo) — constante
+    p_tem_doc = proporcao_com_docinho(year_stats, weights)
 
     scenarios: dict = {}
 
