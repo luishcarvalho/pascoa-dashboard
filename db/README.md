@@ -1,0 +1,34 @@
+# Banco de dados (Cloudflare D1)
+
+| Arquivo | Conteúdo |
+|---|---|
+| `migrations/0001_esquema.sql` | Tabelas, índices e views |
+| `migrations/0002_catalogo.sql` | Catálogo: recheios, docinhos, receitas, consumo por ovo, preços |
+| `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
+| `validar.py` | Confere totais, paridade com o dashboard antigo e integridade do catálogo |
+
+## Modelo
+
+- **cliente** → **pedido** (dia, turno, entrega/retirada, taxa) → **itens** (um por ovo) → **pagamentos**.
+- *Recebido* e *faltante* não são digitados: a view `v_pedidos_saldo` calcula `itens + taxa − pagamentos`.
+- Os ingredientes saem do catálogo. A tabela `consumo` diz quanto um ovo gasta de cada receita ou ingrediente, conforme o recheio, o docinho e o chocolate escolhidos. As views `v_item_componentes` e `v_item_ingredientes` fazem as contas.
+- Dinheiro é guardado em centavos e as datas em ISO (`AAAA-MM-DD`).
+
+## Comandos
+
+```bash
+# criar/atualizar o esquema
+wrangler d1 migrations apply pascoa --local     # banco local (.wrangler/)
+wrangler d1 migrations apply pascoa --remote    # banco na Cloudflare
+
+# importar o histórico (precisa de _backup_2026/, que fica fora do git)
+python db/importar.py
+wrangler d1 execute pascoa --local --file _import/carga.sql
+
+# validar
+python db/validar.py            # ou --remote
+```
+
+Para mudar o catálogo, crie uma migração nova (`0003_...sql`); as já aplicadas não devem ser editadas.
+
+> `_import/` e `_backup_2026/` contêm dados pessoais de clientes e estão no `.gitignore`.

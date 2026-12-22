@@ -6,6 +6,8 @@ Dashboard de gestão de encomendas de ovos de Páscoa com predição bayesiana p
 > 
 > Zero banco de dados, zero servidor, zero custo.
 
+> **Em migração para 2027:** os dados estão saindo da planilha para um banco Cloudflare D1, com cadastro pelo celular. O site antigo e o deploy pelo GitHub Pages foram desligados; o restante deste README descreve a versão de 2026. Veja o novo banco em [`db/`](db/README.md).
+
 ---
 
 ## O problema
@@ -87,16 +89,15 @@ pascoa-dashboard/
 │   ├── build_prediction.py # Modelo bayesiano + Monte Carlo → dist/data/prediction.json
 │   ├── build_financeiro.py # Consolidado financeiro → dist/data/financeiro.json
 │   ├── build_pedidos.py    # Pedidos por dia/turno/tipo → dist/data/pedidos.json
-│   ├── geocode_addresses.py # Geocodificação de endereços → data/geocache.json
+│   ├── geocode_addresses.py # Geocodificação de endereços → data/geocache.json (local, fora do git)
 │   └── utils/
 │       └── analyze_addresses.py # Utilitário ad-hoc de análise de endereços
 ├── data/
-│   ├── geocache.json       # Cache de coordenadas geocodificadas
 │   └── historico/          # Dados de outros anos de venda
 │       ├── pascoa_2024.csv
 │       └── pascoa_2025.csv
-├── .github/workflows/
-│   └── pages.yml           # Build & deploy automático
+├── db/                     # Banco D1: migrações, importação e validação
+├── wrangler.toml           # Configuração do Cloudflare (Pages + D1)
 ├── dev.ps1                 # Build local completo + servidor de desenvolvimento
 └── requirements.txt
 ```
