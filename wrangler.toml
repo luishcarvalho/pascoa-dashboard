@@ -1,0 +1,11 @@
+# Configuração do Cloudflare Pages + D1.
+# O database_id não é segredo: sem as credenciais da conta ele não dá acesso a nada.
+name = "pascoa-dashboard"
+compatibility_date = "2026-11-01"
+pages_build_output_dir = "./site"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pascoa"
+database_id = "c727f23e-e599-4d6e-a1f9-1d37f5f64e60"
+migrations_dir = "db/migrations"

@@ -10,3 +10,17 @@ venv/
 env/
 __pycache__/
 *.pyc
+
+# backups locais com dados pessoais — nunca commitar
+_backup*/
+
+# plano de trabalho local e contexto do Claude
+PLANO_2027.md
+CLAUDE.local.md
+
+# estado local do wrangler (banco D1 local) e cargas geradas com dados pessoais
+.wrangler/
+_import/
+
+# endereços de clientes geocodificados — nunca commitar
+data/geocache.json
