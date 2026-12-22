@@ -47,7 +47,12 @@ def parse_brl(s):
     if s is None or (isinstance(s, float) and math.isnan(s)):
         return 0.0
     s = re.sub(r"[Rr]\$\s*", "", str(s).strip())
-    s = s.replace(".", "").replace(",", ".")
+    if "," in s:
+        # Formato brasileiro: ponto separa milhar, vírgula separa decimal
+        s = s.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"-?[1-9]\d{0,2}(\.\d{3})+", s):
+        # Sem vírgula e só com grupos de 3 dígitos: '1.234' é milhar
+        s = s.replace(".", "")
     try:
         return float(s)
     except Exception:
