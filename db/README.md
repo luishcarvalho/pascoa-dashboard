@@ -9,6 +9,7 @@
 | `migrations/0005_precos_e_consumo_2027.sql` | Preços e consumo provisórios de 2027, a revisar |
 | `migrations/0006_chave_envio_gastos.sql` | A mesma proteção da 0003, para gastos |
 | `seed_dev.sql` | Dados fictícios (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
+| `predicao_entrada.sql` | Contagens anônimas que a predição lê do banco |
 | `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
 | `validar.py` | Confere totais, paridade com o dashboard antigo e integridade do catálogo |
 
