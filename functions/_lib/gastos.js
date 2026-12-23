@@ -1,7 +1,8 @@
 // Regras de gastos.
-import { invalido, lerTemporada } from "./http.js";
+import { invalido, lerTemporada, naoEncontrado } from "./http.js";
 import {
-  AGORA, centavos, data, erroDeVersao, lerCampos, lerVersaoDaUrl, metodo, numero, obrigatorio, opcao, texto, versao,
+  AGORA, centavos, data, erroDeVersao, lerCampos, lerVersaoDaUrl, metodo, numero, obrigatorio, opcao,
+  texto, versao,
 } from "./validacao.js";
 
 // Iguais ao CHECK de db/migrations/0001_esquema.sql.
@@ -23,6 +24,11 @@ const REGRAS = {
 };
 const temporada = numero(Number.isSafeInteger, "Temporada desconhecida.");
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const lerChave = valor => (typeof valor === "string" && UUID.test(valor) ? valor.toLowerCase() : null);
+/** Só vale na criação: fica fora de REGRAS para o PATCH não poder mudá-la. */
+const chaveEnvio = obrigatorio(lerChave, "Envie um UUID.");
+
 const consultaGasto = (db, id) => db.prepare("SELECT id FROM gastos WHERE id = ? AND excluido_em IS NULL").bind(id);
 
 export async function listarGastos(db, ano) {
@@ -33,15 +39,38 @@ export async function listarGastos(db, ano) {
   return { gastos, total_centavos: gastos.reduce((soma, g) => soma + g.valor_total_centavos, 0) };
 }
 
+/** Gasto já criado com esta chave, ou null. Se foi excluído depois, 404. */
+async function gastoDaChave(db, chave) {
+  const linha = await db.prepare(`SELECT ${COLUNAS}, excluido_em FROM gastos WHERE chave_envio = ?`).bind(chave).first();
+  if (!linha) return null;
+  const { excluido_em: excluido, ...gasto } = linha;
+  if (excluido) throw naoEncontrado();
+  return gasto;
+}
+
+/** Devolve { gasto, criado }. Com uma chave já usada, `criado` é false e nada é gravado. */
 export async function criarGasto(db, corpo, email) {
-  const dados = lerCampos(corpo, { temporada, ...REGRAS });
+  // Antes de validar o resto, como nos pedidos: o reenvio devolve o que já foi gravado.
+  const chave = lerChave(corpo.chave_envio);
+  const existente = chave && await gastoDaChave(db, chave);
+  if (existente) return { gasto: existente, criado: false };
+
+  const dados = lerCampos(corpo, { chave_envio: chaveEnvio, temporada, ...REGRAS });
   dados.temporada = (await lerTemporada(db, dados.temporada)).ano;
   // Os nomes das colunas vêm de REGRAS, nunca do corpo.
   const colunas = Object.keys(dados);
-  return db.prepare(
-    `INSERT INTO gastos (${colunas.join(", ")}, criado_por)
-     VALUES (${colunas.map(() => "?").join(", ")}, ?) RETURNING ${COLUNAS}`)
-    .bind(...Object.values(dados), email).first();
+  try {
+    const gasto = await db.prepare(
+      `INSERT INTO gastos (${colunas.join(", ")}, criado_por)
+       VALUES (${colunas.map(() => "?").join(", ")}, ?) RETURNING ${COLUNAS}`)
+      .bind(...Object.values(dados), email).first();
+    return { gasto, criado: true };
+  } catch (e) {
+    // Dois envios ao mesmo tempo: o outro gravou primeiro.
+    const gasto = await gastoDaChave(db, chave);
+    if (gasto) return { gasto, criado: false };
+    throw e;
+  }
 }
 
 export async function alterarGasto(db, id, corpo, email) {
