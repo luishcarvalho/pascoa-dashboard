@@ -1,0 +1,88 @@
+/* Tela de produção. Cores e fontes vêm de styles.css. */
+:root { color-scheme: light; --sobre-accent: #fff; --azul: #1d4ed8; --ambar: #8a4b08; --rosa: #9d174d; }
+[data-theme="dark"] { color-scheme: dark; --sobre-accent: #1a1814; --azul: #93b8ff; --ambar: #fbbf24; --rosa: #f9a8d4; }
+
+.prod { max-width: 1100px; margin: 0 auto; padding: 0 12px 150px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.prod h1 { font-size: 20px; font-weight: 600; flex: 1; }
+.prod h2 { font-size: 19px; font-weight: 600; margin: 24px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+.prod h3 { font: 600 16px/1.4 'DM Sans', sans-serif; letter-spacing: 0; text-transform: none; color: var(--text); margin: 16px 0 8px; }
+.prod h4 { font-size: 14px; font-weight: 400; color: var(--text2); margin: 8px 0; }
+.prod ul { list-style: none; }
+.prod-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+
+.prod button, .prod select {
+  font: 500 16px/1.2 'DM Sans', sans-serif; min-height: 44px; min-width: 44px; height: auto; padding: 8px 12px;
+  border-radius: 12px; border: 1px solid var(--border2); background: var(--surface); color: var(--text);
+  justify-content: center; white-space: normal; touch-action: manipulation;
+}
+.prod select { flex: 1; width: 0; min-width: 180px; border-color: var(--text3); }
+.prod-topo button { padding: 8px 9px; }
+.prod button.icone { padding: 0; }
+.prod button.principal { background: var(--accent); border-color: var(--accent); color: var(--sobre-accent); font-weight: 600; min-height: 48px; }
+.prod button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.prod button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
+.prod :is(button, a, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.prod-menor { font-size: 14px; font-weight: 400; color: var(--text2); }
+.prod-vazio { padding: 28px 12px; text-align: center; color: var(--text2); }
+.prod-falta, .prod-falha { color: var(--red); font-weight: 600; }
+.prod-falha { font-size: 14px; margin-top: 6px; }
+.prod-obs { margin-top: 6px; padding: 6px 10px; border-left: 4px solid var(--accent); background: var(--surface2); border-radius: 6px; font-size: 15px; white-space: pre-line; }
+.prod-aviso { border: 1px solid var(--accent); border-left-width: 5px; border-radius: 10px; background: var(--surface2); padding: 10px; margin-bottom: 10px; }
+.prod-aviso button { margin-top: 8px; }
+
+.prod-contas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 6px; }
+.prod-contas div { background: var(--surface); border: 1px solid var(--border2); border-radius: 12px; padding: 6px 10px; }
+.prod-contas dt { font-size: 14px; color: var(--text2); }
+.prod-contas dd { font-size: 24px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+
+.prod-selo { display: inline-block; font-size: 14px; font-weight: 600; padding: 1px 9px; border-radius: 99px; border: 1px solid currentColor; }
+.prod-selo.entrega { color: var(--azul); }
+.prod-selo.retirada { color: var(--ambar); }
+.prod-selo.infantil { color: var(--rosa); }
+
+.prod-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; align-items: start; }
+.prod-pedido { background: var(--surface); border: 1px solid var(--border2); border-radius: 16px; padding: 6px 12px 12px; min-width: 0; }
+.prod-cliente { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.prod-cliente a { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; color: var(--text); font-size: 17px; font-weight: 600; text-underline-offset: 3px; }
+.prod-cliente span { flex: none; }
+.prod-ovo { border-top: 1px solid var(--border2); margin-top: 10px; padding-top: 10px; }
+.prod-ovo-nome { font-weight: 600; }
+.prod-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.prod-status button { min-height: 48px; padding: 4px; font-size: 15px; }
+.prod-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border2); }
+
+/* Fixa embaixo: desfazer e falhas ficam sempre à vista */
+.prod-barra {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--border2);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(0,0,0,0.2);
+}
+.prod-barra .prod-linha { flex-wrap: nowrap; margin: 0 auto; max-width: 1076px; }
+.prod-barra .prod-linha p { flex: 1; min-width: 0; }
+
+.so-impressao { display: none; }
+
+/* Impressão: uma página por turno, só com o que vai para a parede da cozinha */
+@media print {
+  @page { margin: 1.2cm 1.5cm; }
+  :root, [data-theme="dark"] {
+    color-scheme: light; --bg: #fff; --surface: #fff; --surface2: #fff; --text: #000; --text2: #333; --red: #b00000;
+    --border2: #aaa; --azul: #1d4ed8; --ambar: #8a4b08; --rosa: #9d174d;
+  }
+  .prod-topo, .prod-barra, .prod button, .prod-status, .prod-falha, .sem-impressao, .prod h2 { display: none !important; }
+  .so-impressao { display: revert; }
+  .prod { max-width: none; padding: 0; font-size: 11px; line-height: 1.3; }
+  .prod-turno { break-before: page; }
+  .prod-cidade:first-of-type > .prod-turno:first-of-type { break-before: auto; }
+  .prod-cabecalho { border-bottom: 2px solid #000; margin-bottom: 8px; padding-bottom: 4px; font-size: 12px; }
+  .prod-cabecalho strong { font-size: 15px; margin-right: 8px; }
+  .prod h3 { font-size: 13px; margin: 6px 0; }
+  .prod h3, .prod h4 { break-after: avoid; }
+  .prod h4, .prod-menor, .prod-obs, .prod-selo { font-size: 10px; }
+  .prod-cartoes { display: block; }
+  .prod-pedido { border: 0; border-bottom: 1px solid #aaa; border-radius: 0; padding: 4px 0; break-inside: avoid; }
+  .prod-cliente a { min-height: 0; font-size: 12px; text-decoration: none; }
+  .prod-ovo { border-top: 1px dotted #aaa; margin-top: 3px; padding-top: 3px; }
+  .prod-obs { margin-top: 2px; padding: 1px 6px; }
+  .prod-rodape { margin-top: 3px; padding-top: 3px; }
+}

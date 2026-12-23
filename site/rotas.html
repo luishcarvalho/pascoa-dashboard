@@ -2,202 +2,27 @@
 <html lang="pt-br">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Páscoa 2026 · Entregas</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Páscoa · Entregas</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥚</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'dark')</script>
-  <base href="../">
-  <link rel="stylesheet" href="styles.css" />
-  <style>
-    /* ── Barra de controles ── */
-    .route-controls {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      flex-wrap: wrap;
-      margin-bottom: 1rem;
-      width: 100%;
-    }
-    .route-controls select {
-      flex-shrink: 0;
-    }
-    .route-stat {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.45rem;
-      padding: 0.5rem 0.85rem;
-      background: var(--surface2);
-      border-radius: var(--r);
-      font-size: 0.82rem;
-      color: var(--text2);
-      white-space: nowrap;
-      flex: 1;
-    }
-    .route-stat strong {
-      color: var(--text);
-      font-family: 'DM Mono', monospace;
-    }
-
-    /* ── Mapa ── */
-    #map {
-      width: 100%;
-      height: 460px;
-      border-radius: var(--r);
-      border: 1px solid var(--border);
-      z-index: 0;
-      margin-bottom: 1rem;
-    }
-    @media (max-width: 700px) {
-      #map { height: 300px; }
-    }
-
-    /* ── Grid de entregas ── */
-    .stop-grid {
-      list-style: none;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-      gap: 0.75rem;
-    }
-    .stop-item {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.6rem;
-      padding: 0.65rem 0.75rem;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 0.82rem;
-      cursor: pointer;
-      transition: border-color 0.15s;
-    }
-    .stop-item:hover { border-color: var(--accent); }
-    .stop-item.stop-origin, .stop-item.stop-no-coord { background: var(--surface2); cursor: default; }
-    .stop-item.stop-day-label {
-      grid-column: 1 / -1;
-      background: transparent;
-      border-color: transparent;
-      cursor: default;
-      padding: 0.2rem 0;
-      font-size: 0.72rem;
-      font-family: 'DM Mono', monospace;
-      color: var(--text3);
-      letter-spacing: 0.04em;
-    }
-    .stop-num {
-      flex-shrink: 0;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: var(--accent);
-      color: #fff;
-      font-size: 0.7rem;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: 'DM Mono', monospace;
-    }
-    .stop-origin .stop-num { background: var(--text3); }
-    .stop-no-coord .stop-num { background: var(--text3); }
-    .stop-info { flex: 1; min-width: 0; }
-    .stop-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .stop-addr { color: var(--text2); font-size: 0.75rem; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .stop-recheio { color: var(--accent); font-size: 0.72rem; }
-    .stop-faltante { color: #4caf50; font-size: 0.72rem; font-weight: 600; }
-    .stop-recheio-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .stop-faltante-total { display: flex; justify-content: space-between; align-items: center; color: #4caf50; font-size: 0.78rem; font-weight: 700; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
-    .stop-ordem { margin-top: 3px; display: flex; flex-direction: column; gap: 1px; }
-    .stop-ordem + .stop-ordem { border-top: 1px solid var(--border); padding-top: 3px; margin-top: 3px; }
-    /* Leaflet popup dark mode */
-    [data-theme="dark"] .leaflet-popup-content-wrapper,
-    [data-theme="dark"] .leaflet-popup-tip { background: #2e2a22; color: #f0ede6; }
-    [data-theme="dark"] .leaflet-popup-content-wrapper { border: 1px solid rgba(255,255,255,0.1); }
-  </style>
+  <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'))</script>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/rotas.css" />
 </head>
 <body>
-  <div class="page">
-
-    <header class="header">
-      <div class="header-left">
-        <h1>Dashboard · Entregas</h1>
-        <p class="header-sub">Encomendas de Páscoa 2026</p>
-      </div>
-      <div class="actions">
-        <div class="header-auth" id="header-auth" style="display:none">
-          <div class="auth-input-wrap">
-            <input type="password" id="header-auth-input" placeholder="Senha" autocomplete="current-password" />
-            <span id="header-auth-msg" class="auth-msg"></span>
-          </div>
-          <button id="header-auth-btn">Desbloquear</button>
-          <span id="header-auth-icon">🔒</span>
-        </div>
-        <div class="actions-right">
-          <div class="actions-btns">
-            <button id="btnTheme" title="Alternar tema" aria-label="Alternar modo claro/escuro">☀</button>
-            <button id="btnRefresh">Atualizar agora</button>
-          </div>
-          <p class="header-ts" id="lastUpdated">—</p>
-        </div>
-      </div>
-    </header>
-
-    <nav class="tab-nav">
-      <a href="metricas/" class="tab-link">Métricas</a>
-      <a href="predicao/" class="tab-link">Predição</a>
-      <a href="rotas/" class="tab-link tab-active">Entregas</a>
-      <a href="financeiro/" class="tab-link">Financeiro</a>
-      <a href="pedidos/" class="tab-link">Pedidos</a>
-    </nav>
-
-    <div class="status-bar"><span id="status-rotas"></span></div>
-
-    <div class="route-controls">
-      <select id="daySelectRoutes"></select>
-      <div class="route-stat">
-        <span>Paradas</span>
-        <strong id="stat-stops">—</strong>
-      </div>
-      <div class="route-stat">
-        <span>Sem coordenada</span>
-        <strong id="stat-missing">—</strong>
-      </div>
-      <div class="route-stat">
-        <span>A receber</span>
-        <strong id="stat-faltante">—</strong>
-      </div>
-    </div>
-
-    <div id="map"></div>
-
-    <ul class="stop-grid" id="stop-list"></ul>
-
-    <footer class="site-footer">
-      <span class="footer-name">Luís Henrique S. de Carvalho</span>
-      <div class="footer-links">
-        <a href="mailto:luishenriquescarvalho@gmail.com" title="E-mail">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-          luishenriquescarvalho@gmail.com
-        </a>
-        <a href="https://www.linkedin.com/in/luishcarvalho/" target="_blank" rel="noopener" title="LinkedIn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
-          luishcarvalho
-        </a>
-        <a href="https://github.com/luishcarvalho" target="_blank" rel="noopener" title="GitHub">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
-          luishcarvalho
-        </a>
-      </div>
-    </footer>
-
-  </div>
-
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="auth.js"></script>
-  <script src="rotas.js"></script>
+  <main class="ent">
+    <div id="ent-topo"><p class="ent-vazio" role="status">Carregando…</p></div>
+    <div id="ent-mapa" hidden></div>
+    <div id="ent-lista"></div>
+    <div id="ent-barra"></div>
+  </main>
+  <noscript>Ative o JavaScript para ver as entregas.</noscript>
+  <script src="/comum.js"></script>
+  <script src="/rotas.js"></script>
 </body>
 </html>

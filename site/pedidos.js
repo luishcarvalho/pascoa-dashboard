@@ -1,395 +1,416 @@
-// ── TEMA ──────────────────────────────────────────────────────────────────────
-(function initTheme() {
-  const btn   = document.getElementById("btnTheme");
-  const saved = localStorage.getItem("theme") || "dark";
-  function applyTheme(t) {
-    document.documentElement.setAttribute("data-theme", t);
-    btn.textContent = t === "dark" ? "☾" : "☀";
-    localStorage.setItem("theme", t);
-  }
-  applyTheme(saved);
-  btn.addEventListener("click", () => {
-    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
-  });
-})();
+// Produção: os ovos de cada dia e o status de cada um. Carregar depois de comum.js. Contrato em docs/api.md.
+//
+//   1. Funções puras: dias, agrupamento e descrição do ovo
+//   2. criarProducao(): estado e gravação, sem DOM (testável com fetch simulado)
+//   3. html*(): estado → HTML; todo dado passa por escapeHtml()
+//   4. iniciar(): liga o estado à página
 
-// ── CONSTANTES ────────────────────────────────────────────────────────────────
-const DISPATCH_URL = "https://pascoa-dispatch.luis-h-carvalho.workers.dev/";
-const GITHUB_REPO  = "luishcarvalho/pascoa-dashboard";
-const DAY_ORDER    = ["qua", "qui", "sex", "sab", "dom", "seg"];
-const TURNO_ORDER  = ["Manhã", "Tarde", "Noite"];
-const CIDADE_ORDER = ["Dores", "Divinópolis"];
+const STATUS = [["a_fazer", "A fazer"], ["feito", "Feito"], ["entregue", "Entregue"]];
+const TURNOS = ["Manhã", "Tarde", "Noite"];
+const CIDADES_PRIMEIRO = ["dores", "divinopolis"]; // ordem da tela de 2026; as demais vêm em ordem alfabética
+const LIMITE_MS = 20000;
 
-// ── ESTADO ────────────────────────────────────────────────────────────────────
-let pedidosPayload    = null;
-let lastUpdatedIso    = null;
-let timeAgoIntervalId = null;
-let isLocked          = true;
+// ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
 
-const statusEl  = document.getElementById("status-pedidos");
-const contentEl = document.getElementById("pedidos-content");
-const daySelect = document.getElementById("daySelectPedidos");
-
-// ── HELPERS ───────────────────────────────────────────────────────────────────
-function getBaseUrl() {
-  return document.querySelector("base")?.href ?? window.location.href.replace(/[^/]*$/, "");
+function hojeEmSaoPaulo(agora = new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(agora);
 }
 
-// Escapa texto para uso em innerHTML (conteúdo e atributos entre aspas).
-// Aplique uma única vez, no ponto em que o dado entra no HTML.
-function escapeHtml(val) {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+function semAcento(v) {
+  return String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
-function setStatus(msg) {
-  statusEl.textContent = msg;
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const ovos = n => plural(n, "ovo", "ovos");
+const nomeDoDia = dia => (dia ? dataBr(dia) : "Sem dia combinado");
+const nomeDoStatus = status => STATUS.find(s => s[0] === status)?.[1] ?? status;
+
+/** [{ dia, ovos }] em ordem de data, com os sem dia no fim. */
+function listarDias(pedidos) {
+  const total = new Map();
+  for (const p of pedidos) total.set(p.dia_entrega, (total.get(p.dia_entrega) ?? 0) + p.itens.length);
+  return [...total].map(([dia, n]) => ({ dia, ovos: n }))
+    .sort((a, b) => (a.dia === null) - (b.dia === null) || String(a.dia).localeCompare(String(b.dia)));
 }
 
-function sleep(ms) {
-  return new Promise(res => setTimeout(res, ms));
+/** Primeiro dia com pedido a partir de hoje ou, se já passaram todos, o último. */
+function diaPadrao(pedidos, hoje) {
+  const datas = listarDias(pedidos).map(d => d.dia).filter(Boolean);
+  return datas.find(d => d >= hoje) ?? datas.at(-1) ?? null;
 }
 
-async function waitForDeploy(dispatchedAt, onStatus, timeoutMs = 5 * 60 * 1000) {
-  const url   = `https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=10`;
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    await sleep(10000);
-    onStatus("Aguardando conclusão do workflow…");
-    try {
-      const res = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
-      if (!res.ok) continue;
-      const { workflow_runs } = await res.json();
-      const done = workflow_runs?.find(r =>
-        new Date(r.created_at).getTime() >= dispatchedAt - 30_000 &&
-        r.status     === "completed" &&
-        r.conclusion === "success"
-      );
-      if (done) return true;
-    } catch (_) {}
-  }
-  return false;
-}
-
-function timeAgo(iso) {
-  if (!iso) return "—";
-  const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (diff < 60)    return `Atualizado há ${diff}s`;
-  if (diff < 3600)  return `Atualizado há ${Math.floor(diff / 60)}min`;
-  if (diff < 86400) return `Atualizado há ${Math.floor(diff / 3600)}h`;
-  return `Atualizado há ${Math.floor(diff / 86400)}d`;
-}
-
-function startTimeAgo() {
-  if (timeAgoIntervalId) clearInterval(timeAgoIntervalId);
-  const el = document.getElementById("lastUpdated");
-  if (!el) return;
-  function tick() { el.textContent = timeAgo(lastUpdatedIso); }
-  tick();
-  timeAgoIntervalId = setInterval(tick, 30_000);
-}
-
-function sortIdx(arr, val) {
-  const i = arr.indexOf(val);
-  return i >= 0 ? i : 99;
-}
-
-// ── RENDERIZAÇÃO ──────────────────────────────────────────────────────────────
-
-const PRIV = "•••";
-
-function masked(val) {
-  return isLocked ? `<span class="priv">${PRIV}</span>` : plain(val);
-}
-
-function plain(val) {
-  return val ? escapeHtml(val) : `<span style="color:var(--text3)">—</span>`;
-}
-
-function faltanteCell(val) {
-  if (isLocked) return `<span class="priv">${PRIV}</span>`;
-  if (!val || val === "R$ 0,00" || val === "R$ 0.00") {
-    return `<span class="faltante-zero">R$ 0,00</span>`;
-  }
-  return `<span class="faltante-pos">${escapeHtml(val)}</span>`;
-}
-
-function entregaBadge(tipo) {
-  if (tipo === "Retirada") return `<span class="badge-retirada">Retirada</span>`;
-  return `<span class="badge-entrega">Entrega</span>`;
-}
-
-function infantilBadge(val) {
-  if (!val || val.toLowerCase() === "não" || val.toLowerCase() === "nao") return "";
-  return `<span class="badge-infantil">Infantil</span>`;
-}
-
-// Observação colapsável: textos com mais de 10 chars são colapsados
-const OBS_LIMIT = 10;
-function obsCell(val) {
-  if (isLocked) return `<span class="priv">${PRIV}</span>`;
-  if (!val) return `<span style="color:var(--text3)">—</span>`;
-  if (val.length <= OBS_LIMIT) return `<span class="obs-text">${escapeHtml(val)}</span>`;
-  // Corta antes de escapar, para não partir uma entidade ao meio
-  const preview = val.slice(0, OBS_LIMIT).trimEnd();
-  return `<details class="obs-details">
-    <summary class="obs-summary">${escapeHtml(preview)}…</summary>
-    <span class="obs-full">${escapeHtml(val)}</span>
-  </details>`;
-}
-
-function buildTable(pedidos) {
-  if (!pedidos || pedidos.length === 0) return "";
-
-  // Alternância de grupo por nome para colorir linhas do mesmo cliente
-  const groups = [];
-  let lastNome = null;
-  let groupIdx = 0;
+/** Cidade → turno → entrega ou retirada. Grafias da mesma cidade ("divinopolis", "Divinópolis") ficam juntas. */
+function agrupar(pedidos) {
+  const cidades = new Map();
   for (const p of pedidos) {
-    const nome = p.nome || "__anon__";
-    if (nome !== lastNome) { groupIdx++; lastNome = nome; }
-    groups.push(groupIdx % 2 === 0);
+    const chave = semAcento(p.cidade);
+    if (!cidades.has(chave)) cidades.set(chave, { chave, nome: p.cidade ?? "Cidade não informada", pedidos: [] });
+    cidades.get(chave).pedidos.push(p);
   }
-
-  const head = `<tr>
-    <th>#</th>
-    <th>Nome</th>
-    <th>Tipo</th>
-    <th>Recheio</th>
-    <th>Chocolate</th>
-    <th>Docinho</th>
-    <th>Infantil</th>
-    <th>Endereço</th>
-    <th>Valor</th>
-    <th>Observação</th>
-    <th>Recebido</th>
-    <th>Faltante</th>
-  </tr>`;
-
-  const rows = pedidos.map((p, i) => {
-    const alt = groups[i] ? " group-alt" : "";
-    const inf = infantilBadge(p.infantil);
-    return `<tr class="${alt}">
-      <td><span class="pedido-num">${escapeHtml(p.pedido || "—")}</span></td>
-      <td>${masked(p.nome)}</td>
-      <td>${plain(p.tipo)}</td>
-      <td>${plain(p.recheio)}</td>
-      <td>${plain(p.chocolate)}</td>
-      <td>${plain(p.docinho)}</td>
-      <td>${inf || `<span style="color:var(--text3)">—</span>`}</td>
-      <td>${masked(p.endereco)}</td>
-      <td>${masked(p.valor)}</td>
-      <td class="obs-cell">${obsCell(p.obs)}</td>
-      <td>${masked(p.recebido)}</td>
-      <td>${faltanteCell(p.faltante)}</td>
-    </tr>`;
-  }).join("");
-
-  return `<div class="pedidos-wrap custom-scroll">
-    <table class="pedidos-table">
-      <thead>${head}</thead>
-      <tbody>${rows}</tbody>
-    </table>
-  </div>`;
+  const posicao = c => (c.chave ? (CIDADES_PRIMEIRO.indexOf(c.chave) + 1 || 50) : 99);
+  return [...cidades.values()]
+    .sort((a, b) => posicao(a) - posicao(b) || a.chave.localeCompare(b.chave))
+    .map(c => ({
+      nome: c.nome, total: c.pedidos.length,
+      turnos: [...TURNOS, null].map(turno => {
+        const doTurno = c.pedidos.filter(p => p.turno === turno);
+        return {
+          nome: turno ?? "Turno a combinar",
+          grupos: [["entrega", "Entrega"], ["retirada", "Retirada"]]
+            .map(([m, nome]) => ({ modalidade: m, nome, pedidos: doTurno.filter(p => p.modalidade === m) }))
+            .filter(g => g.pedidos.length),
+        };
+      }).filter(t => t.grupos.length),
+    }));
 }
 
-function renderDay(dia) {
-  if (!pedidosPayload?.days) {
-    contentEl.innerHTML = '<p class="empty-day">Sem dados.</p>';
-    return;
+/** Tudo o que a cozinha precisa saber do ovo: { principal, detalhes }. */
+function descreverOvo(i, catalogo) {
+  const nome = (grupo, id) => [...catalogo[grupo], ...(catalogo.inativos?.[grupo] ?? [])].find(o => o.id === id)?.nome
+    ?? `Fora do catálogo (nº ${id})`;
+  const recheio = !i.recheio_id ? "recheio não informado"
+    : i.recheio2_id ? `½ ${nome("recheios", i.recheio_id)} + ½ ${nome("recheios", i.recheio2_id)}`
+    : nome("recheios", i.recheio_id);
+  return {
+    principal: `${i.tipo_ovo} · ${recheio}`,
+    detalhes: [
+      i.chocolate_id ? `chocolate ${nome("chocolates", i.chocolate_id)}` : "chocolate não informado",
+      i.casca_id && `casca ${nome("cascas", i.casca_id)}`,
+      i.docinho_id ? `docinho ${nome("docinhos", i.docinho_id)}` : "sem docinho",
+    ].filter(Boolean).join(" · "),
+  };
+}
+
+function contarStatus(pedidos) {
+  const total = { a_fazer: 0, feito: 0, entregue: 0 };
+  for (const p of pedidos) for (const i of p.itens) total[i.status]++;
+  return total;
+}
+
+/** Aviso antes de entregar tudo, ou null se não há o que avisar. */
+function avisoDeEntrega(p) {
+  const aFazer = p.itens.filter(i => i.status === "a_fazer").length;
+  const linhas = [
+    p.faltante_centavos > 0 && `Falta receber ${reais(p.faltante_centavos)}.`,
+    aFazer && `${ovos(aFazer)} ainda ${aFazer === 1 ? "está" : "estão"} como “a fazer”.`,
+  ].filter(Boolean);
+  return linhas.length ? `${p.cliente?.nome ?? `Pedido ${p.id}`}\n${linhas.join("\n")}\n\nMarcar tudo como entregue mesmo assim?` : null;
+}
+
+// ── 2. ESTADO ────────────────────────────────────────────────────────────────
+
+function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hojeEmSaoPaulo, dia, soAFazer = false, limiteMs = LIMITE_MS } = {}) {
+  const e = {
+    catalogo: null, pedidos: null, dia, soAFazer, // dia: undefined = ainda não escolhido; null = sem dia
+    carregando: false, atualizado: null, erro: null, aviso: null,
+    gravando: new Set(), falhas: new Map(), // por id do ovo
+    desfazer: null, // { texto, pedido_id, itens: [{ id, de, para }] }
+  };
+  // Uma leitura que começou antes de uma gravação pode trazer o status antigo: nesse pedido vale o da tela.
+  let relogio = 0, leitura = 0;
+  const mexidoEm = new Map();
+
+  // Rede de celular pode ficar muda por minutos; passado o limite, conta como sem conexão.
+  async function chamar(...args) {
+    let espera;
+    const limite = new Promise((_, recusar) => {
+      espera = setTimeout(() => recusar(new ErroDaApi(0, { codigo: "sem_conexao", mensagem: "Sem conexão. Tente de novo." })), limiteMs);
+    });
+    try { return await Promise.race([api(...args), limite]); }
+    finally { clearTimeout(espera); }
   }
 
-  const dayData = pedidosPayload.days[dia];
-  if (!dayData) {
-    contentEl.innerHTML = '<p class="empty-day">Nenhum pedido para este dia.</p>';
-    return;
+  const lerErro = erro => {
+    if (!(erro instanceof ErroDaApi)) console.error(erro);
+    return erro instanceof ErroDaApi
+      ? { codigo: erro.codigo, mensagem: erro.message } : { codigo: "erro_interno", mensagem: "Algo deu errado. Tente de novo." };
+  };
+  const acharPedido = id => e.pedidos?.find(p => p.id === id);
+  const acharDoItem = id => e.pedidos?.find(p => p.itens.some(i => i.id === id));
+  const ocupado = p => p.itens.some(i => e.gravando.has(i.id));
+
+  async function carregar() {
+    const minha = ++leitura, inicio = relogio;
+    e.carregando = true;
+    aoMudar();
+    try {
+      const [catalogo, { pedidos }] = await Promise.all([chamar("GET", "catalogo"), chamar("GET", "pedidos")]);
+      if (minha !== leitura) return;
+      const daTela = new Map((e.pedidos ?? []).map(p => [p.id, p]));
+      e.catalogo = catalogo;
+      e.pedidos = pedidos.map(p => {
+        const local = daTela.get(p.id);
+        if (local && (ocupado(local) || (mexidoEm.get(p.id) ?? 0) > inicio)) return local;
+        for (const i of p.itens) e.falhas.delete(i.id);
+        return p;
+      });
+      Object.assign(e, { erro: null, aviso: null, atualizado: new Date() });
+      if (e.dia === undefined) e.dia = diaPadrao(e.pedidos, hoje());
+      // Se outra pessoa mudou o ovo depois, desfazer apagaria a mudança dela.
+      const d = e.desfazer;
+      if (d && !d.itens.every(x => acharPedido(d.pedido_id)?.itens.find(i => i.id === x.id)?.status === x.para)) e.desfazer = null;
+    } catch (erro) {
+      if (minha !== leitura) return;
+      e.erro = lerErro(erro);
+    }
+    e.carregando = false;
+    aoMudar();
   }
 
-  const { cidades, total } = dayData;
+  /** Reserva os ovos do pedido enquanto `acao` roda. A tela só muda de status com a resposta da API. */
+  async function reservar(p, ids, acao) {
+    ids.forEach(id => e.gravando.add(id));
+    e.aviso = null;
+    mexidoEm.set(p.id, ++relogio);
+    aoMudar();
+    try { await acao(); }
+    catch (erro) {
+      e.aviso = lerErro(erro);
+      if (e.aviso.codigo === "nao_encontrado") {
+        e.aviso.mensagem = "Este pedido foi alterado ou excluído por outra pessoa. Confira a lista.";
+      }
+    }
+    ids.forEach(id => e.gravando.delete(id));
+    mexidoEm.set(p.id, ++relogio);
+    aoMudar();
+    if (e.aviso?.codigo === "nao_encontrado") {
+      const { aviso } = e;
+      mexidoEm.delete(p.id);
+      await carregar();
+      e.aviso = aviso;
+      aoMudar();
+    }
+  }
 
-  // Totais por tipo
-  let totalEntregas = 0, totalRetiradas = 0, totalFaltante = 0;
-  for (const turnos of Object.values(cidades)) {
-    for (const tipoMap of Object.values(turnos)) {
-      for (const [tipo, pedidos] of Object.entries(tipoMap)) {
-        for (const p of pedidos) {
-          if (tipo === "Retirada") totalRetiradas++;
-          else totalEntregas++;
-          const v = parseFloat(
-            String(p.faltante || "0").replace("R$", "").replace(/\./g, "").replace(",", ".").trim()
-          );
-          if (!isNaN(v)) totalFaltante += v;
-        }
+  /** Grava um por um e devolve só o que a API confirmou. Para no primeiro erro. */
+  async function gravar(mudancas, feitas) {
+    for (const m of mudancas) {
+      e.falhas.delete(m.id);
+      try {
+        const { pedido } = await chamar("PATCH", `itens/${m.id}`, { status: m.para });
+        const status = pedido.itens.find(i => i.id === m.id)?.status ?? m.para;
+        const item = acharDoItem(m.id)?.itens.find(i => i.id === m.id);
+        if (item) item.status = status;
+        feitas.push(m);
+        aoMudar();
+      } catch (erro) {
+        e.falhas.set(m.id, erro.codigo === "sem_conexao"
+          ? `Sem confirmação de “${nomeDoStatus(m.para)}”. Toque de novo.` : `Não gravou “${nomeDoStatus(m.para)}”.`);
+        throw erro;
       }
     }
   }
 
-  const faltanteStr = totalFaltante.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-  // Stats ficam no status-bar (inline com o select)
-  const statsEl = document.getElementById("pedidos-day-stats");
-  if (statsEl) {
-    statsEl.innerHTML =
-      `<div class="day-stat">Total <strong>${escapeHtml(total)}</strong></div>` +
-      `<div class="day-stat">Entregas <strong>${totalEntregas}</strong></div>` +
-      `<div class="day-stat">Retiradas <strong>${totalRetiradas}</strong></div>` +
-      (!isLocked ? `<div class="day-stat">A receber <strong>${faltanteStr}</strong></div>` : "");
+  async function mudarStatus(id, para) {
+    const p = acharDoItem(id), item = p?.itens.find(i => i.id === id);
+    if (!item || e.gravando.has(id) || (item.status === para && !e.falhas.has(id))) return;
+    const feitas = [];
+    await reservar(p, [id], async () => {
+      await gravar([{ id, de: item.status, para }], feitas);
+      e.desfazer = { texto: `${p.cliente?.nome ?? `Pedido ${p.id}`}: ${nomeDoStatus(para).toLowerCase()}`, pedido_id: p.id, itens: feitas };
+    });
   }
 
-  let html = ``;
+  /** Lê o pedido antes: o faltante e os ovos podem ter mudado em outro celular. */
+  async function lerDeNovo(id) {
+    const { pedido } = await chamar("GET", `pedidos/${id}`);
+    e.pedidos = e.pedidos.map(p => (p.id === id ? pedido : p));
+    return pedido;
+  }
 
-  // Ordena cidades
-  const cidades_sorted = Object.keys(cidades).sort(
-    (a, b) => sortIdx(CIDADE_ORDER, a) - sortIdx(CIDADE_ORDER, b)
-  );
-
-  for (const cidade of cidades_sorted) {
-    const turnos = cidades[cidade];
-
-    // Ordena turnos
-    const turnos_sorted = Object.keys(turnos).sort(
-      (a, b) => sortIdx(TURNO_ORDER, a) - sortIdx(TURNO_ORDER, b)
-    );
-
-    let turnosHtml = "";
-    for (const turno of turnos_sorted) {
-      const tipoMap = turnos[turno];
-
-      let tiposHtml = "";
-      // Entrega primeiro, depois Retirada
-      for (const tipo of ["Entrega", "Retirada"]) {
-        const pedidos = tipoMap[tipo];
-        if (!pedidos || pedidos.length === 0) continue;
-        const badgeTxt = pedidos.length === 1 ? "1 pedido" : `${pedidos.length} pedidos`;
-        tiposHtml += `<div class="tipo-section">
-          <div class="tipo-label">
-            ${tipo === "Retirada"
-              ? `<span class="badge-retirada">${tipo}</span>`
-              : `<span class="badge-entrega">${tipo}</span>`}
-            <span class="tipo-badge">${badgeTxt}</span>
-          </div>
-          ${buildTable(pedidos)}
-        </div>`;
+  async function entregarPedido(id) {
+    const p = acharPedido(id);
+    if (!p || ocupado(p)) return;
+    const feitas = [];
+    await reservar(p, p.itens.map(i => i.id), async () => {
+      const atual = await lerDeNovo(id);
+      const mudancas = atual.itens.filter(i => i.status !== "entregue").map(i => ({ id: i.id, de: i.status, para: "entregue" }));
+      const aviso = mudancas.length ? avisoDeEntrega(atual) : null;
+      if (aviso && !confirmar(aviso)) return;
+      try { await gravar(mudancas, feitas); }
+      finally {
+        if (feitas.length) e.desfazer = { texto: `${atual.cliente?.nome ?? `Pedido ${id}`}: ${ovos(feitas.length)} entregue${feitas.length === 1 ? "" : "s"}`, pedido_id: id, itens: feitas };
       }
+    });
+  }
 
-      turnosHtml += `<div class="turno-section">
-        <div class="turno-label">${escapeHtml(turno)}</div>
-        ${tiposHtml}
-      </div>`;
-    }
+  async function desfazer() {
+    const d = e.desfazer, p = d && acharPedido(d.pedido_id);
+    if (!p || ocupado(p)) return;
+    const feitas = [];
+    await reservar(p, d.itens.map(i => i.id), async () => {
+      const atual = await lerDeNovo(p.id);
+      const voltar = d.itens.filter(x => atual.itens.find(i => i.id === x.id)?.status === x.para);
+      try { await gravar(voltar.map(x => ({ id: x.id, de: x.para, para: x.de })), feitas); }
+      finally {
+        const resto = voltar.filter(x => !feitas.some(f => f.id === x.id));
+        e.desfazer = resto.length ? { ...d, itens: resto } : null;
+      }
+      if (voltar.length < d.itens.length) e.aviso = { codigo: "mudou", mensagem: "Outra pessoa já tinha mudado este pedido. Confira os ovos." };
+    });
+  }
 
-    html += `<div class="cidade-section">
-      <div class="cidade-label">
-        ${escapeHtml(cidade)}
-        <span class="cidade-badge">${Object.values(turnos).reduce((s, t) =>
-          s + Object.values(t).reduce((a, b) => a + b.length, 0), 0)} pedidos</span>
+  return {
+    estado: e, carregar, mudarStatus, entregarPedido, desfazer,
+    escolherDia(d) { e.dia = d; aoMudar(); },
+    alternarFiltro() { e.soAFazer = !e.soAFazer; aoMudar(); },
+    fecharDesfazer() { e.desfazer = null; aoMudar(); },
+  };
+}
+
+// ── 3. HTML ──────────────────────────────────────────────────────────────────
+
+function htmlErro(erro, acao = "atualizar") {
+  const entrar = erro.codigo === "nao_autenticado";
+  return `<div class="prod-aviso" role="alert"><p>${escapeHtml(erro.mensagem)}</p>
+    <button type="button" id="btn-${acao}-erro" data-acao="${entrar ? "entrar" : acao}">${entrar ? "Entrar de novo" : "Atualizar"}</button></div>`;
+}
+
+function htmlOvo(e, i) {
+  const d = descreverOvo(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
+  return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
+    <p class="prod-ovo-nome">${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}
+      <span class="so-impressao">[${escapeHtml(nomeDoStatus(i.status))}] ${reais(i.preco_centavos)}</span></p>
+    <p class="prod-menor">${escapeHtml(d.detalhes)}</p>
+    ${i.observacao ? `<p class="prod-obs">${escapeHtml(i.observacao)}</p>` : ""}
+    <div class="prod-status" role="group" aria-label="Status do ovo" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>
+      `<button type="button" id="ovo-${i.id}-${s}" data-acao="status" data-id="${i.id}" data-valor="${s}" aria-pressed="${i.status === s}"${gravando ? ' aria-disabled="true"' : ""}>${nome}</button>`).join("")}</div>
+    ${gravando ? '<p class="prod-menor sem-impressao">Gravando…</p>' : falha ? `<p class="prod-falha">${escapeHtml(falha)}</p>` : ""}
+  </li>`;
+}
+
+function htmlPedido(e, p) {
+  const visiveis = e.soAFazer ? p.itens.filter(i => i.status === "a_fazer") : p.itens;
+  const escondidos = p.itens.length - visiveis.length;
+  const ocupado = p.itens.some(i => e.gravando.has(i.id));
+  const falta = p.faltante_centavos > 0;
+  return `<article class="prod-pedido">
+    <div class="prod-cliente"><a href="/cadastro?pedido=${p.id}">${escapeHtml(p.cliente?.nome ?? "Cliente não informado")}</a><span class="prod-menor">nº ${p.id}</span></div>
+    ${p.modalidade === "entrega" ? `<p class="prod-menor">${escapeHtml(p.endereco_entrega ?? "Endereço a combinar")}</p>` : ""}
+    ${p.observacao ? `<p class="prod-obs">${escapeHtml(p.observacao)}</p>` : ""}
+    <ul>${visiveis.map(i => htmlOvo(e, i)).join("")}</ul>
+    ${escondidos ? `<p class="prod-menor">Mais ${ovos(escondidos)} deste pedido, já ${escondidos === 1 ? "feito ou entregue" : "feitos ou entregues"}.</p>` : ""}
+    <div class="prod-rodape">
+      <p><span class="so-impressao">Total ${reais(p.total_centavos)} · Recebido ${reais(p.pago_centavos)} · </span>${
+        falta ? `<strong class="prod-falta">Falta ${reais(p.faltante_centavos)}</strong>` : "Pago"}</p>
+      ${p.itens.some(i => i.status !== "entregue") ? `<button type="button" id="entregar-${p.id}" data-acao="entregar" data-id="${p.id}"${ocupado ? ' aria-disabled="true"' : ""}>Entregar pedido todo</button>` : ""}
+    </div>
+  </article>`;
+}
+
+function htmlLista(e) {
+  const doDia = e.pedidos.filter(p => p.dia_entrega === e.dia);
+  const visiveis = e.soAFazer ? doDia.filter(p => p.itens.some(i => i.status === "a_fazer")) : doDia;
+  if (!visiveis.length) {
+    return `<p class="prod-vazio">${doDia.length ? "Nenhum ovo a fazer neste dia." : "Nenhum pedido neste dia."}</p>`;
+  }
+  return agrupar(visiveis).map(c => `<section class="prod-cidade">
+    <h2>${escapeHtml(c.nome)} <span class="prod-menor">${plural(c.total, "pedido", "pedidos")}</span></h2>
+    ${c.turnos.map(t => `<section class="prod-turno">
+      <div class="so-impressao prod-cabecalho">
+        <p><strong>Pedidos · ${escapeHtml(nomeDoDia(e.dia))}</strong> Páscoa ${escapeHtml(e.catalogo.temporada)}${e.soAFazer ? " · só a fazer" : ""}</p>
+        <p>${escapeHtml(c.nome)}</p>
       </div>
-      ${turnosHtml}
+      <h3>${escapeHtml(t.nome)}</h3>
+      ${t.grupos.map(g => `<div class="prod-grupo">
+        <h4><span class="prod-selo ${g.modalidade}">${g.nome}</span> ${plural(g.pedidos.length, "pedido", "pedidos")}</h4>
+        <div class="prod-cartoes">${g.pedidos.map(p => htmlPedido(e, p)).join("")}</div>
+      </div>`).join("")}
+    </section>`).join("")}
+  </section>`).join("");
+}
+
+function htmlResumo(e) {
+  const doDia = e.pedidos.filter(p => p.dia_entrega === e.dia);
+  const total = contarStatus(doDia);
+  const entregas = doDia.filter(p => p.modalidade === "entrega").length;
+  const receber = doDia.reduce((s, p) => s + Math.max(0, p.faltante_centavos), 0);
+  return `<dl class="prod-contas">${STATUS.map(([s, nome]) => `<div data-status="${s}"><dt>${nome}</dt><dd>${total[s]}</dd></div>`).join("")}</dl>
+    <p class="prod-menor">${plural(entregas, "entrega", "entregas")} · ${plural(doDia.length - entregas, "retirada", "retiradas")} · a receber ${reais(receber)}</p>`;
+}
+
+function htmlTela(e) {
+  let html = `<div class="prod-topo">${menu("pedidos")}
+    <div class="prod-linha"><h1>Produção</h1>
+      <button type="button" id="btn-tema" data-acao="tema" class="icone" aria-label="Trocar tema claro ou escuro">◐</button>
+      ${e.pedidos ? '<button type="button" id="btn-imprimir" data-acao="imprimir">Imprimir</button>' : ""}
+      <button type="button" id="btn-atualizar" data-acao="atualizar"${e.carregando ? ' aria-disabled="true"' : ""}>Atualizar</button>
     </div>`;
-  }
+  if (e.erro) html += htmlErro(e.erro);
+  if (!e.pedidos) return `${html}</div>${e.carregando ? '<p class="prod-vazio" role="status">Carregando…</p>' : ""}`;
 
-  contentEl.innerHTML = html;
+  const dias = listarDias(e.pedidos);
+  if (!dias.some(d => d.dia === e.dia)) dias.push({ dia: e.dia, ovos: 0 });
+  html += `<div class="prod-linha">
+      <select id="dia" aria-label="Dia">${dias.map(d =>
+        `<option value="${escapeHtml(d.dia ?? "sem")}"${d.dia === e.dia ? " selected" : ""}>${escapeHtml(nomeDoDia(d.dia))} (${ovos(d.ovos)})</option>`).join("")}</select>
+      <button type="button" id="btn-filtro" data-acao="filtro" aria-pressed="${e.soAFazer}">Só a fazer</button>
+    </div>
+    ${htmlResumo(e)}
+    <p class="prod-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
+  </div>
+  ${htmlLista(e)}`;
+  if (e.aviso || e.desfazer) {
+    html += `<div class="prod-barra">${e.aviso ? htmlErro(e.aviso) : ""}${e.desfazer ? `<div class="prod-linha">
+      <p role="status">${escapeHtml(e.desfazer.texto)}</p>
+      <button type="button" id="btn-desfazer" data-acao="desfazer" class="principal">Desfazer</button>
+      <button type="button" id="btn-fechar" data-acao="fechar" class="icone" aria-label="Fechar aviso">✕</button></div>` : ""}</div>`;
+  }
+  return html;
 }
 
-// ── CARREGAMENTO ──────────────────────────────────────────────────────────────
+// ── 4. PÁGINA ────────────────────────────────────────────────────────────────
 
-async function loadPedidos(silent = false) {
-  if (!silent) setStatus("Carregando…");
-  try {
-    const url = `${getBaseUrl()}data/pedidos.json`;
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const payload = await res.json();
+function iniciar() {
+  const raiz = document.getElementById("producao");
+  const url = new URLSearchParams(location.search);
+  const pedido = url.get("dia");
+  const prod = criarProducao({
+    aoMudar: desenhar, confirmar: m => window.confirm(m),
+    dia: pedido === "sem" ? null : /^\d{4}-\d{2}-\d{2}$/.test(pedido ?? "") ? pedido : undefined,
+    soAFazer: url.get("filtro") === "a_fazer",
+  });
+  const e = prod.estado;
+  let anterior;
 
-    pedidosPayload = payload;
-    lastUpdatedIso = payload.last_updated_utc ?? null;
-    startTimeAgo();
-
-    const days = payload.available_days ?? [];
-    daySelect.innerHTML = days.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
-
-    if (days.length > 0) renderDay(days[0]);
-    else contentEl.innerHTML = '<p class="empty-day">Nenhum pedido encontrado.</p>';
-
-    if (!silent) setStatus("");
-  } catch (err) {
-    setStatus(`Erro ao carregar dados: ${err.message}`);
+  function desenhar() {
+    const html = htmlTela(e);
+    if (html === anterior) return; // redesenhar sem precisar pode engolir um toque
+    anterior = html;
+    const foco = document.activeElement?.id;
+    const rolagem = raiz.querySelector(".menu")?.scrollLeft;
+    raiz.innerHTML = html;
+    const novoMenu = raiz.querySelector(".menu");
+    if (rolagem !== undefined) novoMenu.scrollLeft = rolagem;
+    if (foco) document.getElementById(foco)?.focus({ preventScroll: true });
+    // O dia fica no endereço: voltar do cadastro abre no mesmo lugar.
+    if (e.dia !== undefined) history.replaceState(history.state, "", `?dia=${e.dia ?? "sem"}${e.soAFazer ? "&filtro=a_fazer" : ""}`);
   }
+
+  const acoes = {
+    atualizar: () => { if (!e.carregando) prod.carregar(); },
+    entrar: () => location.reload(), // o Access mostra o login e volta para cá
+    tema() {
+      const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", novo);
+      localStorage.setItem("theme", novo);
+    },
+    imprimir: () => window.print(),
+    filtro: prod.alternarFiltro, desfazer: prod.desfazer, fechar: prod.fecharDesfazer,
+    status: d => prod.mudarStatus(Number(d.id), d.valor),
+    entregar: d => prod.entregarPedido(Number(d.id)),
+  };
+  raiz.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-acao]");
+    if (b && b.getAttribute("aria-disabled") !== "true") acoes[b.dataset.acao](b.dataset);
+  });
+  raiz.addEventListener("change", ev => {
+    if (ev.target.id === "dia") { prod.escolherDia(ev.target.value === "sem" ? null : ev.target.value); window.scrollTo(0, 0); }
+  });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") prod.carregar(); });
+  window.addEventListener("pageshow", ev => { if (ev.persisted) prod.carregar(); });
+  window.addEventListener("online", () => prod.carregar());
+  prod.carregar();
 }
 
-// ── EVENTOS ───────────────────────────────────────────────────────────────────
-
-daySelect.addEventListener("change", () => renderDay(daySelect.value));
-
-window.addEventListener("authchange", ({ detail }) => {
-  isLocked = !detail.authenticated;
-  if (pedidosPayload && daySelect.value) renderDay(daySelect.value);
-});
-
-document.getElementById("btnRefresh").addEventListener("click", async () => {
-  setStatus("Disparando atualização…");
-  try {
-    const dispatchedAt = Date.now();
-    const res = await fetch(DISPATCH_URL, { method: "POST" });
-    if (!res.ok) throw new Error(`Dispatch falhou: ${res.status}`);
-    setStatus("Workflow iniciado, aguardando…");
-    const ok = await waitForDeploy(dispatchedAt, setStatus);
-    if (ok) {
-      setStatus("Concluído! Recarregando…");
-      await sleep(1500);
-      location.reload();
-    } else {
-      setStatus("Timeout — recarregue manualmente.");
-    }
-  } catch (err) {
-    setStatus(`Erro: ${err.message}`);
-  }
-});
-
-document.getElementById("btnPrint").addEventListener("click", () => {
-  const dia = daySelect.value || "";
-
-  // Abre todos os <details> de observação antes de imprimir
-  const allDetails = contentEl.querySelectorAll("details");
-  const wasOpen = Array.from(allDetails).map(d => d.open);
-  allDetails.forEach(d => { d.open = true; });
-
-  // Injeta cabeçalho + cidade em cada turno-section; marca quebra de página a partir do 2º
-  const turnoSections = Array.from(contentEl.querySelectorAll(".turno-section"));
-  turnoSections.forEach((section, idx) => {
-    const cidadeEl = section.closest(".cidade-section")?.querySelector(".cidade-label");
-    const cidade = cidadeEl
-      ? Array.from(cidadeEl.childNodes).find(n => n.nodeType === 3)?.textContent?.trim() ?? ""
-      : "";
-
-    const h = document.createElement("div");
-    h.className = "turno-page-header";
-    h.innerHTML =
-      `<div class="turno-page-header-top">` +
-        `<span class="print-header-title">Pedidos · ${escapeHtml(dia)}</span>` +
-        `<span class="print-header-sub">Páscoa 2026</span>` +
-      `</div>` +
-      (cidade ? `<div class="turno-page-cidade">${escapeHtml(cidade)}</div>` : "");
-    section.insertBefore(h, section.firstChild);
-
-    if (idx > 0) section.classList.add("print-page-break");
-  });
-
-  window.print();
-
-  // Restaura estado após impressão
-  allDetails.forEach((d, i) => { d.open = wasOpen[i]; });
-  turnoSections.forEach(section => {
-    section.classList.remove("print-page-break");
-    section.querySelector(".turno-page-header")?.remove();
-  });
-});
-
-// ── INIT ──────────────────────────────────────────────────────────────────────
-isLocked = !window.isAuth?.();
-loadPedidos();
-setInterval(() => loadPedidos(true), 10 * 60 * 1000);
+if (typeof document !== "undefined") iniciar();
