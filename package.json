@@ -1,0 +1,9 @@
+{
+  "name": "pascoa-dashboard",
+  "private": true,
+  "scripts": {
+    "banco": "wrangler d1 migrations apply pascoa --local --persist-to .wrangler/dev && wrangler d1 execute pascoa --local --persist-to .wrangler/dev --file db/seed_dev.sql",
+    "dev": "wrangler pages dev --persist-to .wrangler/dev --binding DEV_EMAIL=dev@exemplo.com",
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}

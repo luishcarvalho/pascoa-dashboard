@@ -4,6 +4,8 @@
 |---|---|
 | `migrations/0001_esquema.sql` | Tabelas, índices e views |
 | `migrations/0002_catalogo.sql` | Catálogo: recheios, docinhos, receitas, consumo por ovo, preços |
+| `migrations/0003_chave_envio.sql` | Chave que impede gravar o mesmo pedido duas vezes |
+| `seed_dev.sql` | Dados fictícios (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
 | `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
 | `validar.py` | Confere totais, paridade com o dashboard antigo e integridade do catálogo |
 
