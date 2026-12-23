@@ -6,5 +6,6 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env, data }) {
-  return json({ gasto: await criarGasto(env.DB, await lerJson(request), data.email) }, 201);
+  const { gasto, criado } = await criarGasto(env.DB, await lerJson(request), data.email);
+  return json({ gasto }, criado ? 201 : 200);
 }

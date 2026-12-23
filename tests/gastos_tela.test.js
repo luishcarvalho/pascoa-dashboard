@@ -24,10 +24,20 @@ const erro = (status, codigo, extra = {}) => ({ status, corpo: { erro: { codigo,
 const ok = (corpo, status = 200) => ({ status, corpo });
 
 /** Simula a API com uma lista de gastos em memória. `rotas` troca a resposta de uma rota. */
-function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, banco = [LEITE, CAIXAS] } = {}) {
+function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, banco = [LEITE, CAIXAS], chaves = {} } = {}) {
   const chamadas = [];
-  const api = { gastos: limpo(banco), proximo: 100 };
-  const gravar = corpo => { const g = { ...VAZIO, ...corpo, id: api.proximo++, versao: 1 }; api.gastos.unshift(g); return g; };
+  let geradas = 0;
+  const api = { gastos: limpo(banco), proximo: 100, chaves };
+  // Como na API: a mesma chave devolve o gasto já gravado, como está agora.
+  const gravar = ({ chave_envio: chave, ...corpo }) => {
+    assert.ok(chave, "todo POST leva chave_envio");
+    const igual = api.gastos.find(g => g.id === api.chaves[chave]);
+    if (igual) return igual;
+    const g = { ...VAZIO, ...corpo, id: api.proximo++, versao: 1 };
+    api.chaves[chave] = g.id;
+    api.gastos.unshift(g);
+    return g;
+  };
   const ctx = vm.createContext({
     console: { error() {} }, setTimeout, clearTimeout, crypto,
     fetch: async (url, { method, body }) => {
@@ -47,7 +57,7 @@ function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, banco = [LE
   });
   vm.runInContext(FONTE, ctx);
   ctx.opcoes = {
-    confirmar, hoje: () => "2027-02-20", limiteMs: 1000,
+    confirmar, chave: () => `chave-${++geradas}`, hoje: () => "2027-02-20", limiteMs: 1000,
     guarda: { getItem: k => guarda[k] ?? null, setItem: (k, v) => { guarda[k] = String(v); }, removeItem: k => { delete guarda[k]; } },
   };
   const gas = vm.runInContext("criarGastos(opcoes)", ctx);
@@ -108,7 +118,7 @@ test("lista: total, busca sem acento e filtro por categoria", async () => {
 test("lançar: corpo do POST com a data de hoje e volta à lista", async () => {
   const a = await preenchido();
   await a.gas.salvar();
-  assert.deepEqual(a.escritas()[0].corpo, { ...VAZIO, temporada: 2027, data: "2027-02-20", categoria: "Embalagem", produto: "Fitas", valor_total_centavos: 3550 });
+  assert.deepEqual(a.escritas()[0].corpo, { ...VAZIO, chave_envio: "chave-1", temporada: 2027, data: "2027-02-20", categoria: "Embalagem", produto: "Fitas", valor_total_centavos: 3550 });
   assert.equal(a.e.tela, "lista");
   assert.equal(a.e.gastos.length, 3);
   assert.equal(a.guarda.gastos_rascunho, undefined);
@@ -126,51 +136,97 @@ test("validação local e da API: abre os detalhes quando o erro está neles", a
   a.gas.digitar("parcelas", "");
   await a.gas.salvar();
   assert.match(a.html(), /data-erro="banco">Banco inválido\./);
-  assert.equal(a.e.form.envio, null, "recusado pela API não deixa dúvida");
+  assert.equal(a.e.form.incerto, false, "recusado pela API não deixa dúvida");
 });
 
-test("resposta perdida que gravou: reenviar não lança duas vezes", async () => {
-  const a = await preenchido({ "POST gastos": (c, api) => { a.gravar(c); return CAIU; } });
+test("resposta perdida que gravou: o reenvio leva a mesma chave, mesmo com a aba recarregada", async () => {
+  const a = await preenchido({ "POST gastos": c => { a.gravar(c); return CAIU; } });
   await a.gas.salvar();
   assert.equal(a.e.aviso.codigo, "sem_conexao");
   assert.match(a.html(), /está guardado/);
-  // A aba recarrega no meio: o rascunho lembra do envio.
-  const b = ambiente({}, { guarda: a.guarda, banco: a.api.gastos });
+  const b = ambiente({}, { guarda: a.guarda, banco: a.api.gastos, chaves: a.api.chaves });
   await b.gas.carregarInicio();
   await b.gas.salvar();
-  assert.equal(b.escritas().length, 0);
-  assert.match(b.e.aviso.mensagem, /já tinha sido lançado/);
-  assert.equal(b.e.gastos.length, 3);
+  assert.deepEqual(b.escritas().map(c => [c.rota, c.corpo.chave_envio]), [["POST gastos", "chave-1"]]);
+  assert.equal(b.api.gastos.length, 3);
+  assert.equal(b.e.tela, "lista");
 });
 
-test("resposta perdida que não gravou: um gasto antigo igual não engana, e envia de novo", async () => {
+test("resposta perdida que não gravou: reenvia e grava, mesmo com um gasto igual na lista", async () => {
   const igual = { ...CAIXAS, id: 3, produto: "Fitas", valor_total_centavos: 3550, data: "2027-02-20", loja: null };
   const a = await preenchido({ "POST gastos": [CAIU, undefined] }, { banco: [igual] });
   await a.gas.salvar();
   await a.gas.salvar();
-  assert.equal(a.escritas().length, 2);
+  assert.deepEqual(a.escritas().map(c => c.corpo.chave_envio), ["chave-1", "chave-1"]);
   assert.equal(a.api.gastos.length, 2);
   assert.equal(a.e.tela, "lista");
 });
 
-test("resposta perdida e valor mudado depois: corrige o que foi gravado em vez de lançar outro", async () => {
-  const a = await preenchido({
-    "POST gastos": c => { a.gravar(c); return CAIU; },
-    "PATCH gastos/100": (c, api) => ok({ gasto: { ...api.gastos[0], ...c, versao: 2 } }),
-  });
+/** POST que grava e perde a primeira resposta; o PATCH segue a API. */
+const perdeAPrimeira = a => {
+  let n = 0;
+  return {
+    "POST gastos": c => { const gasto = a().gravar(c); return n++ ? ok({ gasto }) : CAIU; },
+    "PATCH gastos/100": ({ versao, ...c }, api) => {
+      if (versao !== api.gastos[0].versao) return erro(409, "versao_desatualizada");
+      Object.assign(api.gastos[0], c, { versao: versao + 1 });
+      return ok({ gasto: api.gastos[0] });
+    },
+  };
+};
+
+test("mudança depois da resposta perdida: vai por PATCH, sem se perder e sem lançar outro", async () => {
+  const a = await preenchido(perdeAPrimeira(() => a));
   await a.gas.salvar();
   a.gas.digitar("valor", "40");
+  a.gas.digitar("loja", "Loja Nova");
   await a.gas.salvar();
-  assert.deepEqual(limpo(a.escritas().at(-1)), { rota: "PATCH gastos/100", corpo: { versao: 1, valor_total_centavos: 4000 } });
+  assert.deepEqual(limpo(a.escritas().at(-1)), { rota: "PATCH gastos/100", corpo: { versao: 1, loja: "Loja Nova", valor_total_centavos: 4000 } });
+  assert.equal(a.api.gastos.length, 3);
+  assert.equal(a.api.gastos[0].valor_total_centavos, 4000);
   assert.equal(a.e.tela, "lista");
 });
 
-test("reenvio sem conseguir consultar a lista não envia", async () => {
-  const a = await preenchido({ "POST gastos": CAIU, "GET gastos?temporada=2027": CAIU });
+test("mudança depois da resposta perdida, e o PATCH também cai: salvar de novo só altera", async () => {
+  const rotas = perdeAPrimeira(() => a);
+  const patch = rotas["PATCH gastos/100"];
+  let caiu = false;
+  rotas["PATCH gastos/100"] = (c, api) => { const r = patch(c, api); if (caiu) return r; caiu = true; return CAIU; };
+  const a = await preenchido(rotas);
+  await a.gas.salvar();
+  a.gas.digitar("valor", "40");
+  await a.gas.salvar();
+  assert.equal(a.e.aviso.codigo, "sem_conexao");
+  assert.equal(JSON.parse(a.guarda.gastos_rascunho).form.id, 100);
+  await a.gas.salvar();
+  assert.deepEqual(a.escritas().map(c => c.rota), ["POST gastos", "POST gastos", "PATCH gastos/100", "PATCH gastos/100"]);
+  assert.equal(a.e.tela, "lista");
+  assert.equal(a.api.gastos.length, 3);
+});
+
+test("gasto gravado e corrigido por outra pessoa: não grava por cima sem ela conferir", async () => {
+  const a = await preenchido(perdeAPrimeira(() => a));
+  await a.gas.salvar();
+  Object.assign(a.api.gastos[0], { loja: "Loja da Correção", versao: 2 });
+  await a.gas.salvar();
+  assert.equal(a.e.tela, "form");
+  assert.equal(a.e.aviso.codigo, "ja_gravado");
+  assert.equal(a.e.enviando, false);
+  assert.equal(a.api.gastos[0].loja, "Loja da Correção");
+  await a.gas.salvar();
+  assert.equal(a.escritas().at(-1).corpo.versao, 2);
+  assert.equal(a.e.tela, "lista");
+});
+
+test("chave de gasto excluído: só vira gasto novo com um toque", async () => {
+  const a = await preenchido({ "POST gastos": [CAIU, erro(404, "nao_encontrado"), undefined] });
   await a.gas.salvar();
   await a.gas.salvar();
-  assert.equal(a.escritas().length, 1);
-  assert.ok(a.e.form.envio);
+  assert.equal(a.e.aviso.codigo, "excluido");
+  assert.ok(a.html().includes("Lançar como gasto novo"));
+  await a.gas.salvarComoNovo();
+  assert.deepEqual(a.escritas().map(c => c.corpo.chave_envio), ["chave-1", "chave-1", "chave-2"]);
+  assert.equal(a.e.tela, "lista");
 });
 
 test("dois gastos iguais de propósito são dois lançamentos", async () => {
