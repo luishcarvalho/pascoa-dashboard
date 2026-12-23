@@ -1,0 +1,57 @@
+/* Telas de consulta: usado por /metricas e /financeiro. Cores e fontes vêm de styles.css. */
+:root { color-scheme: light; --sobre-accent: #fff; }
+[data-theme="dark"] { color-scheme: dark; --sobre-accent: #1a1814; }
+
+.con { max-width: 1000px; margin: 0 auto; padding: 0 12px 48px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.con-topo { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.con-topo h1 { flex: 1; min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.2; }
+
+.con button, .con select {
+  font-family: 'DM Sans', sans-serif; font-size: 16px; font-weight: 500; line-height: 1.2;
+  min-height: 44px; min-width: 44px; height: auto; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid var(--border2); background: var(--surface); color: var(--text);
+  justify-content: center; white-space: normal; touch-action: manipulation;
+}
+.con button.icone { padding: 0; font-size: 20px; }
+.con button.destaque { border: 2px solid var(--accent); font-weight: 600; min-height: 48px; }
+.con button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.con button.destaque[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--sobre-accent); }
+.con :is(button, a, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.con .menu a:focus-visible { outline-offset: -3px; }
+
+.con-filtros { max-width: 560px; margin-bottom: 8px; }
+.con-filtros label { display: block; font-size: 14px; font-weight: 500; color: var(--text2); margin-bottom: 4px; }
+.con-filtros select { width: 100%; border-color: var(--text3); }
+.con-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.con-status .destaque { grid-column: 1 / -1; }
+
+.con-situacao { font-size: 14px; color: var(--text2); min-height: 20px; margin-bottom: 8px; }
+#conteudo[aria-busy="true"] { opacity: 0.5; }
+.con-aviso {
+  border: 1px solid var(--accent); border-left-width: 5px; border-radius: 10px; background: var(--surface2);
+  padding: 10px; margin-bottom: 12px; font-size: 15px;
+}
+.con-aviso button { margin-top: 8px; }
+
+.con-grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 760px) { .con-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.con section { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 12px; }
+.con section > h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; }
+.con section > h3 { font-family: inherit; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--text2); margin: 14px 0 4px; }
+.con-dica { font-size: 14px; color: var(--text2); }
+
+.con-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.con-numeros > div { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.con-numeros dt { font-size: 14px; color: var(--text2); }
+.con-numeros dd { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.con-numeros dd.dica { font-size: 13px; font-weight: 400; color: var(--text2); }
+
+/* Lista com o valor escrito e uma barra proporcional ao maior da lista */
+.con-lista { list-style: none; }
+.con-lista li { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.con-lista li:last-child { border-bottom: 0; }
+.con-linha { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.con-linha strong { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.con-lista small { display: block; font-size: 14px; color: var(--text2); }
+.con-barra { height: 6px; margin-top: 4px; }
+.con-barra > span { display: block; height: 100%; min-width: 2px; background: var(--accent); border-radius: 0 4px 4px 0; }

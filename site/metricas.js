@@ -1,289 +1,139 @@
-// ── TEMA ──────────────────────────────────────────────────────────────────────
-(function initTheme() {
-  const btn   = document.getElementById("btnTheme");
-  const saved = localStorage.getItem("theme") || "dark";
-  function applyTheme(theme) {
-    document.documentElement.setAttribute("data-theme", theme);
-    btn.textContent = theme === "dark" ? "☾" : "☀";
-    localStorage.setItem("theme", theme);
+// Tela de métricas: o que produzir e o que comprar. Carregar depois de comum.js. Contrato em docs/api.md.
+//
+//   1. Funções puras: números e HTML; todo dado passa por escapeHtml()
+//   2. iniciar(): filtros, carga e erros
+
+const NOME_STATUS = { a_fazer: "A fazer", feito: "Feitos", entregue: "Entregues" };
+const PLURAL_UNIDADE = { lata: "latas", caixa: "caixas", pacote: "pacotes", colher: "colheres" };
+
+// ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
+
+/** Contagem de ovos: 3 → "3"; 0,5 (meio a meio) → "0,5". */
+function contagem(n) {
+  return n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+}
+
+/** Uma casa, sempre para cima, para não faltar na compra: 1,91 → 2. A folga ignora o erro da soma de frações. */
+function paraCima(n) {
+  return Math.ceil(n * 10 - 1e-6) / 10;
+}
+
+function umaCasa(n) {
+  return paraCima(n).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function comUnidade(n, unidade) {
+  return `${umaCasa(n)} ${paraCima(n) >= 2 ? PLURAL_UNIDADE[unidade] ?? unidade : unidade}`;
+}
+
+const plural = (n, um, varios) => `${contagem(n)} ${n === 1 ? um : varios}`;
+
+/** Lista com valor escrito. Barra só quando todas as linhas têm a mesma unidade. */
+function htmlLista(linhas, texto, { barra = true, maior = Math.max(...linhas.map(l => l.quantidade)) } = {}) {
+  if (!linhas.length) return `<p class="con-dica">Nenhum.</p>`;
+  return `<ul class="con-lista">${linhas.map(l => `<li>
+    <div class="con-linha"><span>${escapeHtml(l.nome ?? "Não informado")}</span><strong>${escapeHtml(texto(l))}</strong></div>
+    ${barra ? `<div class="con-barra" aria-hidden="true"><span style="width:${(l.quantidade / maior * 100).toFixed(1)}%"></span></div>` : ""}
+  </li>`).join("")}</ul>`;
+}
+
+/** Uma lista para cada tipo de ovo, todas na mesma escala. */
+function htmlPorTipo(linhas) {
+  const maior = Math.max(...linhas.map(l => l.quantidade));
+  return ["Colher", "Trufado"].map(tipo => {
+    const doTipo = linhas.filter(l => l.tipo_ovo === tipo);
+    return doTipo.length ? `<h3>${tipo}</h3>${htmlLista(doTipo, l => contagem(l.quantidade), { maior })}` : "";
+  }).join("");
+}
+
+function htmlDias(dias, escolhido) {
+  const opcoes = dias.map(d => [d.dia ?? "sem", `${d.dia ? dataBr(d.dia) : "Sem dia combinado"} · ${plural(d.ovos, "ovo", "ovos")}`]);
+  // O dia escolhido pode ter ficado sem pedidos; continua na lista para o filtro não mudar sozinho.
+  if (escolhido && !opcoes.some(([v]) => v === escolhido)) {
+    opcoes.push([escolhido, `${escolhido === "sem" ? "Sem dia combinado" : dataBr(escolhido)} · 0 ovos`]);
   }
-  applyTheme(saved);
-  btn.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme");
-    applyTheme(current === "dark" ? "light" : "dark");
-  });
-})();
-
-// ── CONSTANTES ────────────────────────────────────────────────────────────────
-const DISPATCH_URL = "https://pascoa-dispatch.luis-h-carvalho.workers.dev/";
-const GITHUB_REPO  = "luishcarvalho/pascoa-dashboard";
-const DAY_ORDER    = ["qua", "qui", "sex", "sab", "dom", "seg"];
-
-// ── ESTADO ────────────────────────────────────────────────────────────────────
-let metricsPayload    = null;
-let lastUpdatedIso    = null;
-let timeAgoIntervalId = null;
-
-const statusEl = document.getElementById("status");
-
-// ── HELPERS ───────────────────────────────────────────────────────────────────
-function getBaseUrl() {
-  return document.querySelector("base")?.href ?? window.location.href.replace(/[^/]*$/, "");
+  return [["", "Todos os dias"], ...opcoes].map(([valor, nome]) =>
+    `<option value="${escapeHtml(valor)}"${valor === escolhido ? " selected" : ""}>${escapeHtml(nome)}</option>`).join("");
 }
 
-function setStatus(msg) {
-  statusEl.textContent = msg;
+function htmlMetricas(m) {
+  if (!m.total_ovos) return `<p class="con-aviso">Nenhum ovo com estes filtros.</p>`;
+  const numero = (nome, valor) => `<div><dt>${escapeHtml(nome)}</dt><dd>${escapeHtml(valor)}</dd></div>`;
+  const quantidade = l => contagem(l.quantidade);
+  return `
+    ${m.regras_assumidas > 0 ? `<p class="con-aviso"><strong>Confira antes de comprar:</strong> parte das contas usa receitas a confirmar (${plural(m.regras_assumidas, "regra", "regras")}).</p>` : ""}
+    <h2 class="con-dica">Resumo</h2>
+    <dl class="con-numeros">
+      ${numero("Ovos", contagem(m.total_ovos))}${numero("Pedidos", contagem(m.total_pedidos))}
+      ${m.tipos.map(t => numero(t.nome, contagem(t.quantidade))).join("")}
+      ${m.status.map(s => numero(NOME_STATUS[s.status], contagem(s.quantidade))).join("")}
+    </dl>
+    <div class="con-grade">
+      <section><h2>Recheios</h2>${htmlPorTipo(m.recheios)}
+        <p class="con-dica">No meio a meio, cada metade conta 0,5.</p></section>
+      <section><h2>Chocolates e cascas</h2>${htmlPorTipo(m.chocolates)}<h3>Cascas</h3>${htmlLista(m.cascas, quantidade)}</section>
+      <section><h2>Docinhos</h2>${htmlLista(m.docinhos, quantidade)}</section>
+      <section><h2>Receitas a fazer</h2>${htmlLista(m.receitas, l => umaCasa(l.quantidade))}
+        <p class="con-dica">Arredondado para cima.</p></section>
+      <section><h2>Ingredientes</h2>${htmlLista(m.ingredientes, l => comUnidade(l.quantidade, l.unidade), { barra: false })}
+        <p class="con-dica">Arredondado para cima. Não desconta o que já foi comprado.</p></section>
+    </div>`;
 }
 
-function sleep(ms) {
-  return new Promise(res => setTimeout(res, ms));
-}
+// ── 2. PÁGINA ────────────────────────────────────────────────────────────────
 
-// Aguarda o workflow mais recente (disparado após dispatchedAt) completar com sucesso.
-// Usa a GitHub Actions API pública — sem necessidade de token para repos públicos.
-async function waitForDeploy(dispatchedAt, onStatus, timeoutMs = 5 * 60 * 1000) {
-  const url   = `https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=10`;
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    await sleep(10000);
-    onStatus("Aguardando conclusão do workflow…");
+function iniciar() {
+  const el = id => document.getElementById(id);
+  const botoes = [...document.querySelectorAll("[data-status]")];
+  const url = new URLSearchParams(location.search);
+  const filtro = {
+    dia: /^(sem|\d{4}-\d{2}-\d{2})$/.test(url.get("dia")) ? url.get("dia") : "",
+    status: url.get("status") in NOME_STATUS ? url.get("status") : "",
+  };
+  let ultima = 0;
+
+  async function carregar() {
+    const esta = ++ultima;
+    const consulta = new URLSearchParams(Object.entries(filtro).filter(([, v]) => v)).toString();
+    // O filtro fica no endereço para sobreviver ao recarregar e ao login.
+    history.replaceState(null, "", location.pathname + (consulta && `?${consulta}`));
+    for (const b of botoes) b.setAttribute("aria-pressed", String(b.dataset.status === filtro.status));
+    el("situacao").textContent = "Carregando…";
+    el("conteudo").setAttribute("aria-busy", "true");
     try {
-      const res = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
-      if (!res.ok) continue;
-      const { workflow_runs } = await res.json();
-      const done = workflow_runs?.find(r =>
-        new Date(r.created_at).getTime() >= dispatchedAt - 30_000 &&
-        r.status     === "completed" &&
-        r.conclusion === "success"
-      );
-      if (done) return true;
-    } catch (_) {}
-  }
-  return false;
-}
-
-function pad2(n) {
-  return String(n).padStart(2, "0");
-}
-
-function toBRDate(isoString) {
-  if (!isoString) return null;
-  const d = new Date(isoString);
-  return new Date(d.getTime() - 3 * 60 * 60 * 1000);
-}
-
-function formatDateBR(isoString) {
-  const br = toBRDate(isoString);
-  if (!br) return "-";
-  const dia    = pad2(br.getUTCDate());
-  const mes    = pad2(br.getUTCMonth() + 1);
-  const ano    = br.getUTCFullYear();
-  const hora   = pad2(br.getUTCHours());
-  const minuto = pad2(br.getUTCMinutes());
-  const seg    = pad2(br.getUTCSeconds());
-  return `${dia}/${mes}/${ano} - ${hora}:${minuto}:${seg}`;
-}
-
-function timeAgo(isoString) {
-  if (!isoString) return "-";
-  const diffMs = Date.now() - new Date(isoString).getTime();
-  if (diffMs < 0) return "Atualizado agora";
-  const sec = Math.floor(diffMs / 1000);
-  if (sec < 60) return `Atualizado há ${sec} segundo${sec === 1 ? "" : "s"}`;
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `Atualizado há ${min} minuto${min === 1 ? "" : "s"}`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `Atualizado há ${hr} hora${hr === 1 ? "" : "s"}`;
-  const dia = Math.floor(hr / 24);
-  return `Atualizado há ${dia} dia${dia === 1 ? "" : "s"}`;
-}
-
-function startOrRefreshTimeAgoTimer() {
-  if (timeAgoIntervalId) clearInterval(timeAgoIntervalId);
-  timeAgoIntervalId = setInterval(() => {
-    const el = document.getElementById("lastUpdated");
-    if (el && lastUpdatedIso) el.textContent = `Atualizado: ${formatDateBR(lastUpdatedIso)} · ${timeAgo(lastUpdatedIso)}`;
-  }, 10 * 1000);
-}
-
-function toTable(rows, cols) {
-  if (!rows || rows.length === 0) return "<p class='small'>Sem dados.</p>";
-  const head = `<tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>`;
-  const body = rows
-    .map(r => `<tr>${cols.map(c => `<td>${r?.[c] ?? ""}</td>`).join("")}</tr>`)
-    .join("");
-  return `<table>${head}${body}</table>`;
-}
-
-function toKeyValueTable(obj) {
-  const rows = Object.entries(obj || {}).map(([k, v]) => ({ Item: k, Quantidade: v }));
-  return toTable(rows, ["Item", "Quantidade"]);
-}
-
-function normalizePayload(data) {
-  if (!data || typeof data !== "object") {
-    return { last_updated_utc: null, overall: {}, per_day: {}, available_days: [] };
-  }
-  if (data.overall && typeof data.overall === "object") {
-    return {
-      last_updated_utc: data.last_updated_utc ?? null,
-      overall:          data.overall,
-      per_day:          data.per_day ?? {},
-      available_days:   data.available_days ?? Object.keys(data.per_day ?? {}),
-    };
-  }
-  return {
-    last_updated_utc: data.last_updated_utc ?? null,
-    overall:          data,
-    per_day:          {},
-    available_days:   [],
-  };
-}
-
-// ── DROPDOWN ──────────────────────────────────────────────────────────────────
-function hasDayData() {
-  const days = metricsPayload?.available_days ?? Object.keys(metricsPayload?.per_day ?? {});
-  return Array.isArray(days) && days.length > 0;
-}
-
-function populateDaySelect() {
-  const el = document.getElementById("daySelect");
-  if (!el) return;
-
-  if (!metricsPayload || !hasDayData()) {
-    el.innerHTML = `<option value="overall">Geral (todos os dias)</option>`;
-    el.value     = "overall";
-    el.disabled  = true;
-    el.style.display = "none";
-    return;
+      const m = await api("GET", `metricas${consulta && `?${consulta}`}`);
+      if (esta !== ultima) return; // o filtro mudou enquanto a resposta vinha
+      el("temporada").textContent = m.temporada;
+      el("dia").innerHTML = htmlDias(m.dias, filtro.dia);
+      el("conteudo").innerHTML = htmlMetricas(m);
+      el("situacao").textContent = `${filtro.status === "a_fazer" ? "Só o que falta fazer" : filtro.status ? `Só os ${NOME_STATUS[filtro.status].toLowerCase()}` : "Todos os ovos"} · ${
+        filtro.dia === "sem" ? "sem dia combinado" : filtro.dia ? dataBr(filtro.dia) : "todos os dias"}`;
+    } catch (e) {
+      if (esta !== ultima) return;
+      // Sem os números antigos na tela: eles podem ser de outro filtro.
+      el("situacao").textContent = "";
+      el("conteudo").innerHTML = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
+        <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>`;
+    }
+    el("conteudo").removeAttribute("aria-busy");
   }
 
-  el.disabled      = false;
-  el.style.display = "";
-
-  const dayKey    = s => DAY_ORDER.indexOf(String(s).split(/[\s-]/)[0].toLowerCase());
-  const sortByDay = (a, b) => {
-    const ia = dayKey(a), ib = dayKey(b);
-    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-  };
-
-  const days =
-    (metricsPayload.available_days?.length ? [...metricsPayload.available_days].sort(sortByDay) : null) ??
-    Object.keys(metricsPayload.per_day ?? {}).sort(sortByDay);
-
-  const current = el.value || "overall";
-  el.innerHTML = `
-    <option value="overall">Geral (todos os dias)</option>
-    ${days.map(d => `<option value="${d}">Dia ${d}</option>`).join("")}
-  `;
-  el.value = days.includes(current) ? current : "overall";
-}
-
-function getSelectedMetrics() {
-  if (!metricsPayload) return null;
-  const sel = document.getElementById("daySelect")?.value ?? "overall";
-  if (sel === "overall") return metricsPayload.overall ?? null;
-  return (metricsPayload.per_day ?? {})[sel] ?? metricsPayload.overall ?? null;
-}
-
-// ── RENDER ────────────────────────────────────────────────────────────────────
-function renderView(m) {
-  if (!m) return;
-
-  document.getElementById("summary").innerHTML = `
-    <div class="kpi">
-      <div class="label">Total de pedidos</div>
-      <div class="value">${m.total_pedidos ?? m.n_rows ?? "-"}</div>
-    </div>
-  `;
-
-  const tsEl = document.getElementById("lastUpdated");
-  if (tsEl) tsEl.textContent = `Atualizado: ${formatDateBR(lastUpdatedIso)}`;
-
-  startOrRefreshTimeAgoTimer();
-
-  const counts          = m.counts ?? {};
-  const allowedSections = ["Tipo", "Infantil", "Dia Entrega", "Turno"];
-
-  document.getElementById("counts").innerHTML = allowedSections
-    .filter(k => counts[k])
-    .map(k => `<h3>${k}</h3>${toKeyValueTable(counts[k])}`)
-    .join("");
-
-  document.getElementById("cascas").innerHTML            = toTable(m.cascas_por_combinacao, ["Chocolate", "Quantidade de cascas"]);
-  document.getElementById("tipoRecheio").innerHTML       = toTable(m.tipo_recheio, ["Tipo", "Recheio", "quantidade"]);
-  document.getElementById("tipoChocolate").innerHTML     = toTable(m.tipo_chocolate, ["Tipo", "Chocolate", "quantidade"]);
-  document.getElementById("gasto").innerHTML             = toKeyValueTable(m.gasto_por_chocolate_gramas);
-  document.getElementById("docinhos").innerHTML          = toKeyValueTable(m.docinhos_totais);
-  document.getElementById("receitasDocinhos").innerHTML  = toKeyValueTable(m.receitas_docinhos_total);
-  document.getElementById("ingredientes").innerHTML      = toKeyValueTable(m.ingredientes_docinhos_total);
-  document.getElementById("receitasRecheios").innerHTML  = toKeyValueTable(m.receitas_recheios_total);
-  document.getElementById("ingredientesRecheios").innerHTML = toKeyValueTable(m.ingredientes_recheios_total);
-}
-
-// ── UPDATE ────────────────────────────────────────────────────────────────────
-function setButtonLoading(isLoading, label) {
-  const btn = document.getElementById("btnRefresh");
-  if (!btn) return;
-  if (!btn.dataset.originalText) btn.dataset.originalText = btn.textContent;
-  btn.disabled = isLoading;
-  btn.classList.toggle("is-loading", isLoading);
-  btn.textContent = label || (isLoading ? "Atualizando…" : btn.dataset.originalText);
-  btn.setAttribute("aria-busy", isLoading ? "true" : "false");
-}
-
-async function runUpdateFlow() {
-  const dispatchedAt = Date.now();
-
-  setStatus("Disparando atualização no servidor…");
-  setButtonLoading(true, "Disparando…");
-
-  const r   = await fetch(DISPATCH_URL, { method: "POST", mode: "cors", cache: "no-store" });
-  const txt = await r.text();
-  if (!r.ok) throw new Error(txt || `HTTP ${r.status}`);
-
-  setButtonLoading(true, "Aguardando…");
-  const done = await waitForDeploy(dispatchedAt, msg => {
-    setStatus(msg);
-    setButtonLoading(true, "Aguardando…");
+  el("menu").innerHTML = menu("metricas");
+  document.querySelector(".menu [aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
+  el("tema").addEventListener("click", () => {
+    const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", novo);
+    localStorage.setItem("theme", novo);
   });
-  if (!done) throw new Error("Atualização demorou mais que o esperado. Tente novamente em instantes.");
-
-  setStatus("Concluído. Recarregando…");
-  await sleep(2000);
-  window.location.reload();
+  el("atualizar").addEventListener("click", carregar);
+  el("dia").addEventListener("change", () => { filtro.dia = el("dia").value; carregar(); });
+  for (const b of botoes) b.addEventListener("click", () => { filtro.status = b.dataset.status; carregar(); });
+  el("conteudo").addEventListener("click", ev => {
+    const acao = ev.target.closest("[data-acao]")?.dataset.acao;
+    if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
+    if (acao === "tentar") carregar();
+  });
+  carregar();
 }
 
-// ── INIT ──────────────────────────────────────────────────────────────────────
-async function loadMetrics(bustCache = false) {
-  try {
-    setStatus("Carregando...");
-    const url = `${getBaseUrl()}data/metrics.json${bustCache ? `?t=${Date.now()}` : ""}`;
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const raw      = await res.json();
-    metricsPayload = normalizePayload(raw);
-    lastUpdatedIso = metricsPayload.last_updated_utc ?? null;
-    populateDaySelect();
-    renderView(getSelectedMetrics());
-    setStatus("Atualizado ✔");
-  } catch (e) {
-    console.error(e);
-    setStatus(`Erro: ${e.message}`);
-  }
-}
-
-document.getElementById("daySelect")?.addEventListener("change", () => renderView(getSelectedMetrics()));
-
-document.getElementById("btnRefresh").addEventListener("click", async () => {
-  try {
-    await runUpdateFlow();
-  } catch (e) {
-    console.error(e);
-    setStatus(`Erro: ${e.message}`);
-    setButtonLoading(false);
-  }
-});
-
-loadMetrics(true);
-setInterval(() => loadMetrics(true), 10 * 60 * 1000);
+if (typeof document !== "undefined") iniciar();
