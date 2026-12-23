@@ -71,6 +71,7 @@ html { scroll-padding: 12px 0 140px; }
 
 /* Ovos */
 .cad-ovo { border: 1px solid var(--border2); border-radius: 14px; padding: 10px; margin-bottom: 10px; }
+.cad-ovo-titulo > span:last-child { white-space: nowrap; }
 .cad .cad-ovo-titulo { width: 100%; justify-content: space-between; text-align: left; border: 0; padding: 4px; }
 .cad-ovo-titulo .resumo { font-size: 14px; font-weight: 400; color: var(--text2); display: block; margin-top: 2px; }
 .cad-ovo-acoes { display: flex; gap: 8px; margin-top: 12px; }
