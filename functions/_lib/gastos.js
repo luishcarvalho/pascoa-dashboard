@@ -1,7 +1,7 @@
 // Regras de gastos.
 import { invalido, lerTemporada, naoEncontrado } from "./http.js";
 import {
-  AGORA, centavos, data, erroDeVersao, lerCampos, lerVersaoDaUrl, metodo, numero, obrigatorio, opcao,
+  AGORA, centavos, chaveEnvio, data, erroDeVersao, lerCampos, lerChave, lerVersaoDaUrl, metodo, numero, obrigatorio, opcao,
   texto, versao,
 } from "./validacao.js";
 
@@ -23,11 +23,6 @@ const REGRAS = {
   banco: texto, desconto: texto, observacao: texto,
 };
 const temporada = numero(Number.isSafeInteger, "Temporada desconhecida.");
-
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const lerChave = valor => (typeof valor === "string" && UUID.test(valor) ? valor.toLowerCase() : null);
-/** Só vale na criação: fica fora de REGRAS para o PATCH não poder mudá-la. */
-const chaveEnvio = obrigatorio(lerChave, "Envie um UUID.");
 
 const consultaGasto = (db, id) => db.prepare("SELECT id FROM gastos WHERE id = ? AND excluido_em IS NULL").bind(id);
 
@@ -55,6 +50,7 @@ export async function criarGasto(db, corpo, email) {
   const existente = chave && await gastoDaChave(db, chave);
   if (existente) return { gasto: existente, criado: false };
 
+  // A chave só vale na criação: fica fora de REGRAS para o PATCH não poder mudá-la.
   const dados = lerCampos(corpo, { chave_envio: chaveEnvio, temporada, ...REGRAS });
   dados.temporada = (await lerTemporada(db, dados.temporada)).ano;
   // Os nomes das colunas vêm de REGRAS, nunca do corpo.

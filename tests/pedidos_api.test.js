@@ -18,8 +18,9 @@ const ler = (env, id) => chamar(env, um, "GET", `/api/pedidos/${id}`, { params: 
 const alterar = (env, id, corpo) => chamar(env, um, "PATCH", `/api/pedidos/${id}`, { params: { id: `${id}` }, corpo });
 const excluir = (env, id, versao) =>
   chamar(env, um, "DELETE", `/api/pedidos/${id}${versao === undefined ? "" : `?versao=${versao}`}`, { params: { id: `${id}` } });
+/** Cada pagamento leva uma chave nova, a menos que o teste mande a dele. */
 const criarPagamento = (env, id, corpo) =>
-  chamar(env, pagar, "POST", `/api/pedidos/${id}/pagamentos`, { params: { id: `${id}` }, corpo });
+  chamar(env, pagar, "POST", `/api/pedidos/${id}/pagamentos`, { params: { id: `${id}` }, corpo: { chave_envio: crypto.randomUUID(), ...corpo } });
 const excluirPagamento = (env, id) => chamar(env, pagamento, "DELETE", `/api/pagamentos/${id}`, { params: { id: `${id}` } });
 const mudarStatus = (env, id, corpo) => chamar(env, item, "PATCH", `/api/itens/${id}`, { params: { id: `${id}` }, corpo });
 
@@ -61,7 +62,7 @@ test("pedido vem no formato do contrato", async () => {
       { id: 2, tipo_ovo: "Trufado", chocolate_id: 2, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null,
         infantil: 0, preco_centavos: 7500, status: "feito", observacao: null },
     ],
-    pagamentos: [{ id: 1, valor_centavos: 5000, data: "2027-02-15", metodo: "Pix", observacao: null }],
+    pagamentos: [{ id: 1, valor_centavos: 5000, data: "2027-02-15", metodo: "Pix", observacao: null, chave_envio: null }],
     total_centavos: 15500, pago_centavos: 5000, faltante_centavos: 10500,
     pendencias: [],
   });
@@ -433,7 +434,7 @@ test("pagamento: cria e exclui sem alterar a versão", async () => {
   const r = await criarPagamento(env, 1, { valor_centavos: 2500, data: "2027-03-01", metodo: "Cartão", observacao: " sinal " });
   assert.equal(r.status, 201);
   const p = r.corpo.pedido;
-  const { id, ...criado } = p.pagamentos[1];
+  const { id, chave_envio: _, ...criado } = p.pagamentos[1];
   assert.deepEqual(criado, { valor_centavos: 2500, data: "2027-03-01", metodo: "Cartão", observacao: "sinal" });
   assert.deepEqual([p.versao, p.pago_centavos, p.faltante_centavos], [1, 7500, 8000]);
 
@@ -444,6 +445,95 @@ test("pagamento: cria e exclui sem alterar a versão", async () => {
   assert.equal((await excluirPagamento(env, 999)).status, 404);
   for (const valor of [0, -1, 1.5, "100", null]) conferirErro(await criarPagamento(env, 1, { valor_centavos: valor }), "valor_centavos", String(valor));
   assert.equal((await criarPagamento(env, 999, { valor_centavos: 1 })).status, 404);
+});
+
+const pagamentosDoBanco = env => env.DB.sqlite.prepare("SELECT * FROM pagamentos ORDER BY id").all().map(l => ({ ...l }));
+
+test("pagamento: chave_envio ausente ou inválida dá 400 e não grava", async () => {
+  const env = criarEnv();
+  const antes = pagamentosDoBanco(env);
+  for (const chave of [undefined, null, "", "abc", 1]) {
+    conferirErro(await criarPagamento(env, 1, { valor_centavos: 100, chave_envio: chave }), "chave_envio", String(chave));
+  }
+  assert.deepEqual(pagamentosDoBanco(env), antes);
+});
+
+test("pagamento: a mesma chave devolve 200 com o pedido atual, sem duplicar nem alterar", async () => {
+  const env = criarEnv();
+  const a = await criarPagamento(env, 1, { valor_centavos: 3500, chave_envio: CHAVE });
+  assert.equal(a.status, 201);
+  assert.equal(a.corpo.pedido.pagamentos.at(-1).chave_envio, CHAVE);
+  await criarPagamento(env, 1, { valor_centavos: 100 });
+  const antes = pagamentosDoBanco(env);
+  // Nem com outro valor, nem com um corpo que já não vale.
+  for (const valor of [3500, 9900, 0]) {
+    const b = await criarPagamento(env, 1, { valor_centavos: valor, chave_envio: CHAVE.toUpperCase() });
+    assert.equal(b.status, 200);
+    assert.deepEqual(b.corpo, (await ler(env, 1)).corpo);
+    assert.equal(b.corpo.pedido.pago_centavos, 8600);
+  }
+  assert.deepEqual(pagamentosDoBanco(env), antes);
+});
+
+test("pagamento: dois envios ao mesmo tempo gravam um só", async () => {
+  const env = criarEnv();
+  const corpo = { valor_centavos: 3500, chave_envio: CHAVE };
+  let outro;
+  antesDeGravar(env, async () => { outro = await criarPagamento(env, 1, corpo); });
+  const r = await criarPagamento(env, 1, corpo);
+  assert.deepEqual([outro.status, r.status], [201, 200]);
+  assert.deepEqual(r.corpo, outro.corpo);
+  assert.equal(r.corpo.pedido.pagamentos.length, 2);
+});
+
+test("pagamento: chave de pagamento removido dá 404; a de outro pedido dá 400, sem os dados dele", async () => {
+  const env = criarEnv();
+  const { corpo: { pedido } } = await criarPagamento(env, 1, { valor_centavos: 3500, chave_envio: CHAVE });
+  const outro = await criarPagamento(env, 2, { valor_centavos: 3500, chave_envio: CHAVE });
+  conferirErro(outro, "chave_envio");
+  assert.equal(outro.corpo.pedido, undefined);
+  await excluirPagamento(env, pedido.pagamentos.at(-1).id);
+  const antes = pagamentosDoBanco(env);
+  assert.equal((await criarPagamento(env, 1, { valor_centavos: 3500, chave_envio: CHAVE })).status, 404);
+  assert.deepEqual(pagamentosDoBanco(env), antes);
+});
+
+test("pagamento removido registra quem removeu", async () => {
+  const env = criarEnv();
+  await excluirPagamento(env, 1);
+  const p = pagamentosDoBanco(env)[0];
+  assert.ok(p.excluido_em);
+  assert.equal(p.excluido_por, "dev@exemplo.com");
+});
+
+test("dia de entrega de outro ano: 400 no campo, ao criar e ao mudar", async () => {
+  const env = criarEnv();
+  const antes = foto(env);
+  conferirErro(await criar(env, novo({ dia_entrega: "2026-03-27" })), "dia_entrega");
+  conferirErro(await criar(env, novo({ temporada: 2026, dia_entrega: "2027-03-26" })), "dia_entrega");
+  conferirErro(await alterar(env, 1, { versao: 1, dia_entrega: "1027-03-26" }), "dia_entrega");
+  conferirErro(await alterar(env, 5, { versao: 1, dia_entrega: "2027-04-03" }), "dia_entrega");
+  assert.deepEqual(foto(env), antes);
+  assert.equal((await alterar(env, 5, { versao: 1, dia_entrega: "2026-04-04" })).status, 200);
+});
+
+test("dia de outro ano já gravado não trava as outras mudanças; os dados fictícios seguem a regra", async () => {
+  const env = criarEnv();
+  const fora = "SELECT COUNT(*) AS n FROM pedidos WHERE dia_entrega IS NOT NULL AND substr(dia_entrega, 1, 4) <> CAST(temporada AS TEXT)";
+  assert.equal(env.DB.sqlite.prepare(fora).get().n, 0);
+  env.DB.sqlite.exec("UPDATE pedidos SET dia_entrega = '2026-03-27' WHERE id = 1");
+  const r = await alterar(env, 1, { versao: 1, dia_entrega: "2026-03-27", turno: "Noite" });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.pedido.turno, "Noite");
+  assert.equal((await alterar(env, 1, { versao: 2, dia_entrega: null })).status, 200);
+});
+
+test("pedido novo para cliente já excluído: 400 no cliente e nada é gravado", async () => {
+  const env = criarEnv();
+  env.DB.sqlite.exec("UPDATE clientes SET excluido_em = '2027-01-01T00:00:00.000Z' WHERE id = 1");
+  const antes = foto(env);
+  conferirErro(await criar(env, novo()), "cliente_id");
+  assert.deepEqual(foto(env), antes);
 });
 
 test("status do item: muda só o status, sem alterar a versão", async () => {
