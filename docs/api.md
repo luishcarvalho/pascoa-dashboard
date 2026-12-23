@@ -54,7 +54,9 @@ Objeto **cliente**: `id, nome, telefone, endereco, cidade, observacao, versao`.
 | `POST /api/clientes` | Só `nome` é obrigatório → 201 `{ "cliente": {...} }` |
 | `PATCH /api/clientes/:id` | `versao` + campos a mudar → `{ "cliente": {...} }` |
 
-**Telefone:** aceita formatação e grava só os dígitos. Remove o `55` inicial quando há 12 ou 13 dígitos. Depois disso, precisa ter 10 ou 11.
+**Telefone:** aceita formatação e grava só os dígitos. Remove o `55` inicial quando há 12 ou 13 dígitos. Depois disso, precisa ter 10 ou 11. Letras dão 400, pois podem ser um dígito trocado. Vale também para o cliente criado junto com o pedido.
+
+Mudar `endereco` ou `cidade` apaga as coordenadas do cliente.
 
 ## Pedidos
 
@@ -96,23 +98,27 @@ O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado 
 
 ### Criar (`POST /api/pedidos`)
 Mesmos campos do objeto, sem `id`, `versao`, totais e `status`, mais:
-- **`chave_envio`** (obrigatória): UUID gerado pela tela ao abrir o formulário. Se a conexão cair e a tela reenviar a mesma chave, a API devolve o pedido já criado com **200**, sem duplicar.
+- **`chave_envio`** (obrigatória): UUID gerado pela tela ao abrir o formulário. Se a conexão cair e a tela reenviar a mesma chave, a API devolve o pedido já criado com **200**, sem duplicar. Se ele já foi excluído, 404.
 - **Cliente:** `cliente_id` de um existente **ou** `cliente: { nome, telefone, ... }` para criar junto. Exatamente um dos dois.
 - **`itens`:** ao menos um. **`pagamentos`:** opcional.
 
-Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id` e `recheio_id`. O resto pode ser combinado depois. `data_pedido` omitida vale hoje em `America/Sao_Paulo`.
+Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id` e `recheio_id`. O resto pode ser combinado depois. Quando omitidos ou `null`:
+- `data_pedido` vale hoje em `America/Sao_Paulo`;
+- `taxa_entrega_centavos` vale 0;
+- `infantil` segue o recheio: 1 se alguma das metades for infantil;
+- a `data` do pagamento fica `null`.
 
 Tudo é gravado em um único `DB.batch()`: ou entra inteiro, ou não entra.
 
 ### Preço do item
 - Se `preco_centavos` vier, vale o que veio (permite desconto).
-- Se não vier, a API usa a tabela `precos` da temporada. Sem preço cadastrado, 400.
+- Se não vier ou for `null`, a API usa a tabela `precos` da temporada. Sem preço cadastrado, 400.
 - Meio a meio: a faixa é `premium` se qualquer uma das metades for.
 
 ### Alterar (`PATCH /api/pedidos/:id`)
-Muda qualquer campo do pedido a qualquer momento, inclusive de volta para `null` nos que aceitam "a combinar". Campo omitido fica como está.
+Muda qualquer campo do pedido a qualquer momento, inclusive de volta para `null` nos que aceitam "a combinar". `data_pedido` só aceita `null` se já estava assim. Campo omitido fica como está. Mudar `endereco_entrega` ou `cidade` apaga as coordenadas do pedido.
 
-Se `itens` vier, é a **lista completa**: com `id` altera, sem `id` cria, e o que faltar é removido. Em item com `id`, campo omitido também fica como está, **inclusive o preço**: se o recheio mudar, a tela sugere o preço novo e envia `preco_centavos`. O `status` dos itens mantidos não muda. Omitir `itens` não mexe neles. Cliente, `temporada` e pagamentos não mudam por aqui.
+Se `itens` vier, é a **lista completa**: com `id` altera, sem `id` cria, e o que faltar é removido. Em item com `id`, campo omitido também fica como está, **inclusive o preço**: se o recheio mudar, a tela sugere o preço novo e envia `preco_centavos`. O `status` dos itens mantidos não muda. Omitir `itens` não mexe neles. Cliente, `temporada`, pagamentos e `status` dos itens não mudam por aqui: se vierem, são ignorados, sem erro.
 
 Pagamento e status não alteram a `versao` do pedido.
 
@@ -126,6 +132,8 @@ Objeto **gasto**: `id, temporada, data, categoria, produto, volume, loja, quanti
 | `POST /api/gastos` | `categoria` e `valor_total_centavos` obrigatórios → 201 `{ "gasto": {...} }` |
 | `PATCH /api/gastos/:id` | `versao` + campos → `{ "gasto": {...} }` |
 | `DELETE /api/gastos/:id?versao=` | Exclusão lógica → 204 |
+
+`quantidade` não pode ser negativa e `parcelas` é um inteiro a partir de 1. A `temporada` do gasto pode ser alterada.
 
 Valores aceitos em `categoria`, `metodo`, `turno`, `modalidade` e `status`: os dos `CHECK` em `db/migrations/0001_esquema.sql`.
 
