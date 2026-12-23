@@ -21,6 +21,7 @@ INSERT INTO pedidos (id, temporada, cliente_id, data_pedido, dia_entrega, turno,
   (3, 2027, 3, '2027-02-20', '2027-03-27', 'Noite', 'retirada', NULL,                'Outra Cidade', 0,   NULL),
   (4, 2027, 4, '2027-02-21', '2027-03-28', 'Manhã', 'entrega',  'Rua "Aspas" 40',    'Cidade Teste', 0,   '<i>obs</i>'),
   (5, 2026, 1, NULL,         '2026-04-03', 'Tarde', 'entrega',  'Rua Fictícia 10',   'Cidade Teste', 0,   NULL),
+  (7, 2027, 3, '2027-02-22', NULL,         NULL,    'entrega',  NULL,                'Outra Cidade', 0,   'Vai informar dia e endereço'),
   (6, 2025, NULL, NULL,      '2025-04-19', NULL,    'retirada', NULL,                NULL,           0,   NULL);
 
 INSERT INTO itens (id, pedido_id, tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, infantil, preco_centavos, status) VALUES
@@ -30,6 +31,7 @@ INSERT INTO itens (id, pedido_id, tipo_ovo, chocolate_id, casca_id, recheio_id, 
   (4, 3, 'Colher',  1, 2,    1, 5,    5,    0, 7000, 'a_fazer'),
   (5, 4, 'Colher',  2, NULL, 2, NULL, 6,    0, 7500, 'entregue'),
   (6, 5, 'Colher',  1, NULL, 3, NULL, 1,    0, 7500, 'entregue'),
+  (8, 7, 'Trufado', 1, NULL, 5, NULL, NULL, 0, 7500, 'a_fazer'),
   (7, 6, 'Colher',  1, 1,    9, NULL, 1,    0, 7000, 'entregue');
 
 INSERT INTO pagamentos (id, pedido_id, valor_centavos, data, metodo) VALUES

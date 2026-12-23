@@ -72,14 +72,20 @@ Objeto **pedido**:
     "preco_centavos": 7500, "status": "a_fazer", "observacao": null
   }],
   "pagamentos": [{ "id": 1, "valor_centavos": 3000, "data": "2027-02-15", "metodo": "Pix", "observacao": null }],
-  "total_centavos": 7500, "pago_centavos": 3000, "faltante_centavos": 4500
+  "total_centavos": 7500, "pago_centavos": 3000, "faltante_centavos": 4500,
+  "pendencias": []
 }
 ```
 `cliente` é `null` no histórico anônimo. Os totais vêm da view `v_pedidos_saldo`.
 
+### Pedido incompleto
+O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado depois. `dia_entrega`, `turno` e `endereco_entrega` aceitam `null`, que a tela mostra como **"a combinar"**.
+
+`pendencias` é calculado pela API e lista, nesta ordem, o que falta: `"dia_entrega"`, `"turno"` e `"endereco_entrega"` (este só quando a modalidade é `entrega`). Pendência é aviso, nunca impede salvar.
+
 | Rota | Comportamento |
 |---|---|
-| `GET /api/pedidos?temporada=&dia=&cliente_id=` | Filtros opcionais; ordem: dia, turno (Manhã, Tarde, Noite), id → `{ "pedidos": [...] }`, com itens e pagamentos |
+| `GET /api/pedidos?temporada=&dia=&cliente_id=&pendente=1` | Filtros opcionais; `pendente=1` traz só os que têm pendência. Ordem: dia, turno (Manhã, Tarde, Noite), id; sem dia ou sem turno vão para o fim do grupo → `{ "pedidos": [...] }`, com itens e pagamentos |
 | `GET /api/pedidos/:id` | `{ "pedido": {...} }` |
 | `POST /api/pedidos` | Cria tudo de uma vez → 201 `{ "pedido": {...} }` |
 | `PATCH /api/pedidos/:id` | `versao` + campos a mudar → `{ "pedido": {...} }` |
@@ -94,7 +100,7 @@ Mesmos campos do objeto, sem `id`, `versao`, totais e `status`, mais:
 - **Cliente:** `cliente_id` de um existente **ou** `cliente: { nome, telefone, ... }` para criar junto. Exatamente um dos dois.
 - **`itens`:** ao menos um. **`pagamentos`:** opcional.
 
-Obrigatórios: `dia_entrega`, `turno`, `modalidade`, em cada item `tipo_ovo`, `chocolate_id` e `recheio_id`; e `endereco_entrega` quando for `entrega`. `data_pedido` omitida vale hoje em `America/Sao_Paulo`.
+Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id` e `recheio_id`. O resto pode ser combinado depois. `data_pedido` omitida vale hoje em `America/Sao_Paulo`.
 
 Tudo é gravado em um único `DB.batch()`: ou entra inteiro, ou não entra.
 
@@ -104,7 +110,9 @@ Tudo é gravado em um único `DB.batch()`: ou entra inteiro, ou não entra.
 - Meio a meio: a faixa é `premium` se qualquer uma das metades for.
 
 ### Alterar (`PATCH /api/pedidos/:id`)
-Se `itens` vier, é a **lista completa**: com `id` altera, sem `id` cria, e o que faltar é removido. O `status` dos itens mantidos não muda. Omitir `itens` não mexe neles. Cliente, `temporada` e pagamentos não mudam por aqui.
+Muda qualquer campo do pedido a qualquer momento, inclusive de volta para `null` nos que aceitam "a combinar". Campo omitido fica como está.
+
+Se `itens` vier, é a **lista completa**: com `id` altera, sem `id` cria, e o que faltar é removido. Em item com `id`, campo omitido também fica como está, **inclusive o preço**: se o recheio mudar, a tela sugere o preço novo e envia `preco_centavos`. O `status` dos itens mantidos não muda. Omitir `itens` não mexe neles. Cliente, `temporada` e pagamentos não mudam por aqui.
 
 Pagamento e status não alteram a `versao` do pedido.
 
