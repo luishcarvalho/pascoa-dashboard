@@ -50,6 +50,11 @@ export function data(valor) {
 /** Igual aos CHECKs de pagamentos e gastos. */
 export const metodo = opcao(["Pix", "Dinheiro", "Cartão"], "Escolha o método de pagamento.");
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** `chave_envio` do corpo, ou null se não for um UUID. */
+export const lerChave = valor => (typeof valor === "string" && UUID.test(valor) ? valor.toLowerCase() : null);
+export const chaveEnvio = obrigatorio(lerChave, "Envie um UUID.");
+
 // Algarismos e pontuação de telefone, com os hífens, espaços e marcas invisíveis de texto colado.
 export const FORMATO_TELEFONE = /^[0-9()+./\s\p{Pd}\p{Cf}]+$/u;
 export const soDigitos = valor => valor.replace(/[^0-9]/g, "");

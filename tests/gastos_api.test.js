@@ -185,6 +185,14 @@ test("PATCH e DELETE: versão antiga dá 409 e nada muda; versão é obrigatóri
   assert.deepEqual(linha(env, 1), antes);
 });
 
+test("PATCH só com a versão é aceito e apenas a incrementa", async () => {
+  const env = criarEnv();
+  const antes = env.DB.sqlite.prepare("SELECT produto, valor_total_centavos, versao FROM gastos WHERE id = 1").get();
+  const r = await alterar(env, 1, { versao: antes.versao });
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.corpo.gasto.produto, r.corpo.gasto.valor_total_centavos, r.corpo.gasto.versao], [antes.produto, antes.valor_total_centavos, antes.versao + 1]);
+});
+
 test("DELETE é lógico: some da lista e do total, e depois dá 404", async () => {
   const env = criarEnv();
   const r = await excluir(env, 2);

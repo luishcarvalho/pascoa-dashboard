@@ -1,7 +1,7 @@
 import { json, lerId, lerJson, semConteudo } from "../../_lib/http.js";
 import {
-  REGRAS_PEDIDO, atualizarItens, buscarPedido, comandosLeitura, conferirVersao, consultaPedido, inserirItens,
-  itensAlterados, lerItens, lerOpcoes, montarPedidos,
+  REGRAS_PEDIDO, atualizarItens, buscarPedido, comandosLeitura, conferirAno, conferirVersao, consultaPedido,
+  inserirItens, itensAlterados, lerItens, lerOpcoes, montarPedidos,
 } from "../../_lib/pedidos.js";
 import { AGORA, aplicarRegras, erroDeVersao, lerVersaoDaUrl, recusarSeHouver } from "../../_lib/validacao.js";
 
@@ -18,6 +18,8 @@ export async function onRequestPatch({ request, params, env, data: { email } }) 
   const erros = {};
   const enviados = aplicarRegras(corpo, REGRAS_PEDIDO, erros, { parcial: true });
   if (enviados.data_pedido === null && atual.data_pedido !== null) erros.data_pedido = "Informe a data do pedido.";
+  // Só o dia que muda: um pedido antigo com o ano errado continua editável.
+  if (enviados.dia_entrega !== atual.dia_entrega) conferirAno(enviados.dia_entrega, atual.temporada, erros);
   const itens = corpo.itens === undefined ? null
     : lerItens(corpo.itens, erros, await lerOpcoes(db, atual.temporada), atual.itens);
   recusarSeHouver(erros);

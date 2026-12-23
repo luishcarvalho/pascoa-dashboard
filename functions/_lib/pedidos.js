@@ -20,6 +20,11 @@ export const REGRAS_PEDIDO = {
   observacao: texto,
 };
 
+/** O dia de entrega precisa ser do ano da temporada; sem isso, um ano digitado errado passa despercebido. */
+export function conferirAno(dia, temporada, erros) {
+  if (dia && temporada && !dia.startsWith(`${temporada}-`)) erros.dia_entrega = `Escolha um dia de ${temporada}.`;
+}
+
 const VALOR_PAGO = "Informe um valor maior que zero, em centavos.";
 export const REGRAS_PAGAMENTO = {
   valor_centavos: obrigatorio(numero(v => Number.isSafeInteger(v) && v > 0, VALOR_PAGO), VALOR_PAGO),
@@ -153,10 +158,11 @@ export const atualizarItens = (db, itens, email, pedidoId, condicao, args) => db
    WHERE itens.id = j.value ->> 'id' AND itens.pedido_id = ? AND ${condicao}`)
   .bind(email, JSON.stringify(itens), pedidoId, ...args);
 
-/** INSERT dos pagamentos no pedido achado por `where`. */
+/** INSERT dos pagamentos no pedido achado por `where`. Só o lançado em pedido já salvo tem `chave_envio`. */
 export const inserirPagamentos = (db, pagamentos, email, where, args) => db.prepare(`
-  INSERT INTO pagamentos (pedido_id, criado_por, valor_centavos, data, metodo, observacao)
-  SELECT p.id, ?, j.value ->> 'valor_centavos', j.value ->> 'data', j.value ->> 'metodo', j.value ->> 'observacao'
+  INSERT INTO pagamentos (pedido_id, criado_por, valor_centavos, data, metodo, observacao, chave_envio)
+  SELECT p.id, ?, j.value ->> 'valor_centavos', j.value ->> 'data', j.value ->> 'metodo', j.value ->> 'observacao',
+         j.value ->> 'chave_envio'
     FROM pedidos p, json_each(?) j WHERE ${where} ORDER BY j.key`)
   .bind(email, JSON.stringify(pagamentos), ...args);
 
@@ -182,7 +188,7 @@ export function comandosLeitura(db, where, args) {
              preco_centavos, status, observacao
         FROM itens WHERE ${filhos} ORDER BY id`),
     db.prepare(`
-      SELECT pedido_id, id, valor_centavos, data, metodo, observacao
+      SELECT pedido_id, id, valor_centavos, data, metodo, observacao, chave_envio
         FROM pagamentos WHERE excluido_em IS NULL AND ${filhos} ORDER BY id`),
   ].map(c => c.bind(...args));
 }
