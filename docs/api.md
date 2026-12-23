@@ -94,7 +94,7 @@ O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado 
 | `DELETE /api/pedidos/:id?versao=` | Exclusão lógica → 204 |
 | `POST /api/pedidos/:id/pagamentos` | `valor_centavos` (> 0), `data`, `metodo`, `observacao` → 201 `{ "pedido": {...} }` |
 | `DELETE /api/pagamentos/:id` | Exclusão lógica → `{ "pedido": {...} }` |
-| `PATCH /api/itens/:id` | Só `{ "status": "a_fazer" \| "feito" \| "entregue" }`; sem `versao`, vale o último → `{ "pedido": {...} }` |
+| `PATCH /api/itens/:id` | Só `{ "status": "a_fazer" \| "feito" \| "entregue" }`, com `status_anterior` opcional → `{ "pedido": {...} }` |
 
 ### Criar (`POST /api/pedidos`)
 Mesmos campos do objeto, sem `id`, `versao`, totais e `status`, mais:
@@ -121,6 +121,9 @@ Muda qualquer campo do pedido a qualquer momento, inclusive de volta para `null`
 Se `itens` vier, é a **lista completa**: com `id` altera, sem `id` cria, e o que faltar é removido. Em item com `id`, campo omitido também fica como está, **inclusive o preço**: se o recheio mudar, a tela sugere o preço novo e envia `preco_centavos`. O `status` dos itens mantidos não muda. Omitir `itens` não mexe neles. Cliente, `temporada`, pagamentos e `status` dos itens não mudam por aqui: se vierem, são ignorados, sem erro.
 
 Pagamento e status não alteram a `versao` do pedido.
+
+### Status do ovo (`PATCH /api/itens/:id`)
+`status_anterior` é o status que a tela mostrava. Se o gravado não for ele, 409 `versao_desatualizada` e nada muda; a tela relê o pedido. Se o ovo já está no `status` pedido, 200. Sem `status_anterior`, vale o último envio.
 
 ## Gastos
 
@@ -182,6 +185,7 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
 - `receita` é o total dos pedidos, com a taxa de entrega. `caixa` = recebido − gastos. `lucro_previsto` = receita − gastos.
 - `a_receber` soma só os faltantes positivos. Quem pagou a mais não reduz a dívida dos outros.
 - `por_recheio` usa o preço do ovo, sem a taxa; no meio a meio, metade para cada. O centavo que sobrar fica na primeira metade.
+- `por_cidade` junta grafias que só diferem em acento, maiúscula ou espaço nas pontas; o nome é o que aparece em mais pedidos.
 - `por_dia` em ordem de data, com `null` no fim. Cidade e método não informados vêm como `null`.
 
 ### `GET /api/rotas?temporada=&dia=`
@@ -225,3 +229,7 @@ Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com ent
 
 ## Login
 O `functions/api/_middleware.js` cobre todas as rotas. Em produção, valida o token do Cloudflare Access (`ACCESS_TEAM_DOMAIN` e `ACCESS_AUD`). Em `localhost`, usa `DEV_EMAIL`. Sem configuração, recusa. O e-mail chega em `context.data.email`.
+
+As chaves do Access ficam em cache por 1 hora. Se a busca falhar, as já conhecidas valem por até 24 horas desde a última busca que deu certo; sem chave conhecida, a resposta é 500. Token sem chave válida nunca é aceito.
+
+Toda resposta da API leva `Cache-Control: no-store` e `X-Content-Type-Options: nosniff`. Os cabeçalhos das telas ficam em `site/_headers`.

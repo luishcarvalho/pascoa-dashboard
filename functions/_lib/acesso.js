@@ -2,7 +2,13 @@
 // O cabeçalho com o e-mail sozinho não basta: sem conferir a assinatura, poderia ser forjado.
 
 const VALIDADE_CHAVES_MS = 60 * 60 * 1000;
-let cache = { dominio: null, chaves: null, em: 0 };
+// Se a busca falhar, valem as chaves já conhecidas por até 24 h. O Access troca a chave a cada 6 semanas e mantém
+// a anterior válida por 7 dias, então um dia não aceita nada que ele já recusaria na troca normal, e cobre uma
+// queda longa do serviço. Não é mais que isso porque uma chave revogada às pressas continuaria aceita até o fim do prazo.
+const PRAZO_SEM_BUSCA_MS = 24 * 60 * 60 * 1000;
+const INTERVALO_BUSCA_MS = 60 * 1000;
+const LIMITE_BUSCA_MS = 5000;
+let cache = { dominio: null, chaves: null, em: 0, tentadoEm: 0 };
 
 function base64url(texto) {
   const bin = atob(texto.replace(/-/g, "+").replace(/_/g, "/"));
@@ -11,19 +17,31 @@ function base64url(texto) {
 const lerParte = parte => JSON.parse(new TextDecoder().decode(base64url(parte)));
 
 async function buscarChaves(dominio) {
-  const r = await fetch(`https://${dominio}/cdn-cgi/access/certs`);
+  const r = await fetch(`https://${dominio}/cdn-cgi/access/certs`, { signal: AbortSignal.timeout(LIMITE_BUSCA_MS) });
   if (!r.ok) throw new Error(`Chaves do Access indisponíveis (${r.status})`);
-  cache = { dominio, chaves: (await r.json()).keys, em: Date.now() };
-  return cache.chaves;
+  const lista = (await r.json())?.keys;
+  const chaves = Array.isArray(lista) ? lista.filter(k => k?.kty === "RSA" && k.kid && k.n && k.e) : [];
+  if (!chaves.length) throw new Error("O Access respondeu sem chaves");
+  return chaves;
 }
 
 async function acharChave(dominio, kid) {
-  const valido = cache.dominio === dominio && Date.now() - cache.em < VALIDADE_CHAVES_MS;
-  const chaves = valido ? cache.chaves : await buscarChaves(dominio);
-  return chaves.find(k => k.kid === kid)
-    // O Access troca as chaves de tempos em tempos: busca de novo, no máximo uma vez por minuto.
-    ?? (valido && Date.now() - cache.em > 60_000
-      ? (await buscarChaves(dominio)).find(k => k.kid === kid) : undefined);
+  const agora = Date.now(), idade = agora - cache.em;
+  const conhecidas = cache.dominio === dominio && idade < PRAZO_SEM_BUSCA_MS ? cache.chaves : null;
+  const chave = conhecidas?.find(k => k.kid === kid);
+  if (chave && idade < VALIDADE_CHAVES_MS) return chave;
+  // Chave desconhecida pode ser uma troca: busca de novo, no máximo uma vez por minuto.
+  if (conhecidas && agora - cache.tentadoEm < INTERVALO_BUSCA_MS) return chave;
+  try {
+    const chaves = await buscarChaves(dominio);
+    cache = { dominio, chaves, em: agora, tentadoEm: agora };
+    return chaves.find(k => k.kid === kid);
+  } catch (e) {
+    if (!conhecidas) throw e;
+    console.error(e);
+    cache.tentadoEm = agora;
+    return chave;
+  }
 }
 
 /** Devolve o e-mail do token ou null se ele não for válido. */

@@ -104,21 +104,14 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
     catalogo: null, pedidos: null, dia, soAFazer, // dia: undefined = ainda não escolhido; null = sem dia
     carregando: false, atualizado: null, erro: null, aviso: null,
     gravando: new Set(), falhas: new Map(), // por id do ovo
+    mantidos: new Set(), // ovos tocados que o filtro tiraria: ficam no lugar, para um toque duplo não cair no vizinho
     desfazer: null, // { texto, pedido_id, itens: [{ id, de, para }] }
   };
   // Uma leitura que começou antes de uma gravação pode trazer o status antigo: nesse pedido vale o da tela.
   let relogio = 0, leitura = 0;
   const mexidoEm = new Map();
 
-  // Rede de celular pode ficar muda por minutos; passado o limite, conta como sem conexão.
-  async function chamar(...args) {
-    let espera;
-    const limite = new Promise((_, recusar) => {
-      espera = setTimeout(() => recusar(new ErroDaApi(0, { codigo: "sem_conexao", mensagem: "Sem conexão. Tente de novo." })), limiteMs);
-    });
-    try { return await Promise.race([api(...args), limite]); }
-    finally { clearTimeout(espera); }
-  }
+  const chamar = (...args) => apiComPrazo(limiteMs, ...args);
 
   const lerErro = erro => {
     if (!(erro instanceof ErroDaApi)) console.error(erro);
@@ -137,14 +130,18 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
       const [catalogo, { pedidos }] = await Promise.all([chamar("GET", "catalogo"), chamar("GET", "pedidos")]);
       if (minha !== leitura) return;
       const daTela = new Map((e.pedidos ?? []).map(p => [p.id, p]));
+      const mantidos = new Set();
       e.catalogo = catalogo;
       e.pedidos = pedidos.map(p => {
         const local = daTela.get(p.id);
-        if (local && (ocupado(local) || (mexidoEm.get(p.id) ?? 0) > inicio)) return local;
+        if (local && (ocupado(local) || (mexidoEm.get(p.id) ?? 0) > inicio)) {
+          for (const i of local.itens) if (e.mantidos.has(i.id)) mantidos.add(i.id);
+          return local;
+        }
         for (const i of p.itens) e.falhas.delete(i.id);
         return p;
       });
-      Object.assign(e, { erro: null, aviso: null, atualizado: new Date() });
+      Object.assign(e, { mantidos, erro: null, aviso: null, atualizado: new Date() });
       if (e.dia === undefined) e.dia = diaPadrao(e.pedidos, hoje());
       // Se outra pessoa mudou o ovo depois, desfazer apagaria a mudança dela.
       const d = e.desfazer;
@@ -160,12 +157,18 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
   /** Reserva os ovos do pedido enquanto `acao` roda. A tela só muda de status com a resposta da API. */
   async function reservar(p, ids, acao) {
     ids.forEach(id => e.gravando.add(id));
+    for (const i of p.itens) if (i.status === "a_fazer") e.mantidos.add(i.id);
     e.aviso = null;
     mexidoEm.set(p.id, ++relogio);
     aoMudar();
     try { await acao(); }
     catch (erro) {
       e.aviso = lerErro(erro);
+      if (e.aviso.codigo === "versao_desatualizada") {
+        e.aviso.mensagem = "O status já tinha mudado, em outro aparelho ou em um toque anterior. Confira e toque de novo.";
+        try { await lerDeNovo(p.id); }
+        catch (outro) { if (outro.codigo === "nao_encontrado") e.aviso = lerErro(outro); }
+      }
       if (e.aviso.codigo === "nao_encontrado") {
         e.aviso.mensagem = "Este pedido foi alterado ou excluído por outra pessoa. Confira a lista.";
       }
@@ -187,7 +190,7 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
     for (const m of mudancas) {
       e.falhas.delete(m.id);
       try {
-        const { pedido } = await chamar("PATCH", `itens/${m.id}`, { status: m.para });
+        const { pedido } = await chamar("PATCH", `itens/${m.id}`, { status: m.para, status_anterior: m.de });
         const status = pedido.itens.find(i => i.id === m.id)?.status ?? m.para;
         const item = acharDoItem(m.id)?.itens.find(i => i.id === m.id);
         if (item) item.status = status;
@@ -252,8 +255,8 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
 
   return {
     estado: e, carregar, mudarStatus, entregarPedido, desfazer,
-    escolherDia(d) { e.dia = d; aoMudar(); },
-    alternarFiltro() { e.soAFazer = !e.soAFazer; aoMudar(); },
+    escolherDia(d) { e.dia = d; e.mantidos.clear(); aoMudar(); },
+    alternarFiltro() { e.soAFazer = !e.soAFazer; e.mantidos.clear(); aoMudar(); },
     fecharDesfazer() { e.desfazer = null; aoMudar(); },
   };
 }
@@ -266,6 +269,9 @@ function htmlErro(erro, acao = "atualizar") {
     <button type="button" id="btn-${acao}-erro" data-acao="${entrar ? "entrar" : acao}">${entrar ? "Entrar de novo" : "Atualizar"}</button></div>`;
 }
 
+/** Com "Só a fazer", aparecem os ovos a fazer e os que acabaram de ser tocados. */
+const aparece = (e, i) => !e.soAFazer || i.status === "a_fazer" || e.mantidos.has(i.id);
+
 function htmlOvo(e, i) {
   const d = descreverOvo(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
   return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
@@ -275,12 +281,13 @@ function htmlOvo(e, i) {
     ${i.observacao ? `<p class="prod-obs">${escapeHtml(i.observacao)}</p>` : ""}
     <div class="prod-status" role="group" aria-label="Status do ovo" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>
       `<button type="button" id="ovo-${i.id}-${s}" data-acao="status" data-id="${i.id}" data-valor="${s}" aria-pressed="${i.status === s}"${gravando ? ' aria-disabled="true"' : ""}>${nome}</button>`).join("")}</div>
-    ${gravando ? '<p class="prod-menor sem-impressao">Gravando…</p>' : falha ? `<p class="prod-falha">${escapeHtml(falha)}</p>` : ""}
+    ${gravando ? '<p class="prod-menor sem-impressao">Gravando…</p>' : falha ? `<p class="prod-falha">${escapeHtml(falha)}</p>`
+      : e.soAFazer && i.status !== "a_fazer" ? `<p class="prod-menor sem-impressao">✓ ${escapeHtml(nomeDoStatus(i.status))}. Sai desta lista ao atualizar.</p>` : ""}
   </li>`;
 }
 
 function htmlPedido(e, p) {
-  const visiveis = e.soAFazer ? p.itens.filter(i => i.status === "a_fazer") : p.itens;
+  const visiveis = p.itens.filter(i => aparece(e, i));
   const escondidos = p.itens.length - visiveis.length;
   const ocupado = p.itens.some(i => e.gravando.has(i.id));
   const falta = p.faltante_centavos > 0;
@@ -293,14 +300,14 @@ function htmlPedido(e, p) {
     <div class="prod-rodape">
       <p><span class="so-impressao">Total ${reais(p.total_centavos)} · Recebido ${reais(p.pago_centavos)} · </span>${
         falta ? `<strong class="prod-falta">Falta ${reais(p.faltante_centavos)}</strong>` : "Pago"}</p>
-      ${p.itens.some(i => i.status !== "entregue") ? `<button type="button" id="entregar-${p.id}" data-acao="entregar" data-id="${p.id}"${ocupado ? ' aria-disabled="true"' : ""}>Entregar pedido todo</button>` : ""}
+      ${p.itens.some(i => i.status !== "entregue") ? `<button type="button" id="entregar-${p.id}" data-acao="entregar" data-id="${p.id}"${ocupado ? ' aria-disabled="true"' : ""}>Entregar pedido todo</button>` : '<p class="prod-entregue">✓ Tudo entregue</p>'}
     </div>
   </article>`;
 }
 
 function htmlLista(e) {
   const doDia = e.pedidos.filter(p => p.dia_entrega === e.dia);
-  const visiveis = e.soAFazer ? doDia.filter(p => p.itens.some(i => i.status === "a_fazer")) : doDia;
+  const visiveis = doDia.filter(p => !e.soAFazer || p.itens.some(i => aparece(e, i)));
   if (!visiveis.length) {
     return `<p class="prod-vazio">${doDia.length ? "Nenhum ovo a fazer neste dia." : "Nenhum pedido neste dia."}</p>`;
   }

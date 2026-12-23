@@ -99,6 +99,18 @@ test("meio a meio com preço ímpar: o centavo fica na primeira metade", async (
   fechar(f, 0);
 });
 
+test("por cidade junta grafias da mesma cidade e mostra a mais usada", async () => {
+  const f = await ler(vazio(`
+    INSERT INTO pedidos (id, temporada, cidade) VALUES (1, 2027, 'divinopolis'), (2, 2027, 'Divinópolis'), (3, 2027, 'Divinópolis'),
+      (4, 2027, 'DIVINÓPOLIS '), (5, 2027, 'Dores'), (6, 2027, NULL);
+    INSERT INTO itens (pedido_id, tipo_ovo, recheio_id, preco_centavos) VALUES
+      (1, 'Colher', 1, 9000), (2, 'Colher', 1, 100), (3, 'Colher', 1, 200), (4, 'Colher', 1, 300), (5, 'Colher', 1, 9500), (6, 'Colher', 1, 50);`));
+  assert.deepEqual(f.por_cidade, [
+    { cidade: "Divinópolis", pedidos: 4, total_centavos: 9600 }, { cidade: "Dores", pedidos: 1, total_centavos: 9500 },
+    { cidade: null, pedidos: 1, total_centavos: 50 }]);
+  fechar(f, 0);
+});
+
 test("temporada vazia traz zeros; temporada anterior só tem os dados dela; desconhecida dá 400", async () => {
   const f = await ler(vazio());
   for (const [campo, valor] of Object.entries(f)) {

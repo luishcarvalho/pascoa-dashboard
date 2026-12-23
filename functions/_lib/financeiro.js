@@ -3,6 +3,20 @@
 import { lerTemporada } from "./http.js";
 import { maiorPrimeiro } from "./metricas.js";
 
+const semAcento = valor => (valor ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+/** Junta grafias da mesma cidade ("divinopolis", "Divinópolis"), como a tela de Produção. Fica o nome mais usado. */
+function juntarCidades(linhas) {
+  const cidades = new Map();
+  for (const l of linhas.sort(maiorPrimeiro("pedidos", "cidade"))) {
+    const chave = semAcento(l.cidade), junta = cidades.get(chave);
+    if (!junta) { cidades.set(chave, { ...l }); continue; }
+    junta.pedidos += l.pedidos;
+    junta.total_centavos += l.total_centavos;
+  }
+  return [...cidades.values()];
+}
+
 export async function calcularFinanceiro(db, temporada) {
   const { ano } = await lerTemporada(db, temporada);
   const consulta = sql => db.prepare(sql).bind(ano);
@@ -62,7 +76,7 @@ export async function calcularFinanceiro(db, temporada) {
     caixa_centavos: totais.recebido - gastos.total,
     lucro_previsto_centavos: totais.receita - gastos.total,
     por_dia: porDia,
-    por_cidade: porCidade.sort(maiorPrimeiro("total_centavos", "cidade")),
+    por_cidade: juntarCidades(porCidade).sort(maiorPrimeiro("total_centavos", "cidade")),
     por_recheio: porRecheio.sort(maiorPrimeiro("total_centavos", "nome")),
     por_metodo: porMetodo.sort(maiorPrimeiro("total_centavos", "metodo")),
     gastos_por_categoria: gastosPorCategoria.sort(maiorPrimeiro("total_centavos", "categoria")),

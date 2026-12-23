@@ -32,20 +32,24 @@ const pedido = (id, extra = {}) => ({
 function ambiente(pedidos, { antes = () => null, confirmar = () => true, limiteMs = 1000, ...opcoes } = {}) {
   const chamadas = [], perguntas = [];
   const ctx = vm.createContext({
-    console: { error() {} }, setTimeout, clearTimeout,
-    fetch: async (url, { method, body }) => {
+    console: { error() {} }, setTimeout, clearTimeout, AbortController,
+    fetch: async (url, { method, body, signal }) => {
       const rota = `${method} ${url.replace("/api/", "")}`, corpo = body && JSON.parse(body);
       chamadas.push(corpo ? `${rota} ${corpo.status}` : rota);
       let foto = rota === "GET pedidos" ? limpo({ pedidos }) : null;
-      const falha = await antes(rota, corpo);
+      const falha = await Promise.race([antes(rota, corpo), new Promise(r => signal?.addEventListener("abort", () => r("caiu")))]);
       if (falha === "caiu") throw new TypeError("Failed to fetch");
       if (falha === "login") return { type: "opaqueredirect", status: 0, ok: false };
-      if (falha) return { status: falha, ok: false, json: async () => ({ erro: { codigo: falha === 404 ? "nao_encontrado" : "erro_interno", mensagem: `Erro ${falha}` } }) };
+      if (falha) return { status: falha, ok: false, json: async () => ({ erro: { codigo: { 404: "nao_encontrado", 409: "versao_desatualizada" }[falha] ?? "erro_interno", mensagem: `Erro ${falha}` } }) };
       const id = Number(url.split("/").pop());
       if (rota === "GET catalogo") foto = CATALOGO;
       else if (method === "PATCH") {
         const p = pedidos.find(x => x.itens.some(i => i.id === id));
-        p.itens.find(i => i.id === id).status = corpo.status;
+        const item = p.itens.find(i => i.id === id);
+        if (![undefined, item.status].includes(corpo.status_anterior) && item.status !== corpo.status) {
+          return { status: 409, ok: false, json: async () => ({ erro: { codigo: "versao_desatualizada", mensagem: "Erro 409" } }) };
+        }
+        item.status = corpo.status;
         foto = { pedido: p };
       } else if (!foto) foto = { pedido: pedidos.find(x => x.id === id) };
       return { status: 200, ok: true, json: async () => limpo(foto) };
@@ -236,7 +240,93 @@ test("contadores e filtro só a fazer", async () => {
   assert.doesNotMatch(html, /id="ovo-11-feito"|id="ovo-20-feito"/);
   assert.match(html, /Mais 1 ovo deste pedido/);
   await a.prod.mudarStatus(10, "feito");
+  await a.prod.carregar();
   assert.match(a.html(), /Nenhum ovo a fazer neste dia/);
+});
+
+test("só a fazer: o ovo marcado fica no lugar, feito, até recarregar ou mudar o filtro", async () => {
+  const botoes = a => a.html().match(/id="ovo-\d+-feito"/g);
+  const novo = () => aberto([pedido(1, { itens: [ovo(10), ovo(11)] }), pedido(2, { itens: [ovo(20)] })], { soAFazer: true });
+  const a = await novo(), antes = botoes(a);
+  await a.prod.mudarStatus(10, "feito");
+  await a.prod.mudarStatus(20, "feito"); // único ovo do pedido: o cartão também fica
+  assert.deepEqual(botoes(a), antes);
+  assert.match(a.html(), /id="ovo-10-feito"[^>]*aria-pressed="true"/);
+  assert.match(a.html(), /✓ Feito\. Sai desta lista ao atualizar/);
+  await a.prod.mudarStatus(10, "feito"); // segundo toque no mesmo ponto
+  assert.equal(a.escritas().length, 2);
+  await a.prod.carregar();
+  assert.deepEqual(botoes(a), ['id="ovo-11-feito"']);
+  const b = await novo();
+  await b.prod.mudarStatus(10, "feito");
+  b.prod.alternarFiltro();
+  b.prod.alternarFiltro();
+  assert.deepEqual(botoes(b), ['id="ovo-11-feito"', 'id="ovo-20-feito"']);
+});
+
+test("só a fazer: entregar o pedido todo não puxa a lista, nem uma leitura que já estava a caminho", async () => {
+  let segurar = false, liberar;
+  const a = await aberto([pedido(1), pedido(2)], { soAFazer: true, antes: rota => (segurar && rota === "GET pedidos" ? new Promise(r => { liberar = r; }) : null) });
+  segurar = true;
+  const leitura = a.prod.carregar();
+  await new Promise(setImmediate);
+  await a.prod.entregarPedido(1);
+  liberar();
+  await leitura;
+  const html = a.html();
+  assert.match(html, /id="ovo-10-entregue"[^>]*aria-pressed="true"/);
+  assert.doesNotMatch(html, /id="ovo-11-/); // já estava fora da lista: não aparece agora
+  assert.match(html, /✓ Tudo entregue/);
+});
+
+test("envio atrasado não sobrescreve o status mais novo", async () => {
+  const dados = [pedido(1)];
+  let soltar, primeiro = true;
+  const a = await aberto(dados, { limiteMs: 20, antes: rota => {
+    if (rota.startsWith("PATCH") && primeiro) { primeiro = false; return new Promise(r => { soltar = r; }); }
+  } });
+  const corpos = [];
+  const { fetch } = a.ctx;
+  a.ctx.fetch = (url, o) => { if (o.body) corpos.push(JSON.parse(o.body)); return fetch(url, { ...o, signal: undefined }); }; // o servidor ainda vai receber
+  const envio = a.prod.mudarStatus(10, "entregue");
+  await new Promise(setImmediate);
+  soltar("caiu");
+  await envio;
+  assert.equal(a.naTela(10), "a_fazer");
+  await a.prod.mudarStatus(10, "feito");
+  assert.deepEqual(corpos, [{ status: "entregue", status_anterior: "a_fazer" }, { status: "feito", status_anterior: "a_fazer" }]);
+  // Agora o primeiro envio chega ao servidor.
+  const r = await a.ctx.fetch("/api/itens/10", { method: "PATCH", body: JSON.stringify(corpos[0]) });
+  assert.equal(r.status, 409);
+  assert.equal(dados[0].itens[0].status, "feito");
+});
+
+test("409 no status: relê o pedido, mostra o que vale e não sobrescreve", async () => {
+  const dados = [pedido(1)];
+  const a = await aberto(dados, { soAFazer: true });
+  dados[0].itens[0].status = "entregue"; // outro aparelho
+  await a.prod.mudarStatus(10, "feito");
+  assert.equal(dados[0].itens[0].status, "entregue");
+  assert.equal(a.naTela(10), "entregue");
+  assert.equal(a.chamadas.at(-1), "GET pedidos/1");
+  assert.match(a.html(), /O status já tinha mudado/);
+  assert.match(a.html(), /id="ovo-10-entregue"/); // continua no lugar
+  assert.equal(a.e.desfazer, null);
+});
+
+test("409 em pedido que sumiu: avisa e atualiza a lista", async () => {
+  const dados = [pedido(1), pedido(2)];
+  const a = await aberto(dados, { antes: rota => ({ "PATCH itens/10": 409, "GET pedidos/1": 404 })[rota] });
+  dados.shift();
+  await a.prod.mudarStatus(10, "feito");
+  assert.deepEqual(limpo(a.e.pedidos.map(p => p.id)), [2]);
+  assert.match(a.html(), /excluído por outra pessoa/);
+});
+
+test("hoje é o dia de São Paulo, não o do UTC", () => {
+  const { ctx } = ambiente([]);
+  assert.equal(ctx.hojeEmSaoPaulo(new Date("2031-04-02T02:59:00Z")), "2031-04-01");
+  assert.equal(ctx.hojeEmSaoPaulo(new Date("2031-04-02T03:00:00Z")), "2031-04-02");
 });
 
 test("impressão: cada turno tem dia, cidade e o ano da temporada", async () => {

@@ -10,6 +10,7 @@ const NIVEIS = [
   { id: "p95", nome: "Com muita folga", chance: "1 em 20", sobra: "sobra mais" },
 ];
 const PLURAL = { lata: "latas", caixa: "caixas", pacote: "pacotes", colher: "colheres" };
+const LIMITE_MS = 20000;
 const EM_MIL = { g: "kg", ml: "litros" };
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
@@ -127,12 +128,15 @@ function iniciar() {
   let meta = /^\d{1,4}$/.test(url.get("meta")) ? Number(url.get("meta")) : null;
   let dados = null;
   let ultima = 0;
+  let situacao = "", avisos = ""; // da última leitura que deu certo
 
   function mostrar() {
     // As escolhas ficam no endereço para sobreviver ao recarregar e ao login.
     history.replaceState(null, "", `${location.pathname}?${new URLSearchParams({ meta, nivel })}`);
     el("nota-meta").textContent = acharMeta(dados, meta).nota;
+    const aberta = el("conteudo").querySelector("details")?.open;
     el("conteudo").innerHTML = htmlPredicao(dados, meta, nivel);
+    if (aberta) el("conteudo").querySelector("details").open = true;
   }
 
   async function carregar() {
@@ -142,27 +146,30 @@ function iniciar() {
     try {
       // Sem as métricas a lista ainda serve; só falta o aviso de pedidos novos.
       const [{ predicao }, metricas] = await Promise.all([
-        api("GET", "predicao"), api("GET", "metricas").catch(e => { if (e.codigo === "nao_autenticado") throw e; return null; })]);
+        apiComPrazo(LIMITE_MS, "GET", "predicao"), apiComPrazo(LIMITE_MS, "GET", "metricas").catch(e => { if (e.codigo === "nao_autenticado") throw e; return null; })]);
       if (esta !== ultima) return;
       dados = predicao?.dados ?? null;
       el("temporada").textContent = predicao?.temporada ?? metricas?.temporada ?? "";
       el("escolhas").hidden = !dados;
+      situacao = `${dados ? `Calculado em ${momentoBr(predicao.calculado_em)} · conferido` : "Conferido"} às ${horaCurta()}`;
+      avisos = dados ? htmlAvisos(dados, metricas) : "";
+      el("situacao").textContent = situacao;
+      el("avisos").innerHTML = avisos;
       if (dados) {
-        el("situacao").textContent = `Calculado em ${momentoBr(predicao.calculado_em)}`;
-        el("avisos").innerHTML = htmlAvisos(dados, metricas);
         meta ??= metaInicial(dados);
-        el("meta").value = meta;
+        if (document.activeElement !== el("meta")) el("meta").value = meta; // não apaga o que está sendo digitado
         mostrar();
       } else {
-        el("situacao").textContent = el("avisos").textContent = "";
         el("conteudo").innerHTML = HTML_VAZIO;
       }
     } catch (e) {
       if (esta !== ultima) return;
-      el("situacao").textContent = el("avisos").textContent = "";
-      el("escolhas").hidden = true;
-      el("conteudo").innerHTML = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
+      const erro = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
         <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>`;
+      // Com um cálculo já na tela, ele continua, com a hora em que foi conferido.
+      el("situacao").textContent = dados ? situacao : "";
+      el("avisos").innerHTML = dados ? erro + avisos : "";
+      if (!dados) { el("escolhas").hidden = true; el("conteudo").innerHTML = erro; }
     }
     el("conteudo").removeAttribute("aria-busy");
   }
@@ -192,11 +199,12 @@ function iniciar() {
     mostrar();
   });
   el("niveis").addEventListener("change", ev => { nivel = ev.target.value; mostrar(); });
-  el("conteudo").addEventListener("click", ev => {
+  for (const parte of ["avisos", "conteudo"]) el(parte).addEventListener("click", ev => {
     const acao = ev.target.closest("[data-acao]")?.dataset.acao;
     if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
     if (acao === "tentar") carregar();
   });
+  aoVoltar(carregar);
   carregar();
 }
 
