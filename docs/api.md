@@ -202,5 +202,26 @@ Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com ent
 ### `GET /api/predicao?temporada=`
 Último registro da tabela `predicoes` → `{ "predicao": { "temporada", "calculado_em", "versao_modelo", "dados": {...} } }`, ou `{ "predicao": null }` se ainda não houver. `dados` é o JSON gravado pelo modelo.
 
+`dados` vem de `scripts/predicao.py` (`npm run predicao`, no banco fictício):
+```json
+{
+  "vendidos": 6,
+  "metas": [0, 10, 20],
+  "ingredientes": [{ "nome": "Leite Condensado", "unidade": "lata", "vendido": 2.8,
+                     "p50": [2.8, 4.9, 10.2], "p75": [2.8, 5.1, 10.8], "p90": [2.8, 5.3, 11.4], "p95": [2.8, 5.4, 11.7] }],
+  "receitas": [{ "nome": "Recheio de Brigadeiro", "categoria": "recheio", "vendido": 1.1,
+                 "p50": [1.1, 1.5, 3.2], "p75": [1.1, 1.8, 4.1], "p90": [1.1, 2.1, 4.9], "p95": [1.1, 2.3, 5.4] }],
+  "historico": [{ "temporada": 2026, "ovos": 100 }],
+  "peso_ano": 0.1,
+  "backtest": [{ "peso_ano": 0.1, "temporada": 2026, "ovos": 100, "itens": 23, "erro": 0.25,
+                 "cobertura": { "p50": 0.57, "p75": 0.7, "p90": 0.87, "p95": 0.91 } }]
+}
+```
+- `metas` vai de 0 a 300, de 10 em 10. Cada lista `p50`…`p95` tem um valor por meta, na mesma ordem, para o **total** (vendidos + ovos que faltam). Meta menor que `vendidos` vale `vendidos`.
+- `p90` = em 90% das simulações o gasto ficou até esse valor. Vale para cada item sozinho, não para todos juntos.
+- `vendido` é o consumo exato dos ovos já vendidos na hora do cálculo. Quantidades não são arredondadas para compra. Itens que nunca aparecem ficam fora.
+- `historico` traz os anos anteriores usados. `peso_ano` é quanto cada ano para trás multiplica o peso das contagens.
+- `backtest` tem uma linha por peso e ano testado: cada ano previsto só com os anteriores. `cobertura` é a parte dos `itens` cujo gasto real ficou até o percentil; `erro` é a média usada para escolher o peso (menor é melhor). Vazio se não houver dois anos encerrados com 30 ovos ou mais.
+
 ## Login
 O `functions/api/_middleware.js` cobre todas as rotas. Em produção, valida o token do Cloudflare Access (`ACCESS_TEAM_DOMAIN` e `ACCESS_AUD`). Em `localhost`, usa `DEV_EMAIL`. Sem configuração, recusa. O e-mail chega em `context.data.email`.
