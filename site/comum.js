@@ -20,6 +20,16 @@ function dataBr(iso) {
   return `${semana} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
+/** Menu das telas. menu("pedidos") devolve o HTML com a tela atual marcada. */
+function menu(atual) {
+  const telas = [
+    ["cadastro", "Cadastro"], ["pedidos", "Produção"], ["rotas", "Entregas"], ["metricas", "Métricas"],
+    ["financeiro", "Financeiro"], ["gastos", "Gastos"], ["predicao", "Predição"],
+  ];
+  return `<nav class="menu" aria-label="Telas">${telas.map(([url, nome]) =>
+    `<a href="/${url}"${url === atual ? ' aria-current="page"' : ""}>${nome}</a>`).join("")}</nav>`;
+}
+
 /** Erro da API. codigo "sem_conexao" quando não houve resposta; "nao_autenticado" quando o login expirou. */
 class ErroDaApi extends Error {
   constructor(status, erro) {

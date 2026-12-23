@@ -20,6 +20,9 @@ test("catálogo traz só opções ativas e os preços da temporada", async () =>
   assert.deepEqual(corpo.chocolates.map(c => c.nome), ["Blend", "Branco"]);
   assert.ok(!corpo.recheios.some(r => r.nome === "Ninho"));
   assert.equal(corpo.precos.length, 4);
+  assert.deepEqual(corpo.inativos.chocolates.map(c => c.nome), ["Preto", "Branco e Preto"]);
+  assert.deepEqual(corpo.inativos.recheios, [{ id: 9, nome: "Ninho" }]);
+  assert.deepEqual(corpo.inativos.cascas, []);
 });
 
 test("temporada sem preço vem com lista vazia; desconhecida dá 400", async () => {

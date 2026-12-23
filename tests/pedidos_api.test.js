@@ -137,9 +137,9 @@ test("cria o pedido completo com cliente novo, itens e pagamentos", async () => 
   assert.equal(p.observacao, null);
   assert.equal(p.versao, 1);
   assert.deepEqual(p.itens.map(i => [i.tipo_ovo, i.casca_id, i.preco_centavos, i.status]),
-    [["Colher", null, 7000, "a_fazer"], ["Trufado", 2, 6000, "a_fazer"]]);
+    [["Colher", null, 7500, "a_fazer"], ["Trufado", 2, 6000, "a_fazer"]]);
   assert.deepEqual(p.pagamentos.map(g => [g.valor_centavos, g.data, g.metodo]), [[3000, "2027-02-01", "Pix"], [1, null, null]]);
-  assert.deepEqual([p.total_centavos, p.pago_centavos, p.faltante_centavos], [13800, 3001, 10799]);
+  assert.deepEqual([p.total_centavos, p.pago_centavos, p.faltante_centavos], [14300, 3001, 11299]);
   assert.deepEqual((await ler(env, p.id)).corpo.pedido, p);
   const autor = t => env.DB.sqlite.prepare(`SELECT criado_por AS a FROM ${t} ORDER BY id DESC`).get().a;
   for (const t of ["clientes", "pedidos", "itens", "pagamentos"]) assert.equal(autor(t), "dev@exemplo.com", t);
@@ -168,7 +168,7 @@ test("preço automático: faixa do recheio, premium no meio a meio e desconto", 
     { ...COLHER, recheio_id: 3, preco_centavos: 0 },
     { ...COLHER, recheio_id: 7 },
   ] }));
-  assert.deepEqual(corpo.pedido.itens.map(i => i.preco_centavos), [7000, 7500, 7500, 7500, 7000, 0, 7000]);
+  assert.deepEqual(corpo.pedido.itens.map(i => i.preco_centavos), [7500, 8000, 8000, 8000, 7500, 0, 7500]);
   assert.deepEqual(corpo.pedido.itens.map(i => i.infantil), [0, 0, 0, 0, 0, 0, 1]);
 });
 
@@ -321,9 +321,9 @@ test("itens no PATCH: altera, cria e remove; preço e status ficam", async () =>
   const [mantido, criado, ...resto] = r.corpo.pedido.itens;
   assert.equal(resto.length, 0);
   assert.deepEqual([mantido.id, mantido.tipo_ovo, mantido.recheio_id, mantido.preco_centavos, mantido.status], [2, "Trufado", 3, 7500, "feito"]);
-  assert.deepEqual([criado.recheio2_id, criado.preco_centavos, criado.status], [2, 7500, "a_fazer"]);
+  assert.deepEqual([criado.recheio2_id, criado.preco_centavos, criado.status], [2, 8000, "a_fazer"]);
   assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM itens WHERE id = 1").get().n, 0);
-  assert.equal(r.corpo.pedido.total_centavos, 15500);
+  assert.equal(r.corpo.pedido.total_centavos, 16000);
   // Os itens dos outros pedidos não são tocados.
   assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM itens WHERE pedido_id <> 1").get().n, 6);
 });
