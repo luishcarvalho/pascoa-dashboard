@@ -1,8 +1,9 @@
-import { invalido, json, lerId, lerJson, semConteudo } from "../../_lib/http.js";
+import { json, lerId, lerJson, semConteudo } from "../../_lib/http.js";
 import {
-  AGORA, atualizarItens, buscarPedido, comandosLeitura, conferirVersao, erroDeVersao, inserirItens,
-  itensAlterados, lerCamposPedido, lerItens, lerOpcoes, montarPedidos,
+  REGRAS_PEDIDO, atualizarItens, buscarPedido, comandosLeitura, conferirVersao, consultaPedido, inserirItens,
+  itensAlterados, lerItens, lerOpcoes, montarPedidos,
 } from "../../_lib/pedidos.js";
+import { AGORA, aplicarRegras, erroDeVersao, lerVersaoDaUrl, recusarSeHouver } from "../../_lib/validacao.js";
 
 export const onRequestGet = async ({ params, env }) =>
   json({ pedido: await buscarPedido(env.DB, lerId(params.id)) });
@@ -12,14 +13,14 @@ export async function onRequestPatch({ request, params, env, data: { email } }) 
   const id = lerId(params.id);
   const corpo = await lerJson(request);
   const atual = await buscarPedido(db, id);
-  conferirVersao(corpo.versao, atual.versao);
+  conferirVersao(corpo, atual.versao);
 
   const erros = {};
-  const enviados = lerCamposPedido(corpo, erros, { soEnviados: true });
+  const enviados = aplicarRegras(corpo, REGRAS_PEDIDO, erros, { parcial: true });
   if (enviados.data_pedido === null && atual.data_pedido !== null) erros.data_pedido = "Informe a data do pedido.";
   const itens = corpo.itens === undefined ? null
     : lerItens(corpo.itens, erros, await lerOpcoes(db, atual.temporada), atual.itens);
-  if (Object.keys(erros).length) throw invalido(erros);
+  recusarSeHouver(erros);
 
   // O batch não para quando um UPDATE não acha linha. Por isso cada comando confere a versão, e o
   // que a incrementa vem por último: se alguém gravou depois da leitura, nenhum tem efeito.
@@ -32,8 +33,6 @@ export async function onRequestPatch({ request, params, env, data: { email } }) 
     const alterados = itensAlterados(mantidos, atual.itens);
     const removidos = atual.itens.map(i => i.id).filter(i => !mantidos.some(m => m.id === i));
     if (alterados.length) comandos.push(atualizarItens(db, alterados, email, id, existe, guarda));
-    // Insere antes de remover: o SQLite reaproveita o maior id livre, e uma tela desatualizada
-    // mudaria o status do ovo errado.
     if (novos.length) comandos.push(inserirItens(db, novos, email, daVersao, guarda));
     if (removidos.length) {
       comandos.push(db.prepare(`
@@ -54,20 +53,20 @@ export async function onRequestPatch({ request, params, env, data: { email } }) 
       p.taxa_entrega_centavos, p.observacao, email, ...guarda));
 
   const resultados = await db.batch([...comandos, ...comandosLeitura(db, "p.id = ?", [id])]);
-  if (!resultados[comandos.length - 1].meta.changes) throw await erroDeVersao(db, id);
+  if (!resultados[comandos.length - 1].meta.changes) throw await erroDeVersao(consultaPedido(db, id));
   return json({ pedido: montarPedidos(resultados.slice(-3))[0] });
 }
 
 export async function onRequestDelete({ request, params, env, data: { email } }) {
   const db = env.DB;
   const id = lerId(params.id);
-  const versao = new URL(request.url).searchParams.get("versao") ?? "";
+  const versao = new URL(request.url).searchParams.get("versao");
   const atual = await buscarPedido(db, id);
-  conferirVersao(/^\d+$/.test(versao) ? Number(versao) : null, atual.versao);
+  conferirVersao({ versao: lerVersaoDaUrl(versao) }, atual.versao);
 
   const r = await db.prepare(`
     UPDATE pedidos SET excluido_em = ${AGORA}, versao = versao + 1, alterado_em = ${AGORA}, alterado_por = ?
      WHERE id = ? AND versao = ? AND excluido_em IS NULL`).bind(email, id, atual.versao).run();
-  if (!r.meta.changes) throw await erroDeVersao(db, id);
+  if (!r.meta.changes) throw await erroDeVersao(consultaPedido(db, id));
   return semConteudo();
 }

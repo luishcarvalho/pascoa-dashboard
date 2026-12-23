@@ -1,5 +1,6 @@
-import { invalido, json, lerId, lerJson, naoEncontrado } from "../../_lib/http.js";
-import { AGORA, comandosLeitura, lerStatus, montarPedidos } from "../../_lib/pedidos.js";
+import { json, lerId, lerJson, naoEncontrado } from "../../_lib/http.js";
+import { REGRAS_STATUS, comandosLeitura, montarPedidos } from "../../_lib/pedidos.js";
+import { AGORA, lerCampos } from "../../_lib/validacao.js";
 
 const PEDIDO_DO_ITEM = "p.id = (SELECT pedido_id FROM itens WHERE id = ?)";
 
@@ -10,9 +11,7 @@ export async function onRequestPatch({ request, params, env, data: { email } }) 
   // Item de pedido excluído dá 404 mesmo com o corpo errado.
   if (!await db.prepare(`SELECT 1 FROM pedidos p WHERE p.excluido_em IS NULL AND ${PEDIDO_DO_ITEM}`)
     .bind(id).first()) throw naoEncontrado();
-  const erros = {};
-  const status = lerStatus(corpo.status, m => { erros.status = m; });
-  if (erros.status) throw invalido(erros);
+  const { status } = lerCampos(corpo, REGRAS_STATUS);
 
   const resultados = await db.batch([
     db.prepare(`

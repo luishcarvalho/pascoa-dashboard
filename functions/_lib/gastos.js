@@ -1,37 +1,14 @@
 // Regras de gastos.
 import { invalido, lerTemporada } from "./http.js";
-import { AGORA, CampoInvalido, erroDeVersao, lerCampos, obrigatorio, texto, versao } from "./clientes.js";
+import {
+  AGORA, centavos, data, erroDeVersao, lerCampos, lerVersaoDaUrl, metodo, numero, obrigatorio, opcao, texto, versao,
+} from "./validacao.js";
 
-// Iguais aos CHECKs de db/migrations/0001_esquema.sql.
+// Iguais ao CHECK de db/migrations/0001_esquema.sql.
 const CATEGORIAS = ["Matéria Prima", "Embalagem", "Utensílios", "Custo Operacional", "Marketing", "Outros"];
-const METODOS = ["Pix", "Dinheiro", "Cartão"];
 
 const COLUNAS = `id, temporada, data, categoria, produto, volume, loja, quantidade, valor_unitario_centavos,
   valor_total_centavos, metodo, parcelas, banco, desconto, observacao, versao`;
-
-const opcao = (valores, mensagem) => valor => {
-  const lido = texto(valor);
-  if (lido !== null && !valores.includes(lido)) throw new CampoInvalido(mensagem);
-  return lido;
-};
-
-const numero = (aceita, mensagem) => valor => {
-  if (valor !== null && !aceita(valor)) throw new CampoInvalido(mensagem);
-  return valor;
-};
-
-const centavos = numero(v => Number.isSafeInteger(v) && v >= 0, "Informe o valor em centavos, sem negativo.");
-
-function data(valor) {
-  const lido = texto(valor);
-  if (lido === null) return null;
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(lido) ? new Date(`${lido}T00:00:00Z`) : new Date(NaN);
-  // Dia que não existe (30 de fevereiro) é recusado ou empurrado para o mês seguinte pelo Date.
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== lido) {
-    throw new CampoInvalido("Data inválida.");
-  }
-  return lido;
-}
 
 const REGRAS = {
   data,
@@ -40,7 +17,7 @@ const REGRAS = {
   quantidade: numero(v => Number.isFinite(v) && v >= 0, "Informe um número, sem negativo."),
   valor_unitario_centavos: centavos,
   valor_total_centavos: obrigatorio(centavos, "Informe o valor total."),
-  metodo: opcao(METODOS, "Escolha o método de pagamento."),
+  metodo,
   parcelas: numero(v => Number.isSafeInteger(v) && v >= 1, "Informe um número inteiro a partir de 1."),
   banco: texto, desconto: texto, observacao: texto,
 };
@@ -83,8 +60,7 @@ export async function alterarGasto(db, id, corpo, email) {
 
 /** `versaoLida` vem da URL, em texto. */
 export async function excluirGasto(db, id, versaoLida, email) {
-  const { versao: lida } = lerCampos(
-    { versao: /^\d+$/.test(versaoLida ?? "") ? Number(versaoLida) : null }, { versao });
+  const lida = lerVersaoDaUrl(versaoLida);
   const excluido = await db.prepare(
     `UPDATE gastos SET excluido_em = ${AGORA}, versao = versao + 1, alterado_em = ${AGORA}, alterado_por = ?
      WHERE id = ? AND versao = ? AND excluido_em IS NULL RETURNING id`)

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chamar, criarEnv } from "./apoio/api.js";
-import { normalizarTelefone } from "../functions/_lib/pedidos.js";
+import * as clientes from "../functions/api/clientes/index.js";
 import * as lista from "../functions/api/pedidos/index.js";
 import * as um from "../functions/api/pedidos/[id].js";
 import * as pagar from "../functions/api/pedidos/[id]/pagamentos.js";
@@ -88,7 +88,7 @@ test("listagem: filtros", async () => {
   assert.deepEqual(ids(await listar(env, "?cliente_id=3&pendente=1")), [7]);
   assert.deepEqual(ids(await listar(env, "?temporada=&dia=&cliente_id=&pendente=")), [2, 1, 3, 4, 7]);
   assert.deepEqual(ids(await listar(env, "?cliente_id=999")), []);
-  for (const [q, campo] of [["dia=2027-02-30", "dia"], ["cliente_id=x", "cliente_id"], ["pendente=sim", "pendente"], ["temporada=1999", "temporada"]]) {
+  for (const [q, campo] of [["dia=2027-02-30", "dia"], ["dia=%20", "dia"], ["cliente_id=x", "cliente_id"], ["pendente=sim", "pendente"], ["temporada=1999", "temporada"]]) {
     conferirErro(await listar(env, `?${q}`), campo, q);
   }
 });
@@ -172,6 +172,16 @@ test("preço automático: faixa do recheio, premium no meio a meio e desconto", 
   assert.deepEqual(corpo.pedido.itens.map(i => i.infantil), [0, 0, 0, 0, 0, 0, 1]);
 });
 
+test("campo opcional vazio é gravado como null, como em clientes e gastos", async () => {
+  const env = criarEnv();
+  const { status, corpo: { pedido } } = await criar(env, novo({ dia_entrega: "", turno: " ", endereco_entrega: "",
+    pagamentos: [{ valor_centavos: 1, data: "", metodo: "" }] }));
+  assert.equal(status, 201);
+  assert.deepEqual([pedido.dia_entrega, pedido.turno, pedido.endereco_entrega], [null, null, null]);
+  assert.deepEqual([pedido.pagamentos[0].data, pedido.pagamentos[0].metodo], [null, null]);
+  conferirErro(await alterar(env, pedido.id, { versao: 1, modalidade: "" }), "modalidade");
+});
+
 test("temporada sem preço: 400 se o preço não vier, 201 se vier", async () => {
   const env = criarEnv();
   conferirErro(await criar(env, novo({ temporada: 2025, itens: [{ ...COLHER, preco_centavos: 1 }, COLHER] })), "itens.1.preco_centavos");
@@ -222,13 +232,29 @@ test("telefone repetido dá 409 com o cliente e não grava nada", async () => {
   assert.deepEqual(foto(env), antes);
 });
 
-test("normalização do telefone", () => {
-  for (const [entrada, saida] of [
-    ["(37) 90000-0001", "37900000001"], ["+55 37 90000-0001", "37900000001"], ["553730000001", "3730000001"],
-    ["55900000001", "55900000001"], // DDD 55, sem código do país
-    ["", null], ["  ", null], [null, null], [undefined, null],
-    ["123", undefined], ["abc", undefined], ["449000000011", undefined], [37900000001, undefined],
-  ]) assert.equal(normalizarTelefone(entrada), saida, String(entrada));
+test("cliente novo segue as mesmas regras de POST /api/clientes", async () => {
+  const casos = [
+    { nome: "Bia", telefone: "(37) 98888-0001" }, { nome: "Bia", telefone: "+55 37 98888-0001" },
+    { nome: "Bia", telefone: "553732220003" }, { nome: "Bia", telefone: "55988880004" }, { nome: "Bia", telefone: "  " }, { nome: "Bia" },
+    { nome: "Bia", telefone: "37 9999O-0001" }, { nome: "Bia", telefone: "37 99990-0001 ramal" }, { nome: "Bia", telefone: "123" },
+    { nome: "Bia", telefone: 37988880001 }, { nome: " ", endereco: 1, cidade: {}, observacao: false }, {},
+    { nome: " Bia ", endereco: " Rua Modelo 5 ", cidade: "", observacao: " x " }, { nome: "Bia", telefone: "37900000001" },
+  ];
+  const semVariaveis = ({ id, criado_em, ...resto }) => resto;
+  for (const cliente of casos) {
+    const [a, b] = [criarEnv(), criarEnv()];
+    const direto = await chamar(a, clientes, "POST", "/api/clientes", { corpo: cliente });
+    const junto = await criar(b, novo({ cliente_id: null, cliente }));
+    const rotulo = JSON.stringify(cliente);
+    assert.equal(junto.status, direto.status, rotulo);
+    if (direto.status === 400) {
+      const comPrefixo = Object.fromEntries(Object.entries(direto.corpo.erro.campos).map(([c, m]) => [`cliente.${c}`, m]));
+      assert.deepEqual(junto.corpo.erro.campos, comPrefixo, rotulo);
+    } else if (direto.status === 409) {
+      assert.deepEqual(junto.corpo, direto.corpo, rotulo);
+    }
+    assert.deepEqual(foto(b)[0].map(semVariaveis), foto(a)[0].map(semVariaveis), rotulo);
+  }
 });
 
 test("reenvio da mesma chave devolve 200 com o mesmo pedido", async () => {

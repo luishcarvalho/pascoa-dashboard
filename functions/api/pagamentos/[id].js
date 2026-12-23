@@ -1,5 +1,6 @@
 import { json, lerId, naoEncontrado } from "../../_lib/http.js";
-import { AGORA, comandosLeitura, montarPedidos } from "../../_lib/pedidos.js";
+import { comandosLeitura, montarPedidos } from "../../_lib/pedidos.js";
+import { AGORA } from "../../_lib/validacao.js";
 
 export async function onRequestDelete({ params, env }) {
   const db = env.DB;

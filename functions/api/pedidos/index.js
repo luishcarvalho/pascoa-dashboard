@@ -1,8 +1,10 @@
-import { ErroApi, invalido, json, lerJson, lerTemporada } from "../../_lib/http.js";
+import { json, lerJson, lerTemporada } from "../../_lib/http.js";
+import { REGRAS_CLIENTE, donoDoTelefone, inserirCliente, telefoneEmUso } from "../../_lib/clientes.js";
 import {
-  buscarPedido, comandosLeitura, data, inserirItens, inserirPagamentos, lerCamposPedido, lerClienteNovo,
-  lerItens, lerOpcoes, lerPagamentos, montarPedidos,
+  REGRAS_PEDIDO, buscarPedido, comandosLeitura, inserirItens, inserirPagamentos, lerItens, lerOpcoes,
+  lerPagamentos, montarPedidos,
 } from "../../_lib/pedidos.js";
+import { aplicarRegras, data, ehObjeto, obrigatorio, recusarSeHouver } from "../../_lib/validacao.js";
 
 export async function onRequestGet({ request, env }) {
   const db = env.DB;
@@ -12,7 +14,8 @@ export async function onRequestGet({ request, env }) {
 
   if (filtros.get("dia")) {
     where.push("p.dia_entrega = ?");
-    args.push(data(filtros.get("dia"), m => { erros.dia = m; }));
+    const { dia } = aplicarRegras({ dia: filtros.get("dia") }, { dia: obrigatorio(data, "Data inválida.") }, erros);
+    args.push(dia);
   }
   const cliente = filtros.get("cliente_id");
   if (cliente) {
@@ -27,7 +30,7 @@ export async function onRequestGet({ request, env }) {
   } else if (pendente) {
     erros.pendente = "Use 1 ou omita.";
   }
-  if (Object.keys(erros).length) throw invalido(erros);
+  recusarSeHouver(erros);
 
   return json({ pedidos: montarPedidos(await db.batch(comandosLeitura(db, where.join(" AND "), args))) });
 }
@@ -68,25 +71,21 @@ export async function onRequestPost({ request, env, data: { email } }) {
   if ((clienteId === null) === (cliente === null)) {
     erros.cliente_id = "Escolha um cliente ou cadastre um novo.";
   } else if (cliente !== null) {
-    clienteNovo = lerClienteNovo(cliente, erros);
+    if (ehObjeto(cliente)) clienteNovo = aplicarRegras(cliente, REGRAS_CLIENTE, erros, { prefixo: "cliente." });
+    else erros.cliente = "Cliente inválido.";
   } else if (!Number.isSafeInteger(clienteId) || !await db.prepare(
     "SELECT 1 FROM clientes WHERE id = ? AND excluido_em IS NULL").bind(clienteId).first()) {
     erros.cliente_id = "Cliente não encontrado.";
   }
 
-  const p = lerCamposPedido(corpo, erros);
+  const p = aplicarRegras(corpo, REGRAS_PEDIDO, erros);
   p.data_pedido ??= new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const itens = lerItens(corpo.itens, erros, await lerOpcoes(db, ano));
   const pagamentos = lerPagamentos(corpo.pagamentos, erros);
-  if (Object.keys(erros).length) throw invalido(erros);
+  recusarSeHouver(erros);
 
   const comandos = [];
-  if (clienteNovo) {
-    const c = clienteNovo;
-    comandos.push(db.prepare(`
-      INSERT INTO clientes (nome, telefone, endereco, cidade, observacao, criado_por) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(c.nome, c.telefone, c.endereco, c.cidade, c.observacao, email));
-  }
+  if (clienteNovo) comandos.push(inserirCliente(db, clienteNovo, email));
   // Logo depois do cliente novo, last_insert_rowid() é o id dele.
   comandos.push(db.prepare(`
     INSERT INTO pedidos (cliente_id, temporada, data_pedido, dia_entrega, turno, modalidade, endereco_entrega,
@@ -105,11 +104,8 @@ export async function onRequestPost({ request, env, data: { email } }) {
     // o cliente criado pelo outro envio também esbarra no telefone.
     const pedido = await pedidoDaChave(db, chave);
     if (pedido) return json({ pedido });
-    const dono = clienteNovo?.telefone && await db.prepare(
-      "SELECT id FROM clientes WHERE telefone = ? AND excluido_em IS NULL").bind(clienteNovo.telefone).first();
-    if (dono) {
-      throw new ErroApi(409, "telefone_em_uso", "Outro cliente já tem este telefone.", { cliente_id: dono.id });
-    }
+    const dono = clienteNovo?.telefone && await donoDoTelefone(db, clienteNovo.telefone);
+    if (dono) throw telefoneEmUso(dono);
     throw e;
   }
   return json({ pedido: montarPedidos(resultados.slice(-3))[0] }, 201);

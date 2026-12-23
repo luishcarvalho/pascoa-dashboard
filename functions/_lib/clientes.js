@@ -1,77 +1,11 @@
-// Regras de clientes, e a leitura de campos e de versão que gastos.js também usa.
-import { ErroApi, desatualizado, invalido, naoEncontrado } from "./http.js";
-
-export const AGORA = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
-
-// ── Leitura de campos ──────────────────────────────────────────────────────
-// Uma regra recebe o valor do corpo e devolve o que gravar, ou lança CampoInvalido.
-
-export class CampoInvalido extends Error {}
-
-/** Texto sem espaços nas pontas; vazio vira null. */
-export function texto(valor) {
-  if (valor === null) return null;
-  if (typeof valor !== "string") throw new CampoInvalido("Envie um texto.");
-  return valor.trim() || null;
-}
-
-export const obrigatorio = (regra, mensagem) => valor => {
-  const lido = regra(valor);
-  if (lido === null) throw new CampoInvalido(mensagem);
-  return lido;
-};
-
-/**
- * Aplica as regras ao corpo e junta os erros em `campos`. Campo sem regra é ignorado.
- * Com `parcial` (PATCH), o que foi omitido fica de fora; sem ele, vale null.
- */
-export function lerCampos(corpo, regras, { parcial = false } = {}) {
-  const dados = {}, campos = {};
-  for (const [campo, regra] of Object.entries(regras)) {
-    const veio = Object.hasOwn(corpo, campo);
-    if (parcial && !veio) continue;
-    try {
-      dados[campo] = regra(veio ? corpo[campo] : null);
-    } catch (e) {
-      if (!(e instanceof CampoInvalido)) throw e;
-      campos[campo] = e.message;
-    }
-  }
-  if (Object.keys(campos).length) throw invalido(campos);
-  return dados;
-}
-
-/** Regra da `versao` lida pela tela, obrigatória para alterar e excluir. */
-export function versao(valor) {
-  if (!Number.isSafeInteger(valor) || valor < 1) throw new CampoInvalido("Informe a versão do registro.");
-  return valor;
-}
-
-/** Para quando o UPDATE condicionado não achou a linha. `consulta` busca o registro não excluído. */
-export async function erroDeVersao(consulta) {
-  return await consulta.first() ? desatualizado() : naoEncontrado();
-}
-
-// ── Clientes ───────────────────────────────────────────────────────────────
+// Regras de clientes.
+import { ErroApi, invalido, naoEncontrado } from "./http.js";
+import {
+  AGORA, FORMATO_TELEFONE, erroDeVersao, lerCampos, obrigatorio, soDigitos, telefone, texto, versao,
+} from "./validacao.js";
 
 const COLUNAS = "id, nome, telefone, endereco, cidade, observacao, versao";
 const LIMITE_BUSCA = 20;
-// Algarismos e pontuação de telefone, com os hífens, espaços e marcas invisíveis de texto colado.
-const FORMATO_TELEFONE = /^[0-9()+./\s\p{Pd}\p{Cf}]+$/u;
-
-const soDigitos = valor => valor.replace(/[^0-9]/g, "");
-
-/** Só os dígitos, sem o 55 do país. Letra é recusada: pode ser um dígito trocado. */
-export function telefone(valor) {
-  const lido = texto(valor);
-  if (lido === null) return null;
-  let digitos = soDigitos(lido);
-  if (/^55\d{10,11}$/.test(digitos)) digitos = digitos.slice(2);
-  if (!FORMATO_TELEFONE.test(lido) || !/^\d{10,11}$/.test(digitos)) {
-    throw new CampoInvalido("Informe o telefone com DDD.");
-  }
-  return digitos;
-}
 
 export const REGRAS_CLIENTE = {
   nome: obrigatorio(texto, "Informe o nome."),
@@ -113,6 +47,13 @@ export async function obterCliente(db, id) {
   return cliente;
 }
 
+/** Id do cliente que tem o telefone, ou null. */
+export const donoDoTelefone = (db, numero) =>
+  db.prepare("SELECT id FROM clientes WHERE telefone = ? AND excluido_em IS NULL").bind(numero).first("id");
+
+export const telefoneEmUso = clienteId =>
+  new ErroApi(409, "telefone_em_uso", "Outro cliente já tem este telefone.", { cliente_id: clienteId });
+
 /**
  * Executa a gravação e traduz o telefone repetido para 409. Quem garante é o índice único,
  * e não uma consulta antes, para valer também com dois envios ao mesmo tempo.
@@ -122,19 +63,19 @@ async function gravar(db, comando, numero) {
     return await comando.first();
   } catch (e) {
     if (!/UNIQUE constraint failed: clientes\.telefone/.test(e?.message)) throw e;
-    const outro = await db.prepare("SELECT id FROM clientes WHERE telefone = ? AND excluido_em IS NULL")
-      .bind(numero).first();
-    throw new ErroApi(409, "telefone_em_uso", "Outro cliente já tem este telefone.",
-      { cliente_id: outro?.id ?? null });
+    throw telefoneEmUso(await donoDoTelefone(db, numero));
   }
 }
 
+/** INSERT de um cliente já validado por REGRAS_CLIENTE. O pedido o usa dentro do próprio batch. */
+export const inserirCliente = (db, d, email) => db.prepare(
+  `INSERT INTO clientes (nome, telefone, endereco, cidade, observacao, criado_por)
+   VALUES (?, ?, ?, ?, ?, ?) RETURNING ${COLUNAS}`)
+  .bind(d.nome, d.telefone, d.endereco, d.cidade, d.observacao, email);
+
 export async function criarCliente(db, corpo, email) {
-  const d = lerCampos(corpo, REGRAS_CLIENTE);
-  return gravar(db, db.prepare(
-    `INSERT INTO clientes (nome, telefone, endereco, cidade, observacao, criado_por)
-     VALUES (?, ?, ?, ?, ?, ?) RETURNING ${COLUNAS}`)
-    .bind(d.nome, d.telefone, d.endereco, d.cidade, d.observacao, email), d.telefone);
+  const dados = lerCampos(corpo, REGRAS_CLIENTE);
+  return gravar(db, inserirCliente(db, dados, email), dados.telefone);
 }
 
 export async function alterarCliente(db, id, corpo, email) {

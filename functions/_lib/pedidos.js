@@ -1,108 +1,41 @@
 // Código comum às rotas de pedidos, pagamentos e itens. Contrato em docs/api.md.
-import { desatualizado, invalido, naoEncontrado } from "./http.js";
+import { desatualizado, naoEncontrado } from "./http.js";
+import {
+  AGORA, aplicarRegras, centavos, data, ehObjeto, lerCampos, metodo, numero, obrigatorio, opcao, texto, versao,
+} from "./validacao.js";
 
-export const AGORA = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+// ── Regras dos campos ───────────────────────────────────────────────────────
 
-// ── Validação ───────────────────────────────────────────────────────────────
-// Cada validador recebe (valor, falha) e devolve o valor pronto para gravar.
-// falha(mensagem) anota o erro no caminho do campo.
+const escolha = valores => opcao(valores, "Opção inválida.");
+const exigida = valores => obrigatorio(escolha(valores), "Campo obrigatório.");
 
-const vazio = v => v === null || v === undefined;
-const ehObjeto = v => typeof v === "object" && v !== null && !Array.isArray(v);
-
-export function texto(v, falha) {
-  if (vazio(v)) return null;
-  if (typeof v !== "string") return falha("Envie um texto.");
-  return v.trim() || null;
-}
-
-export function data(v, falha) {
-  if (vazio(v)) return null;
-  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
-    // O JavaScript aceita 2027-02-30 e avança para março; a ida e volta revela isso.
-    const d = new Date(`${v}T00:00:00Z`);
-    if (!Number.isNaN(d.getTime()) && d.toISOString().startsWith(v)) return v;
-  }
-  return falha("Data inválida.");
-}
-
-const opcao = (valores, obrigatorio = false) => (v, falha) => {
-  if (vazio(v)) return obrigatorio ? falha("Campo obrigatório.") : null;
-  return valores.includes(v) ? v : falha("Opção inválida.");
-};
-
-const centavos = (v, falha) =>
-  Number.isSafeInteger(v) && v >= 0 ? v : falha("Envie o valor em centavos, sem casas decimais.");
-
-/** Só os dígitos, sem o 55 do país. Devolve null se vier vazio e undefined se for inválido. */
-export function normalizarTelefone(v) {
-  if (vazio(v)) return null;
-  if (typeof v !== "string") return undefined;
-  if (!v.trim()) return null;
-  let digitos = v.replace(/\D/g, "");
-  if (/^55\d{10,11}$/.test(digitos)) digitos = digitos.slice(2);
-  return /^\d{10,11}$/.test(digitos) ? digitos : undefined;
-}
-
-const telefone = (v, falha) => {
-  const t = normalizarTelefone(v);
-  return t === undefined ? falha("Telefone inválido. Use DDD e número.") : t;
-};
-
-const anotar = (erros, caminho) => mensagem => { erros[caminho] = mensagem; };
-
-/** Aplica os validadores a todos os campos ou, com soEnviados, só aos que vieram no corpo. */
-function lerCampos(validadores, corpo, erros, { prefixo = "", soEnviados = false } = {}) {
-  const lidos = {};
-  for (const [campo, validar] of Object.entries(validadores)) {
-    if (soEnviados && corpo[campo] === undefined) continue;
-    lidos[campo] = validar(corpo[campo], anotar(erros, prefixo + campo));
-  }
-  return lidos;
-}
-
-const CAMPOS_PEDIDO = {
+export const REGRAS_PEDIDO = {
   data_pedido: data,
   dia_entrega: data,
-  turno: opcao(["Manhã", "Tarde", "Noite"]),
-  modalidade: opcao(["entrega", "retirada"], true),
+  turno: escolha(["Manhã", "Tarde", "Noite"]),
+  modalidade: exigida(["entrega", "retirada"]),
   endereco_entrega: texto,
   cidade: texto,
-  taxa_entrega_centavos: (v, falha) => vazio(v) ? 0 : centavos(v, falha),
+  taxa_entrega_centavos: valor => centavos(valor) ?? 0,
   observacao: texto,
 };
-export const lerCamposPedido = (corpo, erros, opcoes) => lerCampos(CAMPOS_PEDIDO, corpo, erros, opcoes);
 
-const CAMPOS_PAGAMENTO = {
-  valor_centavos: (v, falha) =>
-    Number.isSafeInteger(v) && v > 0 ? v : falha("Informe um valor maior que zero, em centavos."),
-  data,
-  metodo: opcao(["Pix", "Dinheiro", "Cartão"]),
-  observacao: texto,
+const VALOR_PAGO = "Informe um valor maior que zero, em centavos.";
+export const REGRAS_PAGAMENTO = {
+  valor_centavos: obrigatorio(numero(v => Number.isSafeInteger(v) && v > 0, VALOR_PAGO), VALOR_PAGO),
+  data, metodo, observacao: texto,
 };
-export const lerPagamento = (corpo, erros, opcoes) => lerCampos(CAMPOS_PAGAMENTO, corpo, erros, opcoes);
+
+export const REGRAS_STATUS = { status: exigida(["a_fazer", "feito", "entregue"]) };
 
 export function lerPagamentos(lista, erros) {
-  if (vazio(lista)) return [];
+  if (lista === undefined || lista === null) return [];
   if (!Array.isArray(lista)) { erros.pagamentos = "Envie uma lista."; return []; }
   return lista.map((p, i) => {
-    if (ehObjeto(p)) return lerPagamento(p, erros, { prefixo: `pagamentos.${i}.` });
+    if (ehObjeto(p)) return aplicarRegras(p, REGRAS_PAGAMENTO, erros, { prefixo: `pagamentos.${i}.` });
     erros[`pagamentos.${i}`] = "Pagamento inválido.";
   });
 }
-
-export function lerClienteNovo(cliente, erros) {
-  if (!ehObjeto(cliente)) { erros.cliente = "Cliente inválido."; return null; }
-  return lerCampos({
-    nome: (v, falha) => {
-      const nome = texto(v, falha);
-      return nome === null ? falha("Informe o nome.") : nome;
-    },
-    telefone, endereco: texto, cidade: texto, observacao: texto,
-  }, cliente, erros, { prefixo: "cliente." });
-}
-
-export const lerStatus = opcao(["a_fazer", "feito", "entregue"], true);
 
 // ── Itens ───────────────────────────────────────────────────────────────────
 
@@ -130,6 +63,12 @@ const OPCOES_ITEM = [ // campo, lista do catálogo, mensagem se faltar (null = o
   ["recheio2_id", "recheios", null],
   ["docinho_id", "docinhos", null],
 ];
+const REGRAS_ITEM = {
+  tipo_ovo: exigida(["Colher", "Trufado"]),
+  infantil: numero(v => v === 0 || v === 1, "Use 0 ou 1."),
+  preco_centavos: centavos,
+  observacao: texto,
+};
 const COLUNAS_ITEM = ["tipo_ovo", ...OPCOES_ITEM.map(o => o[0]), "infantil", "preco_centavos", "observacao"];
 
 /**
@@ -144,7 +83,7 @@ export function lerItens(lista, erros, opcoes, atuais = null) {
     if (!ehObjeto(item)) { erros[`itens.${i}`] = "Item inválido."; return null; }
 
     let atual = null;
-    if (atuais && !vazio(item.id)) {
+    if (atuais && (item.id ?? null) !== null) {
       atual = atuais.find(a => a.id === item.id);
       if (!atual) { erros[`${prefixo}id`] = "Este item não é deste pedido."; return null; }
       if (vistos.has(item.id)) { erros[`${prefixo}id`] = "Item repetido."; return null; }
@@ -156,15 +95,12 @@ export function lerItens(lista, erros, opcoes, atuais = null) {
 
 function lerItem(item, atual, prefixo, erros, opcoes) {
   const antes = Object.keys(erros).length;
-  const veio = campo => item[campo] !== undefined || !atual;
   const novo = { id: atual?.id ?? null };
   for (const c of COLUNAS_ITEM) novo[c] = atual?.[c] ?? null;
+  Object.assign(novo, aplicarRegras(item, REGRAS_ITEM, erros, { prefixo, parcial: Boolean(atual) }));
 
-  if (veio("tipo_ovo")) {
-    novo.tipo_ovo = opcao(["Colher", "Trufado"], true)(item.tipo_ovo, anotar(erros, `${prefixo}tipo_ovo`));
-  }
   for (const [campo, lista, faltando] of OPCOES_ITEM) {
-    if (!veio(campo)) continue;
+    if (atual && item[campo] === undefined) continue;
     const id = item[campo] ?? null;
     // O que o item já usa continua valendo; nos recheios, também se as metades trocarem de lugar.
     const jaUsa = atual && (lista === "recheios" ? [atual.recheio_id, atual.recheio2_id] : [atual[campo]]);
@@ -178,22 +114,18 @@ function lerItem(item, atual, prefixo, erros, opcoes) {
   if (novo.recheio2_id !== null && novo.recheio_id === null) {
     erros[`${prefixo}recheio_id`] = "Escolha o recheio.";
   }
-  if (veio("observacao")) novo.observacao = texto(item.observacao, anotar(erros, `${prefixo}observacao`));
 
+  // Sem valor no corpo: o item gravado fica como está e o novo segue o recheio.
   const recheios = [novo.recheio_id, novo.recheio2_id].map(id => opcoes.recheios.get(id)).filter(Boolean);
-  if (!vazio(item.infantil)) {
-    novo.infantil = item.infantil;
-    if (item.infantil !== 0 && item.infantil !== 1) erros[`${prefixo}infantil`] = "Use 0 ou 1.";
-  } else if (!atual) {
-    novo.infantil = recheios.some(r => r.infantil) ? 1 : 0;
-  }
-
-  if (!vazio(item.preco_centavos)) {
-    novo.preco_centavos = centavos(item.preco_centavos, anotar(erros, `${prefixo}preco_centavos`));
-  } else if (!atual && opcoes.precos && Object.keys(erros).length === antes) { // só sugere preço se o item estiver certo
+  novo.infantil ??= atual ? atual.infantil : Number(recheios.some(r => r.infantil));
+  novo.preco_centavos ??= atual?.preco_centavos ?? null;
+  // Só procura o preço se o item estiver certo.
+  if (novo.preco_centavos === null && opcoes.precos && Object.keys(erros).length === antes) {
     const faixa = recheios.some(r => r.faixa === "premium") ? "premium" : "normal";
-    novo.preco_centavos = opcoes.precos.get(`${novo.tipo_ovo}/${faixa}`)
-      ?? anotar(erros, `${prefixo}preco_centavos`)("Informe o preço: a temporada não tem preço para este ovo.");
+    novo.preco_centavos = opcoes.precos.get(`${novo.tipo_ovo}/${faixa}`) ?? null;
+    if (novo.preco_centavos === null) {
+      erros[`${prefixo}preco_centavos`] = "Informe o preço: a temporada não tem preço para este ovo.";
+    }
   }
   return novo;
 }
@@ -292,14 +224,11 @@ export async function buscarPedido(db, id) {
 
 // ── Edição simultânea ───────────────────────────────────────────────────────
 
-/** Confere a versão enviada: 400 se não for um inteiro, 409 se não for a atual. */
-export function conferirVersao(enviada, atual) {
-  if (!Number.isSafeInteger(enviada) || enviada < 1) throw invalido({ versao: "Informe a versão." });
-  if (enviada !== atual) throw desatualizado();
+/** Confere a versão do corpo: 400 se não for válida, 409 se não for a atual. */
+export function conferirVersao(corpo, atual) {
+  if (lerCampos(corpo, { versao }).versao !== atual) throw desatualizado();
 }
 
-/** Quando a gravação não achou a linha: 404 se o pedido sumiu, 409 se só a versão mudou. */
-export async function erroDeVersao(db, id) {
-  const existe = await db.prepare("SELECT 1 FROM pedidos WHERE id = ? AND excluido_em IS NULL").bind(id).first();
-  return existe ? desatualizado() : naoEncontrado();
-}
+/** Consulta para erroDeVersao(). */
+export const consultaPedido = (db, id) =>
+  db.prepare("SELECT 1 FROM pedidos WHERE id = ? AND excluido_em IS NULL").bind(id);
