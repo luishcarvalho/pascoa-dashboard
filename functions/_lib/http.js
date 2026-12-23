@@ -16,15 +16,18 @@ export const naoEncontrado = () =>
 export const desatualizado = () =>
   new ErroApi(409, "versao_desatualizada", "Outra pessoa alterou este registro. Recarregue e tente de novo.");
 
+// O _headers do site não vale para as Functions.
+const CABECALHOS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+
 export function json(dados, status = 200) {
   return new Response(JSON.stringify(dados), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...CABECALHOS },
   });
 }
 
 export const semConteudo = () =>
-  new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+  new Response(null, { status: 204, headers: CABECALHOS });
 
 export function respostaDeErro(e) {
   if (e instanceof ErroApi) {

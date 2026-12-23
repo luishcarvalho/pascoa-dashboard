@@ -1,0 +1,80 @@
+// Ao voltar ao app ou pelo navegador, cada tela lê de novo e diz a hora dos dados. Dados fictícios.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { abrirPagina } = require("./apoio/pagina.js");
+
+const FINANCEIRO = {
+  temporada: 2027, receita_centavos: 9300, recebido_centavos: 0, a_receber_centavos: 0, gastos_centavos: 1,
+  caixa_centavos: 0, lucro_previsto_centavos: 0, por_dia: [], por_cidade: [], por_recheio: [], por_metodo: [],
+  gastos_por_categoria: [], devedores: [],
+};
+const METRICAS = {
+  temporada: 2027, dias: [], total_ovos: 93, total_pedidos: 1, status: [], tipos: [], recheios: [], chocolates: [],
+  cascas: [], docinhos: [], receitas: [], ingredientes: [], regras_assumidas: 0,
+};
+const PREDICAO = { predicao: { temporada: 2027, calculado_em: "2027-02-02T10:00:00.000Z", dados: {
+  vendidos: 93, metas: [0, 100], ingredientes: [], receitas: [], historico: [], peso_ano: 1, backtest: [] } } };
+const RESPOSTAS = {
+  financeiro: FINANCEIRO, metricas: METRICAS, predicao: PREDICAO, pedidos: { pedidos: [] },
+  catalogo: { temporada: 2027 }, rotas: { temporada: 2027, dia: null, dias: [], origem: null, entregas: [] },
+};
+const responder = url => RESPOSTAS[url.replace("/api/", "").split("?")[0]];
+
+for (const tela of ["pedidos", "rotas", "financeiro", "metricas", "predicao"]) {
+  test(`${tela}: lê de novo ao voltar ao app e pelo navegador`, async () => {
+    const p = abrirPagina(tela, responder);
+    await p.pronto();
+    const leituras = () => p.chamadas.filter(c => c.startsWith(tela)).length;
+    assert.equal(leituras(), 1);
+    await p.irEmbora();
+    assert.equal(leituras(), 1);
+    await p.voltarAoApp();
+    assert.equal(leituras(), 2);
+    await p.voltarPeloNavegador(false); // primeira abertura também dispara pageshow
+    assert.equal(leituras(), 2);
+    await p.voltarPeloNavegador(true);
+    assert.equal(leituras(), 3);
+  });
+}
+
+for (const [tela, numero] of [["financeiro", /93,00/], ["metricas", /93/], ["predicao", /93/]]) {
+  test(`${tela}: mostra a hora dos dados e, se a volta falhar, mantém os números com o aviso`, async () => {
+    let caiu = false;
+    const p = abrirPagina(tela, url => { if (caiu) throw new TypeError("Failed to fetch"); return responder(url); });
+    await p.pronto();
+    if (tela === "financeiro") p.el("escolha-temporada").value = "2027"; // no navegador, vem da opção marcada
+    const hora = p.el("situacao").textContent.match(/\d{2}:\d{2}$/)?.[0];
+    assert.ok(hora, p.el("situacao").textContent);
+    caiu = true;
+    await p.voltarAoApp();
+    assert.match(p.el("situacao").textContent, new RegExp(`${hora}$`));
+    assert.match(p.el("conteudo").innerHTML, numero);
+    assert.match(p.el("avisos").innerHTML + p.el("conteudo").innerHTML, /Sem conexão.*data-acao="tentar"/s);
+    caiu = false;
+    await p.voltarAoApp();
+    assert.doesNotMatch(p.el("avisos").innerHTML + p.el("conteudo").innerHTML, /Sem conexão/);
+  });
+}
+
+test("financeiro e métricas: números de outro filtro não ficam na tela depois de uma falha", async () => {
+  for (const [tela, seletor] of [["financeiro", "escolha-temporada"], ["metricas", "dia"]]) {
+    let caiu = false;
+    const p = abrirPagina(tela, url => { if (caiu) throw new TypeError("Failed to fetch"); return responder(url); });
+    await p.pronto();
+    caiu = true;
+    p.el(seletor).value = tela === "financeiro" ? "2026" : "2027-03-26";
+    p.el(seletor).disparar("change");
+    await p.pronto();
+    assert.doesNotMatch(p.el("conteudo").innerHTML, /93/);
+    assert.equal(p.el("situacao").textContent, "");
+  }
+});
+
+test("predição: voltar ao app não apaga a meta que está sendo digitada", async () => {
+  const p = abrirPagina("predicao", responder);
+  await p.pronto();
+  p.document.activeElement = p.el("meta");
+  p.el("meta").value = "";
+  await p.voltarAoApp();
+  assert.equal(p.el("meta").value, "");
+});

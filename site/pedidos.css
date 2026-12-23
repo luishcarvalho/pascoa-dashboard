@@ -51,6 +51,8 @@
 .prod-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
 .prod-status button { min-height: 48px; padding: 4px; font-size: 15px; }
 .prod-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border2); }
+/* Mesma altura do botão: a lista não sobe quando ele sai */
+.prod-entregue { min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 
 /* Fixa embaixo: desfazer e falhas ficam sempre à vista */
 .prod-barra {
@@ -69,7 +71,7 @@
     color-scheme: light; --bg: #fff; --surface: #fff; --surface2: #fff; --text: #000; --text2: #333; --red: #b00000;
     --border2: #aaa; --azul: #1d4ed8; --ambar: #8a4b08; --rosa: #9d174d;
   }
-  .prod-topo, .prod-barra, .prod button, .prod-status, .prod-falha, .sem-impressao, .prod h2 { display: none !important; }
+  .prod-topo, .prod-barra, .prod button, .prod-status, .prod-falha, .prod-entregue, .sem-impressao, .prod h2 { display: none !important; }
   .so-impressao { display: revert; }
   .prod { max-width: none; padding: 0; font-size: 11px; line-height: 1.3; }
   .prod-turno { break-before: page; }

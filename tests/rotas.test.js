@@ -24,7 +24,7 @@ const pedido = (id, status, faltante = 4500) => ({
 function ambiente(resposta, pedidos = [], { antes = () => null, confirmar = () => true, ...opcoes } = {}) {
   const chamadas = [], perguntas = [];
   const ctx = vm.createContext({
-    console: { error() {} }, setTimeout, clearTimeout,
+    console: { error() {} }, setTimeout, clearTimeout, AbortController,
     fetch: async (url, { method, body }) => {
       const nome = `${method} ${url.replace("/api/", "")}`, id = Number(url.split("/").pop());
       chamadas.push(nome);
@@ -35,7 +35,11 @@ function ambiente(resposta, pedidos = [], { antes = () => null, confirmar = () =
       if (typeof r === "function") r = r(nome);
       if (method === "PATCH") {
         const p = pedidos.find(x => x.itens.some(i => i.id === id));
-        p.itens.find(i => i.id === id).status = JSON.parse(body).status;
+        const item = p.itens.find(i => i.id === id), corpo = JSON.parse(body);
+        if (![undefined, item.status].includes(corpo.status_anterior) && item.status !== corpo.status) {
+          return { status: 409, ok: false, json: async () => ({ erro: { codigo: "versao_desatualizada", mensagem: "Erro 409" } }) };
+        }
+        item.status = corpo.status;
         r = { pedido: p };
       } else if (nome.startsWith("GET pedidos/")) r = { pedido: pedidos.find(p => p.id === id) };
       r = limpo(r);
@@ -110,6 +114,24 @@ test("recusar o aviso não grava; pago e pronto não pergunta", async () => {
   await b.ent.entregar(1);
   assert.equal(b.perguntas.length, 0);
   assert.ok(b.chamadas.includes("PATCH itens/10"));
+});
+
+test("toque duplo em Entregue: um envio e uma pergunta só", async () => {
+  const a = await aberto(rota([entrega(1)]), [pedido(1, ["feito"])]);
+  await Promise.all([a.ent.entregar(1), a.ent.entregar(1)]);
+  assert.deepEqual(a.chamadas.slice(1), ["GET pedidos/1", "PATCH itens/10"]);
+  assert.equal(a.perguntas.length, 1);
+  assert.doesNotMatch(a.html(), /data-acao="entregar"/);
+});
+
+test("status mudou no meio da entrega: não sobrescreve, relê e avisa", async () => {
+  const dados = [pedido(1, ["feito", "feito"])];
+  const a = await aberto(rota([entrega(1)]), dados, { antes: n => { if (n === "PATCH itens/11") dados[0].itens[1].status = "a_fazer"; } });
+  await a.ent.entregar(1);
+  assert.deepEqual(dados[0].itens.map(i => i.status), ["entregue", "a_fazer"]);
+  assert.equal(a.chamadas.at(-1), "GET pedidos/1");
+  assert.match(a.html(), /O status já tinha mudado/);
+  assert.match(a.html(), /1 de 2 ovos prontos/);
 });
 
 test("queda no meio não mostra como entregue", async () => {

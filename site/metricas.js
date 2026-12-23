@@ -4,6 +4,7 @@
 //   2. iniciar(): filtros, carga e erros
 
 const NOME_STATUS = { a_fazer: "A fazer", feito: "Feitos", entregue: "Entregues" };
+const LIMITE_MS = 20000;
 const PLURAL_UNIDADE = { lata: "latas", caixa: "caixas", pacote: "pacotes", colher: "colheres" };
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
@@ -91,6 +92,7 @@ function iniciar() {
     status: url.get("status") in NOME_STATUS ? url.get("status") : "",
   };
   let ultima = 0;
+  let mostrado = null; // { consulta, html, hora } dos números na tela
 
   async function carregar() {
     const esta = ++ultima;
@@ -101,19 +103,21 @@ function iniciar() {
     el("situacao").textContent = "Carregando…";
     el("conteudo").setAttribute("aria-busy", "true");
     try {
-      const m = await api("GET", `metricas${consulta && `?${consulta}`}`);
+      const m = await apiComPrazo(LIMITE_MS, "GET", `metricas${consulta && `?${consulta}`}`);
       if (esta !== ultima) return; // o filtro mudou enquanto a resposta vinha
       el("temporada").textContent = m.temporada;
       el("dia").innerHTML = htmlDias(m.dias, filtro.dia);
-      el("conteudo").innerHTML = htmlMetricas(m);
+      mostrado = { consulta, html: htmlMetricas(m), hora: horaCurta() };
+      el("conteudo").innerHTML = mostrado.html;
       el("situacao").textContent = `${filtro.status === "a_fazer" ? "Só o que falta fazer" : filtro.status ? `Só os ${NOME_STATUS[filtro.status].toLowerCase()}` : "Todos os ovos"} · ${
-        filtro.dia === "sem" ? "sem dia combinado" : filtro.dia ? dataBr(filtro.dia) : "todos os dias"}`;
+        filtro.dia === "sem" ? "sem dia combinado" : filtro.dia ? dataBr(filtro.dia) : "todos os dias"} · atualizado às ${mostrado.hora}`;
     } catch (e) {
       if (esta !== ultima) return;
-      // Sem os números antigos na tela: eles podem ser de outro filtro.
-      el("situacao").textContent = "";
+      // Números antigos só continuam na tela se forem deste filtro.
+      const anterior = mostrado?.consulta === consulta ? mostrado : null;
+      el("situacao").textContent = anterior ? `Mostrando os dados de ${anterior.hora}` : "";
       el("conteudo").innerHTML = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
-        <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>`;
+        <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>${anterior?.html ?? ""}`;
     }
     el("conteudo").removeAttribute("aria-busy");
   }
@@ -133,6 +137,7 @@ function iniciar() {
     if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
     if (acao === "tentar") carregar();
   });
+  aoVoltar(carregar);
   carregar();
 }
 

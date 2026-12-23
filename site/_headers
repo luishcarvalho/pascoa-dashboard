@@ -1,0 +1,7 @@
+# Cabeçalhos das telas no Cloudflare Pages. A API põe os dela em functions/_lib/http.js.
+# O sha256 é o do script do tema, igual em todas as páginas: se ele mudar, tests/cabecalhos.test.js mostra o novo.
+# Referrer-Policy: o mapa do OpenStreetMap exige o Referer; vai só o endereço do site, sem o caminho.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-eFSsKcR6cs3FwKNrixUyUdp7hHju4c8r6iaxUQrdngI=' https://unpkg.com/leaflet@1.9.4/dist/leaflet.js; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com/leaflet@1.9.4/dist/leaflet.css; font-src https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

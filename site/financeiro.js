@@ -4,6 +4,7 @@
 //   2. iniciar(): temporada, carga e erros
 
 const PRIMEIRA_TEMPORADA = 2024; // a mais antiga do histórico importado
+const LIMITE_MS = 20000;
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
 
@@ -77,6 +78,7 @@ function iniciar() {
   const el = id => document.getElementById(id);
   const seletor = el("escolha-temporada");
   let ultima = 0;
+  let mostrado = null; // { ano, html, hora } dos números na tela
 
   async function carregar() {
     const esta = ++ultima;
@@ -84,19 +86,21 @@ function iniciar() {
     el("situacao").textContent = "Carregando…";
     el("conteudo").setAttribute("aria-busy", "true");
     try {
-      const f = await api("GET", `financeiro${ano && `?temporada=${ano}`}`);
+      const f = await apiComPrazo(LIMITE_MS, "GET", `financeiro${ano && `?temporada=${ano}`}`);
       if (esta !== ultima) return; // a temporada mudou enquanto a resposta vinha
       // Sem temporada no pedido, a API responde com a mais recente.
       if (!ano) { seletor.innerHTML = htmlTemporadas(f.temporada, f.temporada); seletor.disabled = false; }
       el("temporada").textContent = f.temporada;
-      el("conteudo").innerHTML = htmlFinanceiro(f);
-      el("situacao").textContent = "";
+      mostrado = { ano: String(f.temporada), html: htmlFinanceiro(f), hora: horaCurta() };
+      el("conteudo").innerHTML = mostrado.html;
+      el("situacao").textContent = `Atualizado às ${mostrado.hora}`;
     } catch (e) {
       if (esta !== ultima) return;
-      // Sem os números antigos na tela: eles podem ser de outra temporada.
-      el("situacao").textContent = "";
+      // Números antigos só continuam na tela se forem desta temporada.
+      const anterior = mostrado?.ano === ano ? mostrado : null;
+      el("situacao").textContent = anterior ? `Mostrando os dados de ${anterior.hora}` : "";
       el("conteudo").innerHTML = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
-        <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>`;
+        <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>${anterior?.html ?? ""}`;
     }
     el("conteudo").removeAttribute("aria-busy");
   }
@@ -115,6 +119,7 @@ function iniciar() {
     if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
     if (acao === "tentar") carregar();
   });
+  aoVoltar(carregar);
   carregar();
 }
 

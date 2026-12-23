@@ -79,15 +79,7 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
   let relogio = 0, leitura = 0;
   const mexidoEm = new Map();
 
-  // Rede de celular pode ficar muda por minutos; passado o limite, conta como sem conexão.
-  async function chamar(...args) {
-    let espera;
-    const limite = new Promise((_, recusar) => {
-      espera = setTimeout(() => recusar(new ErroDaApi(0, { codigo: "sem_conexao", mensagem: "Sem conexão. Tente de novo." })), limiteMs);
-    });
-    try { return await Promise.race([api(...args), limite]); }
-    finally { clearTimeout(espera); }
-  }
+  const chamar = (...args) => apiComPrazo(limiteMs, ...args);
 
   const lerErro = erro => {
     if (!(erro instanceof ErroDaApi)) console.error(erro);
@@ -142,6 +134,11 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
     catch (erro) {
       e.aviso = lerErro(erro);
       e.falhas.set(id, e.aviso.codigo === "sem_conexao" ? "Sem confirmação. Toque de novo." : "Não gravou tudo. Tente de novo.");
+      if (e.aviso.codigo === "versao_desatualizada") {
+        e.aviso.mensagem = "O status já tinha mudado, em outro aparelho ou em um toque anterior. Confira e toque de novo.";
+        try { aplicar((await chamar("GET", `pedidos/${id}`)).pedido); }
+        catch (outro) { if (outro.codigo === "nao_encontrado") e.aviso = lerErro(outro); }
+      }
       if (e.aviso.codigo === "nao_encontrado") e.aviso.mensagem = "Este pedido foi alterado ou excluído por outra pessoa. Confira a lista.";
     }
     e.gravando.delete(id);
@@ -159,7 +156,7 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
   /** Grava um por um; `feitas` recebe só o que a API confirmou. Para no primeiro erro. */
   async function gravar(mudancas, feitas) {
     for (const m of mudancas) {
-      const { pedido } = await chamar("PATCH", `itens/${m.id}`, { status: m.para });
+      const { pedido } = await chamar("PATCH", `itens/${m.id}`, { status: m.para, status_anterior: m.de });
       feitas.push(m);
       aplicar(pedido);
     }
@@ -193,7 +190,7 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
       aplicar(pedido);
       const voltar = d.itens.filter(x => pedido.itens.find(i => i.id === x.id)?.status === "entregue");
       const feitas = [];
-      try { await gravar(voltar.map(x => ({ id: x.id, para: x.de })), feitas); }
+      try { await gravar(voltar.map(x => ({ id: x.id, de: "entregue", para: x.de })), feitas); }
       finally {
         const resto = voltar.filter(x => !feitas.some(f => f.id === x.id));
         e.desfazer = resto.length ? { ...d, itens: resto } : null;
