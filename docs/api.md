@@ -129,9 +129,11 @@ Objeto **gasto**: `id, temporada, data, categoria, produto, volume, loja, quanti
 | Rota | Comportamento |
 |---|---|
 | `GET /api/gastos?temporada=` | Mais recentes primeiro; sem data no fim → `{ "gastos": [...], "total_centavos": 0 }` |
-| `POST /api/gastos` | `categoria` e `valor_total_centavos` obrigatórios → 201 `{ "gasto": {...} }` |
+| `POST /api/gastos` | `chave_envio`, `categoria` e `valor_total_centavos` obrigatórios → 201 `{ "gasto": {...} }` |
 | `PATCH /api/gastos/:id` | `versao` + campos → `{ "gasto": {...} }` |
 | `DELETE /api/gastos/:id?versao=` | Exclusão lógica → 204 |
+
+**`chave_envio`:** UUID gerado pela tela ao abrir o formulário, como nos pedidos. A mesma chave de novo devolve o gasto já criado com **200**, sem duplicar nem alterar; se ele já foi excluído, 404. Não aparece no objeto e, se vier no `PATCH`, é ignorada.
 
 `quantidade` não pode ser negativa e `parcelas` é um inteiro a partir de 1. A `temporada` do gasto pode ser alterada.
 

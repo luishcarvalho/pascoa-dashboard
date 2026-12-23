@@ -34,9 +34,9 @@ function lerParcelas(texto) {
   return /^\d{1,3}$/.test(s) && Number(s) >= 1 ? Number(s) : NaN;
 }
 
-function gastoVazio(hoje) {
+function gastoVazio(hoje, chave = null) {
   return {
-    id: null, versao: null, envio: null, detalhes: false,
+    id: null, versao: null, chave_envio: chave, incerto: false, detalhes: false,
     categoria: null, produto: "", valor: "", loja: "", metodo: null, data: hoje,
     quantidade: "", unitario: "", volume: "", parcelas: "", banco: "", desconto: "", observacao: "",
   };
@@ -71,8 +71,6 @@ function montarAlteracaoGasto(f, original) {
   return Object.keys(corpo).length ? { versao: f.versao, ...corpo } : null;
 }
 
-const mesmoGasto = (corpo, g) => Object.entries(corpo).every(([c, v]) => v === (g[c] ?? null));
-
 /** Quantidade × valor unitário em centavos, só quando dá um total diferente do digitado. */
 function sugerirTotal(f) {
   const quantidade = lerQuantidade(f.quantidade), unitario = lerCentavos(f.unitario);
@@ -104,7 +102,7 @@ const nomeDoGasto = g => g.produto ?? g.categoria ?? "Gasto sem nome";
 // ── 2. ESTADO E FLUXOS ───────────────────────────────────────────────────────
 
 /** aoMudar(parte): "tudo", "lista" ou "campos" (digitação). guarda segue a interface de sessionStorage. */
-function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, hoje = hojeEmSaoPaulo, limiteMs = LIMITE_MS }) {
+function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave = gerarChave, hoje = hojeEmSaoPaulo, limiteMs = LIMITE_MS }) {
   const e = {
     tela: "lista", temporada: null, gastos: null, carregando: false, erroLista: null, busca: "", categoria: null,
     form: null, original: null, enviando: false, aviso: null, campos: {},
@@ -122,7 +120,7 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, hoje 
   function temMudanca() {
     const f = e.form;
     if (!f) return false;
-    if (f.envio) return true;
+    if (f.incerto) return true;
     if (e.original) return !!montarAlteracaoGasto(f, e.original);
     return Object.keys(diferenca(camposDoGasto(f), camposDoGasto(gastoVazio(hoje())))).length > 0;
   }
@@ -184,7 +182,7 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, hoje 
   }
 
   function novo() {
-    if (!e.enviando && podeTrocar()) abrirForm(gastoVazio(hoje()), null);
+    if (!e.enviando && podeTrocar()) abrirForm(gastoVazio(hoje(), chave()), null);
   }
 
   function abrir(id) {
@@ -264,38 +262,45 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, hoje 
     Object.assign(e, { tela: "lista", form: null, original: null, campos: {}, aviso: { codigo: "ok", mensagem } });
   }
 
-  /**
-   * O POST não tem chave de envio. Se uma resposta se perdeu, procura na lista um gasto que não existia antes
-   * e é igual a um dos enviados. Se achar, o formulário passa a editar esse gasto, e o que mudou vai por PATCH.
-   */
-  async function conferirEnvio() {
+  async function enviarNovo() {
     const f = e.form;
-    const gastos = await lerLista();
-    const chegou = gastos.find(g => !f.envio.conhecidos.includes(g.id) && f.envio.corpos.some(c => mesmoGasto(c, g)));
-    if (!chegou) return false;
-    Object.assign(f, { id: chegou.id, versao: chegou.versao, envio: null });
-    e.original = chegou;
-    guardar();
-    return true;
-  }
-
-  async function lancar() {
-    const f = e.form;
-    // Sem a lista de antes, não daria para reconhecer depois um envio sem resposta.
-    if (!e.gastos) await lerLista();
     // Marcado antes de enviar: se a aba recarregar no meio, o rascunho sabe que pode já ter gravado.
-    f.envio ??= { conhecidos: e.gastos.map(g => g.id), corpos: [] };
-    const corpo = { temporada: e.temporada, ...camposDoGasto(f) };
-    f.envio.corpos.push(corpo);
+    const incertoAntes = f.incerto;
+    f.incerto = true;
     guardar();
-    try { return (await chamar("POST", "gastos", corpo)).gasto; }
-    catch (erro) {
-      if (!resultadoIncerto(erro)) {
-        f.envio.corpos.pop();
-        if (!f.envio.corpos.length) f.envio = null;
-      }
+    try {
+      return (await chamar("POST", "gastos", { chave_envio: f.chave_envio, temporada: e.temporada, ...camposDoGasto(f) })).gasto;
+    } catch (erro) {
+      if (!resultadoIncerto(erro)) f.incerto = incertoAntes;
       throw erro;
     }
+  }
+
+  /**
+   * Devolve o gasto gravado, ou null se ela precisa conferir antes. Num reenvio, a API devolve o que o primeiro
+   * envio gravou: o formulário passa a editar esse gasto, e o que mudou depois vai por PATCH.
+   */
+  async function lancar() {
+    const f = e.form;
+    const gasto = await enviarNovo();
+    if (!montarAlteracaoGasto(f, gasto)) return gasto;
+    Object.assign(f, { id: gasto.id, versao: gasto.versao, incerto: false });
+    e.original = gasto;
+    guardar();
+    if (gasto.versao === 1) return alterar();
+    // Alguém já corrigiu o gasto gravado: gravar por cima sem perguntar apagaria essa correção.
+    e.aviso = {
+      codigo: "ja_gravado",
+      mensagem: "Este gasto já tinha sido gravado e depois foi corrigido em outro lugar. O que você preencheu continua na tela: confira e salve de novo.",
+    };
+    return null;
+  }
+
+  /** O gasto desta chave foi gravado e depois excluído: só com um toque dela vira outro gasto. */
+  function salvarComoNovo() {
+    if (e.enviando || e.form.id) return;
+    Object.assign(e.form, { chave_envio: chave(), incerto: false });
+    return salvar();
   }
 
   async function alterar() {
@@ -324,13 +329,18 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, hoje 
     Object.assign(e, { enviando: true, aviso: null });
     mudou();
     try {
-      const jaEstava = !!f.envio && await conferirEnvio();
       const gasto = f.id ? await alterar() : await lancar();
-      atualizarNaLista(gasto);
-      concluir(`${jaEstava ? "O gasto já tinha sido lançado, sem repetir" : "Gasto salvo"}: ${nomeDoGasto(gasto)}, ${reais(gasto.valor_total_centavos)}.`);
+      if (gasto) {
+        atualizarNaLista(gasto);
+        concluir(`Gasto salvo: ${nomeDoGasto(gasto)}, ${reais(gasto.valor_total_centavos)}.`);
+      }
     } catch (erro) {
       mostrarErro(erro);
-      if (erro.codigo === "nao_encontrado") e.aviso.mensagem = "Este gasto foi excluído.";
+      if (erro.codigo === "nao_encontrado") {
+        e.aviso = f.id
+          ? { codigo: "nao_encontrado", mensagem: "Este gasto foi excluído." }
+          : { codigo: "excluido", mensagem: "Este gasto já tinha sido gravado e depois foi excluído." };
+      }
     }
     e.enviando = false;
     mudou();
@@ -366,7 +376,7 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, hoje 
 
   return {
     estado: e, temMudanca, carregarInicio, carregar, novo, abrir, continuar, voltar, descartar, recarregar,
-    digitar, escolher, alternarDetalhes, usarTotal, salvar, excluir,
+    digitar, escolher, alternarDetalhes, usarTotal, salvar, salvarComoNovo, excluir,
   };
 }
 
@@ -377,7 +387,8 @@ function htmlAvisoGasto(e) {
   if (!a) return "";
   const guardado = e.form && ["sem_conexao", "nao_autenticado"].includes(a.codigo) ? " O que você preencheu está guardado." : "";
   const acao = a.codigo === "nao_autenticado" ? htmlEntrar()
-    : a.codigo === "versao_desatualizada" ? htmlBotao("recarregar", "Recarregar o gasto", { classe: "largo" }) : "";
+    : a.codigo === "versao_desatualizada" ? htmlBotao("recarregar", "Recarregar o gasto", { classe: "largo" })
+    : a.codigo === "excluido" ? htmlBotao("salvarComoNovo", "Lançar como gasto novo", { classe: "largo" }) : "";
   return `<div class="cad-aviso" role="${a.codigo === "ok" ? "status" : "alert"}">${escapeHtml(a.mensagem + guardado)}${acao}</div>`;
 }
 
@@ -492,7 +503,7 @@ function iniciarGastos() {
     entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica na aba
     atualizar: gas.carregar, novo: gas.novo, continuar: gas.continuar, descartar: gas.descartar, recarregar: gas.recarregar,
     alternarDetalhes: gas.alternarDetalhes, usarTotal: gas.usarTotal,
-    salvar: depois(gas.salvar), excluir: depois(gas.excluir),
+    salvar: depois(gas.salvar), salvarComoNovo: depois(gas.salvarComoNovo), excluir: depois(gas.excluir),
     voltar: () => (history.state?.gastos ? history.back() : gas.voltar()),
     abrir: d => gas.abrir(Number(d.valor)),
     escolher: d => gas.escolher(d.campo, d.valor),

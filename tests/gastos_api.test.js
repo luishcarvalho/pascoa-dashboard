@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { chamar, criarEnv } from "./apoio/api.js";
 import * as lista from "../functions/api/gastos/index.js";
 import * as um from "../functions/api/gastos/[id].js";
@@ -7,18 +8,21 @@ import * as um from "../functions/api/gastos/[id].js";
 const URL_BASE = "/api/gastos";
 const listar = (env, temporada = "") => chamar(env, lista, "GET", `${URL_BASE}?temporada=${temporada}`);
 const criar = (env, corpo) => chamar(env, lista, "POST", URL_BASE, { corpo });
+/** Cada chamada com MINIMO é um gasto diferente; o teste da chave passa a própria. */
+const comChave = corpo => ({ chave_envio: randomUUID(), ...corpo });
 const alterar = (env, id, corpo) =>
   chamar(env, um, "PATCH", `${URL_BASE}/${id}`, { corpo, params: { id: String(id) } });
 const excluir = (env, id, consulta = "?versao=1") =>
   chamar(env, um, "DELETE", `${URL_BASE}/${id}${consulta}`, { params: { id: String(id) } });
 const linha = (env, id) => ({ ...env.DB.sqlite.prepare("SELECT * FROM gastos WHERE id = ?").get(id) });
 const total = env => env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM gastos").get().n;
+const CHAVE = "11111111-2222-4333-8444-555555555555";
 const MINIMO = { categoria: "Outros", valor_total_centavos: 100 };
 
 test("lista os mais recentes primeiro, sem data no fim, com o total da temporada", async () => {
   const env = criarEnv();
-  await criar(env, { ...MINIMO, data: "2027-02-12" });
-  await criar(env, { ...MINIMO, temporada: 2026, data: "2026-03-01" });
+  await criar(env, comChave({ ...MINIMO, data: "2027-02-12" }));
+  await criar(env, comChave({ ...MINIMO, temporada: 2026, data: "2026-03-01" }));
   const { status, corpo } = await listar(env);
   assert.equal(status, 200);
   assert.deepEqual(corpo.gastos.map(g => g.id), [4, 2, 1, 3]);
@@ -36,7 +40,7 @@ test("lista os mais recentes primeiro, sem data no fim, com o total da temporada
 
 test("POST só com os obrigatórios e POST completo", async () => {
   const env = criarEnv();
-  const minimo = await criar(env, { ...MINIMO, produto: " ", data: "", metodo: "", criado_por: "falso@exemplo.com" });
+  const minimo = await criar(env, comChave({ ...MINIMO, produto: " ", data: "", metodo: "", criado_por: "falso@exemplo.com" }));
   assert.equal(minimo.status, 201);
   const g = minimo.corpo.gasto;
   assert.deepEqual([g.temporada, g.versao, g.produto, g.data, g.metodo], [2027, 1, null, null, null]);
@@ -47,7 +51,7 @@ test("POST só com os obrigatórios e POST completo", async () => {
     loja: "Loja d'Exemplo", quantidade: 1.5, valor_unitario_centavos: 0, valor_total_centavos: 0,
     metodo: "Dinheiro", parcelas: 3, banco: "Banco Teste", desconto: "10%", observacao: "'); DROP TABLE gastos;--",
   };
-  const { id, versao, ...gravado } = (await criar(env, completo)).corpo.gasto;
+  const { id, versao, ...gravado } = (await criar(env, comChave(completo))).corpo.gasto;
   assert.deepEqual(gravado, completo);
 });
 
@@ -71,7 +75,7 @@ test("POST e PATCH recusam valores inválidos, apontam o campo e não gravam", a
     for (const valor of valores) {
       const nome = `${campo}=${JSON.stringify(valor)}`;
       for (const r of [
-        await criar(env, { ...MINIMO, [campo]: valor }),
+        await criar(env, comChave({ ...MINIMO, [campo]: valor })),
         await alterar(env, 1, { versao: 1, [campo]: valor }),
       ]) {
         assert.equal(r.status, 400, nome);
@@ -80,13 +84,59 @@ test("POST e PATCH recusam valores inválidos, apontam o campo e não gravam", a
     }
   }
   const vazio = await criar(env, {});
-  assert.deepEqual(Object.keys(vazio.corpo.erro.campos), ["categoria", "valor_total_centavos"]);
+  assert.deepEqual(Object.keys(vazio.corpo.erro.campos), ["chave_envio", "categoria", "valor_total_centavos"]);
   for (const corpo of [[], null, "texto"]) {
     assert.equal((await criar(env, corpo)).status, 400);
     assert.equal((await alterar(env, 1, corpo)).status, 400);
   }
   assert.equal(total(env), n);
   assert.deepEqual(linha(env, 1), antes);
+});
+
+test("chave_envio ausente ou inválida dá 400 e não grava", async () => {
+  const env = criarEnv();
+  const n = total(env);
+  for (const chave of [undefined, null, "", "123", 5, [CHAVE], `${CHAVE}0`]) {
+    const r = await criar(env, { ...MINIMO, chave_envio: chave });
+    assert.equal(r.status, 400, String(chave));
+    assert.deepEqual(Object.keys(r.corpo.erro.campos), ["chave_envio"]);
+  }
+  assert.equal(total(env), n);
+});
+
+test("reenvio com a mesma chave devolve 200 com o gasto gravado, sem duplicar nem alterar", async () => {
+  const env = criarEnv();
+  const n = total(env);
+  const a = await criar(env, { ...MINIMO, chave_envio: CHAVE });
+  assert.equal(a.status, 201);
+  assert.ok(!("chave_envio" in a.corpo.gasto));
+  const b = await criar(env, { ...MINIMO, valor_total_centavos: 999, chave_envio: CHAVE.toUpperCase() });
+  assert.equal(b.status, 200);
+  assert.deepEqual(b.corpo, a.corpo);
+  assert.equal((await criar(env, { chave_envio: CHAVE })).status, 200, "a chave vale antes da validação");
+  assert.equal(total(env), n + 1);
+});
+
+test("dois envios ao mesmo tempo criam um gasto só", async () => {
+  const env = criarEnv();
+  const n = total(env);
+  const corpo = { ...MINIMO, chave_envio: CHAVE };
+  const [a, b] = await Promise.all([criar(env, corpo), criar(env, corpo)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 201]);
+  assert.deepEqual(a.corpo, b.corpo);
+  assert.equal(total(env), n + 1);
+});
+
+test("chave de gasto excluído dá 404; PATCH não muda a chave", async () => {
+  const env = criarEnv();
+  const corpo = { ...MINIMO, chave_envio: CHAVE };
+  const { id } = (await criar(env, corpo)).corpo.gasto;
+  assert.equal((await alterar(env, id, { versao: 1, chave_envio: randomUUID() })).status, 200);
+  assert.equal(linha(env, id).chave_envio, CHAVE);
+  const n = total(env);
+  await excluir(env, id, "?versao=2");
+  assert.equal((await criar(env, corpo)).status, 404);
+  assert.equal(total(env), n);
 });
 
 test("todas as categorias e métodos do banco são aceitos", async () => {
@@ -96,7 +146,7 @@ test("todas as categorias e métodos do banco são aceitos", async () => {
     const valores = esquema.match(new RegExp(`${campo} IN \\(([^)]+)\\)`))[1].match(/'[^']+'/g);
     assert.ok(valores.length >= 3);
     for (const v of valores) {
-      assert.equal((await criar(env, { ...MINIMO, [campo]: v.slice(1, -1) })).status, 201, v);
+      assert.equal((await criar(env, comChave({ ...MINIMO, [campo]: v.slice(1, -1) }))).status, 201, v);
     }
   }
 });
