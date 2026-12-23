@@ -2,12 +2,7 @@
 -- Uso: npm run banco (grava em .wrangler/dev, separado do banco local com dados reais).
 
 DELETE FROM pagamentos; DELETE FROM itens; DELETE FROM pedidos;
-DELETE FROM clientes;   DELETE FROM gastos; DELETE FROM precos WHERE temporada = 2027;
-
--- Preços só para teste: os de 2027 ainda não foram definidos.
-INSERT INTO precos (temporada, tipo_ovo, faixa, preco_centavos) VALUES
-  (2027, 'Colher', 'normal', 7000), (2027, 'Colher', 'premium', 7500),
-  (2027, 'Trufado', 'normal', 7500), (2027, 'Trufado', 'premium', 7500);
+DELETE FROM clientes;   DELETE FROM gastos;
 
 INSERT INTO clientes (id, nome, telefone, endereco, cidade) VALUES
   (1, 'Ana Exemplo',            '37900000001', 'Rua Fictícia 10',  'Cidade Teste'),

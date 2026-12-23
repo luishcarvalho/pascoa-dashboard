@@ -41,7 +41,7 @@ Clientes, pedidos e gastos têm `versao`. Quem altera ou exclui manda a `versao`
   "precos":     [{ "tipo_ovo": "Colher", "faixa": "normal", "preco_centavos": 7000 }]
 }
 ```
-Só vêm opções ativas, em ordem de exibição. `precos` pode vir vazio, se a temporada ainda não tem preço.
+Essas listas trazem só opções ativas, em ordem de exibição. `inativos` traz, por lista, o `id` e o `nome` das que saíram do catálogo, para mostrar pedidos antigos: `{ "chocolates": [{ "id": 3, "nome": "Preto" }], "cascas": [], "recheios": [...], "docinhos": [...] }`. `precos` pode vir vazio, se a temporada ainda não tem preço.
 
 ## Clientes
 
@@ -137,8 +137,68 @@ Objeto **gasto**: `id, temporada, data, categoria, produto, volume, loja, quanti
 
 Valores aceitos em `categoria`, `metodo`, `turno`, `modalidade` e `status`: os dos `CHECK` em `db/migrations/0001_esquema.sql`.
 
-## Onda 2 (a definir)
-`GET /api/metricas`, `GET /api/financeiro`, `GET /api/rotas`, `GET /api/predicao`.
+## Produção, métricas, financeiro e rotas
+
+Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem decrescente de quantidade ou valor e, no empate, por nome, salvo indicação. `temporada` segue a regra geral.
+
+**Meio a meio:** cada metade conta 0,5 no recheio. As contas de consumo saem das views `v_item_componentes` e `v_item_ingredientes`; não repita regra de receita em JavaScript.
+
+### `GET /api/metricas?temporada=&dia=&status=`
+`dia` e `status` (`a_fazer`, `feito`, `entregue`) são opcionais e filtram tudo, menos `dias`. `dia=sem` traz os ovos sem dia combinado.
+```json
+{
+  "temporada": 2027,
+  "dias": [{ "dia": "2027-03-26", "ovos": 3 }],
+  "total_ovos": 5, "total_pedidos": 4,
+  "status":     [{ "status": "a_fazer", "quantidade": 3 }],
+  "tipos":      [{ "nome": "Colher", "quantidade": 3 }],
+  "recheios":   [{ "tipo_ovo": "Colher", "nome": "Brigadeiro", "quantidade": 0.5 }],
+  "chocolates": [{ "tipo_ovo": "Colher", "nome": "Blend", "quantidade": 3 }],
+  "cascas":     [{ "nome": "Oreo", "quantidade": 1 }],
+  "docinhos":   [{ "nome": "Kids", "quantidade": 1 }],
+  "receitas":   [{ "nome": "Recheio de Brigadeiro", "categoria": "recheio", "quantidade": 0.58 }],
+  "ingredientes": [{ "nome": "Leite Condensado", "unidade": "lata", "quantidade": 1.9 }],
+  "regras_assumidas": 2
+}
+```
+`dias` em ordem de data, com `null` no fim. `status` sempre traz os três, nesta ordem: `a_fazer`, `feito`, `entregue`. `regras_assumidas` conta as linhas de `consumo` com `confirmado = 0` usadas pelos ovos do filtro. Quantidades não são arredondadas pela API.
+
+### `GET /api/financeiro?temporada=`
+```json
+{
+  "temporada": 2027,
+  "receita_centavos": 0, "recebido_centavos": 0, "a_receber_centavos": 0,
+  "gastos_centavos": 0, "caixa_centavos": 0, "lucro_previsto_centavos": 0,
+  "por_dia":     [{ "dia": "2027-03-26", "pedidos": 2, "ovos": 3, "total_centavos": 0, "recebido_centavos": 0, "faltante_centavos": 0 }],
+  "por_cidade":  [{ "cidade": "Cidade Teste", "pedidos": 3, "total_centavos": 0 }],
+  "por_recheio": [{ "nome": "Brigadeiro", "ovos": 1.5, "total_centavos": 0 }],
+  "por_metodo":  [{ "metodo": "Pix", "total_centavos": 0 }],
+  "gastos_por_categoria": [{ "categoria": "Embalagem", "total_centavos": 0 }],
+  "devedores":   [{ "pedido_id": 1, "cliente": "Ana Exemplo", "dia_entrega": "2027-03-26", "faltante_centavos": 0 }]
+}
+```
+- `receita` é o total dos pedidos, com a taxa de entrega. `caixa` = recebido − gastos. `lucro_previsto` = receita − gastos.
+- `a_receber` soma só os faltantes positivos. Quem pagou a mais não reduz a dívida dos outros.
+- `por_recheio` usa o preço do ovo, sem a taxa; no meio a meio, metade para cada. O centavo que sobrar fica na primeira metade.
+- `por_dia` em ordem de data, com `null` no fim. Cidade e método não informados vêm como `null`.
+
+### `GET /api/rotas?temporada=&dia=`
+```json
+{
+  "temporada": 2027, "dia": "2027-03-26",
+  "dias": [{ "dia": "2027-03-26", "entregas": 1 }],
+  "origem": { "lat": -19.0, "lon": -45.0 },
+  "entregas": [{
+    "pedido_id": 1, "cliente": "Ana Exemplo", "telefone": "37900000001", "turno": "Tarde",
+    "endereco_entrega": "Rua Fictícia 10", "cidade": "Cidade Teste", "lat": null, "lon": null,
+    "ovos": 2, "prontos": 1, "entregues": 0, "faltante_centavos": 10500, "observacao": null
+  }]
+}
+```
+Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com entrega a partir de hoje (`America/Sao_Paulo`); se não houver, o último. `dia=sem` traz as entregas sem dia. `origem` vem das variáveis `ORIGEM_LAT` e `ORIGEM_LON` do ambiente, ou `null`; nunca fica no código. `prontos` conta ovos `feito` ou `entregue`. Ordem: turno (Manhã, Tarde, Noite, sem turno), cidade, id.
+
+### `GET /api/predicao?temporada=`
+Último registro da tabela `predicoes` → `{ "predicao": { "temporada", "calculado_em", "versao_modelo", "dados": {...} } }`, ou `{ "predicao": null }` se ainda não houver. `dados` é o JSON gravado pelo modelo.
 
 ## Login
 O `functions/api/_middleware.js` cobre todas as rotas. Em produção, valida o token do Cloudflare Access (`ACCESS_TEAM_DOMAIN` e `ACCESS_AUD`). Em `localhost`, usa `DEV_EMAIL`. Sem configuração, recusa. O e-mail chega em `context.data.email`.
