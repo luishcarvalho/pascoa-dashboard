@@ -568,3 +568,174 @@ test("dados hostis são escapados em todas as telas", async () => {
     assert.ok(!/<b>|<img|" onfocus/.test(h));
   }
 });
+
+// ── Correção do cliente ──
+
+const BIA = { ...ANA, versao: 5, observacao: "Prefere mensagem" };
+
+test("corrigir cliente: PATCH só com o que mudou, sem tocar no endereço do pedido se ela recusar", async () => {
+  const perguntas = [];
+  const a = await editando({
+    "GET clientes/1": ok({ cliente: BIA }),
+    "PATCH clientes/1": c => ok({ cliente: { ...BIA, ...c, versao: 6 } }),
+  }, { confirmar: m => { perguntas.push(m); return false; } });
+  a.cad.digitar("observacao", "Rascunho do pedido");
+  await a.cad.abrirCliente();
+  assert.equal(a.e.tela, "cliente");
+  assert.ok(a.html().includes("Prefere mensagem</textarea>"));
+  a.cad.digitar("edicao.nome", " Ana Corrigida ");
+  a.cad.digitar("edicao.endereco", "Rua Mudou 5");
+  a.cad.digitar("edicao.observacao", "");
+  await a.cad.salvarCliente();
+  assert.deepEqual(a.escritas()[0].corpo, { versao: 5, nome: "Ana Corrigida", endereco: "Rua Mudou 5", observacao: null });
+  assert.equal(a.e.tela, "form");
+  assert.match(perguntas[0], /No pedido: Rua Fictícia 10, Cidade Teste\nNo cadastro: Rua Mudou 5, Cidade Teste/);
+  assert.equal(a.e.form.endereco, "Rua Fictícia 10");
+  assert.equal(a.e.form.observacao, "Rascunho do pedido");
+  assert.ok(a.html().includes("Ana Corrigida"));
+});
+
+test("corrigir cliente no pedido novo: aceitar leva o endereço ao pedido; só o nome não pergunta", async () => {
+  let perguntas = 0;
+  const a = await preparado({
+    "GET clientes/1": ok({ cliente: BIA }), "PATCH clientes/1": c => ok({ cliente: { ...BIA, ...c } }),
+  }, { confirmar: () => { perguntas++; return true; } });
+  await a.cad.abrirCliente();
+  a.cad.digitar("edicao.nome", "Ana Outra");
+  await a.cad.salvarCliente();
+  assert.equal(perguntas, 0);
+  await a.cad.abrirCliente();
+  a.cad.digitar("edicao.endereco", "Rua Mudou 5");
+  await a.cad.salvarCliente();
+  assert.equal(perguntas, 1);
+  assert.equal(a.e.form.endereco, "Rua Mudou 5");
+  assert.equal(a.e.form.cliente.id, 1);
+});
+
+test("corrigir cliente: telefone em uso mostra o dono e mantém o digitado; versão antiga oferece recarregar", async () => {
+  const a = await editando({
+    "GET clientes/1": ok({ cliente: BIA }), "GET clientes/4": ok({ cliente: HTML }),
+    "PATCH clientes/1": [erro(409, "telefone_em_uso", { cliente_id: 4 }), erro(409, "versao_desatualizada")],
+  });
+  await a.cad.abrirCliente();
+  a.cad.digitar("edicao.telefone", "123");
+  await a.cad.salvarCliente();
+  assert.equal(a.escritas().length, 0);
+  a.cad.digitar("edicao.telefone", "(37) 90000-0004");
+  await a.cad.salvarCliente();
+  assert.match(a.html(), /já é de Cliente &lt;b&gt;HTML/);
+  assert.equal(a.e.edicao.campos.telefone, "(37) 90000-0004");
+  await a.cad.salvarCliente();
+  assert.ok(a.html().includes("Recarregar o cadastro"));
+  await a.cad.recarregarCliente();
+  assert.equal(a.e.edicao.campos.telefone, ANA.telefone);
+});
+
+test("corrigir cliente: resposta perdida conta como salva; recarregar a aba mantém pedido e correção", async () => {
+  const depois = { ...BIA, nome: "Ana Nova", versao: 6 };
+  const a = await editando({ "GET clientes/1": ok({ cliente: BIA }), "PATCH clientes/1": CAIU });
+  a.cad.digitar("observacao", "Do pedido");
+  await a.cad.abrirCliente();
+  a.cad.digitar("edicao.nome", "Ana Nova");
+  await a.cad.salvarCliente();
+  assert.equal(a.e.aviso.codigo, "sem_conexao");
+  const b = ambiente({ "GET clientes/1": ok({ cliente: depois }), "PATCH clientes/1": erro(409, "versao_desatualizada") }, { guarda: a.guarda });
+  await b.cad.carregarInicio();
+  assert.equal(b.e.tela, "cliente");
+  await b.cad.salvarCliente();
+  assert.equal(b.e.tela, "form");
+  assert.equal(b.e.form.cliente.nome, "Ana Nova");
+  assert.equal(b.e.form.observacao, "Do pedido");
+});
+
+// ── Excluir pedido ──
+
+test("excluir: confirma com nome, valor e pagamento conferido na hora", async () => {
+  let aceita = false;
+  const perguntas = [];
+  const a = await editando({ "DELETE pedidos/10?versao=3": { status: 204 } }, { confirmar: m => { perguntas.push(m); return aceita; } });
+  await a.cad.excluirPedido();
+  assert.match(perguntas[0], /Ana Exemplo, no valor de R\$\s140,00/);
+  assert.match(perguntas[0], /R\$\s50,00 em pagamento/);
+  assert.equal(a.escritas().length, 0);
+  assert.equal(a.e.tela, "form");
+  aceita = true;
+  await a.cad.excluirPedido();
+  assert.equal(a.e.tela, "lista");
+  assert.equal(a.guarda.cadastro_rascunho, undefined);
+  assert.ok(a.html().includes("Pedido de Ana Exemplo excluído."));
+});
+
+test("excluir: versão antiga não pergunta nem apaga; 409 na hora avisa; 404 volta à lista", async () => {
+  let perguntas = 0;
+  const confirmar = () => { perguntas++; return true; };
+  const inicial = ok({ pedido: pedidoSalvo() });
+  const a = await editando({ "GET pedidos/10": [inicial, ok({ pedido: pedidoSalvo({ versao: 4 }) })] }, { confirmar });
+  await a.cad.excluirPedido();
+  assert.equal(perguntas, 0);
+  assert.ok(a.html().includes("Recarregar o pedido"));
+  const b = await editando({ "DELETE pedidos/10?versao=3": erro(409, "versao_desatualizada") });
+  await b.cad.excluirPedido();
+  assert.ok(b.html().includes("Recarregar o pedido"));
+  const c = await editando({ "GET pedidos/10": [inicial, inicial, erro(404, "nao_encontrado")], "DELETE pedidos/10?versao=3": CAIU });
+  await c.cad.excluirPedido();
+  assert.equal(c.e.aviso.codigo, "exclusao_incerta");
+  await c.cad.excluirPedido();
+  assert.equal(c.e.tela, "lista");
+  assert.ok(c.html().includes("já estava excluído"));
+});
+
+// ── Opções inativas, menu e link direto ──
+
+test("opção inativa aparece pelo nome, e sem a marca no texto do WhatsApp", async () => {
+  const catalogo = { ...CATALOGO, inativos: { chocolates: [{ id: 3, nome: "Preto" }], cascas: [], recheios: [{ id: 9, nome: "Antigo <i>" }], docinhos: [] } };
+  const a = await editando({ "GET catalogo": ok(catalogo) });
+  a.cad.alternarItem(2);
+  assert.match(a.html(), /aria-pressed="true">Antigo &lt;i&gt; \(fora do catálogo\)/);
+  assert.match(a.html(), /Fora do catálogo \(nº 12\)/, "sem nome na API, mostra o número");
+  const t = a.ctx.textoWhatsApp(pedidoSalvo(), catalogo, null);
+  assert.match(t, /chocolate Preto, recheio Antigo <i>, docinho já combinado/);
+  assert.ok(!t.includes("fora do catálogo"));
+});
+
+test("menu só na lista", async () => {
+  const a = ambiente();
+  await a.cad.carregarInicio();
+  assert.match(a.html(), /href="\/cadastro" aria-current="page"/);
+  a.cad.novo();
+  assert.ok(!a.html().includes('class="menu"'));
+});
+
+test("link direto abre o pedido; com rascunho, pergunta e respeita a recusa", async () => {
+  const rotas = { "GET pedidos/10": ok({ pedido: pedidoSalvo() }) };
+  const a = ambiente(rotas);
+  await a.cad.carregarInicio(10);
+  assert.equal(a.e.form.pedido_id, 10);
+  assert.equal(a.guarda.cadastro_abrir, undefined);
+
+  const r = await preparado(rotas);
+  let aceita = false, perguntas = 0;
+  const confirmar = () => { perguntas++; return aceita; };
+  const b = ambiente(rotas, { guarda: r.guarda, confirmar });
+  await b.cad.carregarInicio(10);
+  assert.equal(perguntas, 1);
+  assert.equal(b.e.tela, "form");
+  assert.equal(b.e.form.pedido_id, null);
+  aceita = true;
+  const c = ambiente(rotas, { guarda: r.guarda, confirmar });
+  await c.cad.carregarInicio(10);
+  assert.equal(c.e.form.pedido_id, 10);
+});
+
+test("link direto sem conexão: guarda o destino para tentar de novo; pedido excluído avisa e esquece", async () => {
+  const a = ambiente({ "GET pedidos/10": [CAIU, ok({ pedido: pedidoSalvo() })] });
+  await a.cad.carregarInicio(10);
+  assert.equal(a.e.tela, "lista");
+  assert.match(a.html(), /data-acao="abrir" data-valor="10">Tentar abrir de novo/);
+  await a.cad.carregarInicio();
+  assert.equal(a.e.form.pedido_id, 10);
+  const b = ambiente({ "GET pedidos/10": erro(404, "nao_encontrado") });
+  await b.cad.carregarInicio(10);
+  assert.ok(b.html().includes("não existe ou foi excluído"));
+  assert.equal(b.guarda.cadastro_abrir, undefined);
+});
