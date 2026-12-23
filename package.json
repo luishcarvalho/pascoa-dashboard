@@ -4,6 +4,7 @@
   "scripts": {
     "banco": "wrangler d1 migrations apply pascoa --local --persist-to .wrangler/dev && wrangler d1 execute pascoa --local --persist-to .wrangler/dev --file db/seed_dev.sql",
     "dev": "wrangler pages dev --persist-to .wrangler/dev --binding DEV_EMAIL=dev@exemplo.com",
-    "test": "node --test \"tests/**/*.test.js\""
+    "test": "node --test \"tests/**/*.test.js\"",
+    "predicao": "wrangler d1 execute pascoa --local --persist-to .wrangler/dev --json --file db/predicao_entrada.sql > .wrangler/dev/predicao_entrada.json && python scripts/predicao.py --entrada .wrangler/dev/predicao_entrada.json --saida .wrangler/dev/predicao.sql && wrangler d1 execute pascoa --local --persist-to .wrangler/dev --file .wrangler/dev/predicao.sql"
   }
 }
