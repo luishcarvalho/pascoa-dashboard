@@ -142,10 +142,16 @@ export async function alterarCliente(db, id, corpo, email) {
   if (lida === undefined) throw invalido({ versao: "Informe a versão do registro." });
   // Os nomes das colunas vêm de REGRAS_CLIENTE, nunca do corpo.
   const colunas = Object.keys(dados).map(c => `${c} = ?, `).join("");
+  // As coordenadas são do endereço gravado: se ele mudar de fato, deixam de valer.
+  const local = ["endereco", "cidade"].filter(c => c in dados);
+  const igual = local.map(c => `${c} IS ?`).join(" AND ");
+  const coordenadas = local.length
+    ? ["lat", "lon"].map(c => `${c} = CASE WHEN ${igual} THEN ${c} END, `).join("") : "";
+  const valoresLocal = local.map(c => dados[c]);
   const cliente = await gravar(db, db.prepare(
-    `UPDATE clientes SET ${colunas}versao = versao + 1, alterado_em = ${AGORA}, alterado_por = ?
+    `UPDATE clientes SET ${colunas}${coordenadas}versao = versao + 1, alterado_em = ${AGORA}, alterado_por = ?
      WHERE id = ? AND versao = ? AND excluido_em IS NULL RETURNING ${COLUNAS}`)
-    .bind(...Object.values(dados), email, id, lida), dados.telefone);
+    .bind(...Object.values(dados), ...valoresLocal, ...valoresLocal, email, id, lida), dados.telefone);
   if (!cliente) throw await erroDeVersao(consultaCliente(db, id));
   return cliente;
 }

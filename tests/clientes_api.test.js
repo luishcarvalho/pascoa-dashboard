@@ -225,3 +225,39 @@ test("PATCH recusa nome vazio e versão ausente ou inválida", async () => {
   }
   assert.deepEqual(linha(env, 1), antes);
 });
+
+test("PATCH apaga as coordenadas só quando endereço ou cidade muda de fato", async () => {
+  const igual = { endereco: "Rua Fictícia 10", cidade: "Cidade Teste" };
+  const casos = [
+    ["endereço diferente", { endereco: "Rua Nova 1" }, false],
+    ["cidade diferente", { cidade: "Outra Cidade" }, false],
+    ["endereço igual e cidade diferente", { ...igual, cidade: "Outra Cidade" }, false],
+    ["endereço diferente e cidade igual", { ...igual, endereco: "Rua Nova 1" }, false],
+    ["endereço limpo", { endereco: null }, false],
+    ["valores iguais", igual, true],
+    ["igual após tirar os espaços", { endereco: " Rua Fictícia 10 " }, true],
+    ["campos omitidos", { nome: "Ana Nova", telefone: null }, true],
+  ];
+  for (const [nome, campos, mantem] of casos) {
+    const env = criarEnv();
+    env.DB.sqlite.exec("UPDATE clientes SET lat = -20.5, lon = -44.5");
+    const r = await alterar(env, 1, { versao: 1, ...campos });
+    assert.equal(r.status, 200, nome);
+    const { lat, lon, versao } = linha(env, 1);
+    assert.deepEqual([lat, lon, versao], mantem ? [-20.5, -44.5, 2] : [null, null, 2], nome);
+    assert.equal(linha(env, 2).lat, -20.5, nome);
+  }
+
+  // Endereço que já era null e continua null não mudou.
+  const env = criarEnv();
+  env.DB.sqlite.exec("UPDATE clientes SET lat = -20.5, lon = -44.5");
+  assert.equal((await alterar(env, 3, { versao: 1, endereco: null })).status, 200);
+  assert.equal(linha(env, 3).lat, -20.5);
+
+  // Nos dois tipos de 409, nada muda.
+  const antes = linha(env, 1);
+  for (const corpo of [{ versao: 9, endereco: "Rua Nova 1" }, { versao: 1, endereco: "Rua Nova 1", telefone: "37900000002" }]) {
+    assert.equal((await alterar(env, 1, corpo)).status, 409);
+    assert.deepEqual(linha(env, 1), antes);
+  }
+});
