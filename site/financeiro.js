@@ -18,12 +18,12 @@ function htmlTemporadas(recente, escolhida) {
   return opcoes;
 }
 
-/** linhas: [{ nome, valor, detalhe }], com o valor em centavos. */
+/** linhas: [{ nome, valor, detalhe, pedido }], com o valor em centavos. Com `pedido`, o nome abre o cadastro. */
 function htmlLista(linhas, { barra = true, vazio = "Nada lançado." } = {}) {
   if (!linhas.length) return `<p class="con-dica">${escapeHtml(vazio)}</p>`;
   const maior = Math.max(...linhas.map(l => l.valor), 1);
   return `<ul class="con-lista">${linhas.map(l => `<li>
-    <div class="con-linha"><span>${escapeHtml(l.nome ?? "Não informado")}</span><strong>${escapeHtml(reais(l.valor))}</strong></div>
+    <div class="con-linha">${l.pedido ? `<a href="/cadastro?pedido=${Number(l.pedido)}">${escapeHtml(l.nome)}</a>` : `<span>${escapeHtml(l.nome ?? "Não informado")}</span>`}<strong>${escapeHtml(reais(l.valor))}</strong></div>
     ${l.detalhe ? `<small>${escapeHtml(l.detalhe)}</small>` : ""}
     ${barra ? `<div class="con-barra" aria-hidden="true"><span style="width:${(l.valor / maior * 100).toFixed(1)}%"></span></div>` : ""}
   </li>`).join("")}</ul>`;
@@ -49,7 +49,7 @@ function htmlFinanceiro(f) {
     <div class="con-grade">
       <section class="fin-largo fin-devedores"><h2>Quem deve (${f.devedores.length})</h2>${htmlLista(
         f.devedores.map(d => ({
-          nome: d.cliente ?? `Pedido ${d.pedido_id}`, valor: d.faltante_centavos,
+          pedido: d.pedido_id, nome: d.cliente ?? `Pedido ${d.pedido_id}`, valor: d.faltante_centavos,
           detalhe: d.dia_entrega ? `Entrega ${dia(d.dia_entrega)}` : dia(null),
         })), { barra: false, vazio: "Ninguém deve nada." })}</section>
       <section><h2>Por dia de entrega</h2>${htmlLista(f.por_dia.map(d => ({

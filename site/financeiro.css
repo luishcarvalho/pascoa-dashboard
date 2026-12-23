@@ -3,3 +3,4 @@
 .fin-explica { font-size: 14px; color: var(--text2); margin-bottom: 12px; }
 .fin-largo { grid-column: 1 / -1; }
 .fin-devedores strong { color: var(--red); }
+.fin-devedores .con-linha a { color: inherit; display: inline-flex; align-items: center; min-height: 44px; }
