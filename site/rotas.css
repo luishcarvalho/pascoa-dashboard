@@ -1,0 +1,63 @@
+/* Tela de entregas. Cores e fontes vêm de styles.css. */
+:root { color-scheme: light; --sobre-accent: #fff; --ambar: #8a4b08; }
+[data-theme="dark"] { color-scheme: dark; --sobre-accent: #1a1814; --ambar: #fbbf24; }
+
+.ent { max-width: 1100px; margin: 0 auto; padding: 0 12px 150px; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.ent h1 { font-size: 20px; font-weight: 600; flex: 1; min-width: 100px; }
+.ent h2 { font-size: 19px; font-weight: 600; margin: 24px 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+.ent ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.ent-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+
+.ent button, .ent select, .ent a.botao {
+  font: 500 16px/1.2 'DM Sans', sans-serif; min-height: 44px; min-width: 44px; height: auto; padding: 8px 12px;
+  border-radius: 12px; border: 1px solid var(--border2); background: var(--surface); color: var(--text);
+  justify-content: center; white-space: normal; touch-action: manipulation;
+}
+.ent a.botao { display: flex; align-items: center; text-align: center; text-decoration: none; }
+.ent select { width: 100%; border-color: var(--text3); margin-bottom: 10px; }
+.ent button.icone { padding: 0; }
+.ent button.ent-largo { width: 100%; margin-top: 10px; }
+.ent button.principal { background: var(--accent); border-color: var(--accent); color: var(--sobre-accent); font-weight: 600; min-height: 48px; }
+.ent button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
+.ent :is(button, a, select):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.ent-menor { font-size: 14px; font-weight: 400; color: var(--text2); }
+.ent-vazio { padding: 28px 12px; text-align: center; color: var(--text2); }
+.ent-falta { color: var(--red); font-weight: 600; }
+.ent-ok { color: var(--text); font-weight: 600; }
+.ent-pendente { color: var(--ambar); font-weight: 600; }
+.ent-aviso { border: 1px solid var(--accent); border-left-width: 5px; border-radius: 10px; background: var(--surface2); padding: 10px; margin-bottom: 10px; }
+.ent-aviso button { margin-top: 8px; }
+
+.ent-cartao { background: var(--surface); border: 1px solid var(--border2); border-radius: 16px; padding: 8px 12px 12px; min-width: 0; }
+.ent-cartao.entregue { background: var(--surface2); }
+.ent-cliente { display: flex; align-items: center; gap: 10px; }
+.ent-cliente a { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; color: var(--text); font-size: 17px; font-weight: 600; text-underline-offset: 3px; }
+.ent-numero, .ent-pino {
+  flex: none; display: flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px;
+  border-radius: 99px; background: var(--accent); color: var(--sobre-accent); font-weight: 600; font-size: 15px;
+}
+.ent-pino { min-width: 36px; height: 36px; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,0.5); }
+.ent-cartao.entregue .ent-numero { background: var(--text2); color: var(--bg); }
+.ent-endereco { font-size: 18px; font-weight: 500; }
+.ent-telefone { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); }
+.ent-obs { margin: 6px 0; padding: 6px 10px; border-left: 4px solid var(--accent); background: var(--surface2); border-radius: 6px; font-size: 15px; white-space: pre-line; }
+.ent-situacao { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-top: 4px; }
+.ent-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.ent-acoes .principal, .ent-feito { grid-column: 1 / -1; }
+.ent-feito { min-height: 44px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+
+#ent-mapa { height: 320px; margin-top: 10px; border: 1px solid var(--border2); border-radius: 12px; z-index: 0; }
+[data-theme="dark"] #ent-mapa .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9); }
+#ent-mapa .leaflet-popup-content-wrapper, #ent-mapa .leaflet-popup-tip { background: var(--surface); color: var(--text); }
+#ent-mapa .leaflet-popup-content p { margin: 2px 0; font-size: 15px; }
+#ent-mapa .leaflet-control-zoom a, #ent-mapa a.leaflet-popup-close-button { width: 44px; height: 44px; line-height: 44px; }
+#ent-mapa .leaflet-popup-content { margin-right: 48px; }
+
+/* Fixa embaixo: desfazer e falhas ficam sempre à vista */
+.ent-barra {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--border2);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 16px rgba(0,0,0,0.2);
+}
+.ent-barra .ent-linha { flex-wrap: nowrap; margin: 0 auto; max-width: 1076px; }
+.ent-barra .ent-linha p { flex: 1; min-width: 0; }
