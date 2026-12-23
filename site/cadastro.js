@@ -5,7 +5,7 @@
 //   3. html*(): estado → HTML; todo dado passa por escapeHtml()
 //   4. iniciar(): liga o estado à página
 //
-// gastos.html também carrega este arquivo, só pelas funções comuns (valores, campos, limite de espera).
+// gastos.html também carrega este arquivo, só pelas funções comuns (valores, campos, rascunho, limite de espera).
 
 const TIPOS_OVO = ["Colher", "Trufado"];
 const TURNOS = ["Manhã", "Tarde", "Noite"];
@@ -13,8 +13,11 @@ const METODOS = ["Pix", "Dinheiro", "Cartão"];
 const NOME_PENDENCIA = { dia_entrega: "dia", turno: "turno", endereco_entrega: "endereço" };
 const CAMPOS_ITEM = ["tipo_ovo", "chocolate_id", "casca_id", "recheio_id", "recheio2_id", "docinho_id", "infantil", "preco_centavos", "observacao"];
 const CHAVE_RASCUNHO = "cadastro_rascunho";
+const CHAVE_RASCUNHO_GASTO = "gastos_rascunho";
+const VALIDADE_RASCUNHO_MS = 48 * 3600e3;
 const CHAVE_CATALOGO = "cadastro_catalogo";
 const CHAVE_ABRIR = "cadastro_abrir"; // pedido de /cadastro?pedido=ID que ainda não abriu
+const CHAVE_TELA = "cadastro_tela"; // pedido salvo ou só aberto, para voltar a ele ao recarregar a aba
 const LIMITE_MS = 30000;
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
@@ -122,24 +125,26 @@ function itemVazio(uid) {
   };
 }
 
-function pagamentoVazio(hoje) {
-  return { tipo: null, valor: "", metodo: "Pix", data: hoje, incerto: false };
+/** `chave` impede gravar duas vezes; `enviado` é o último envio, para conferir o que a API gravou. */
+function pagamentoVazio() {
+  return { tipo: null, valor: "", metodo: "Pix", data: null, data_manual: false, chave: null, incerto: false, enviado: null };
 }
 
-function formVazio(chave, hoje) {
+function formVazio(chave) {
   return {
     pedido_id: null, versao: null, chave_envio: chave, incerto: false,
+    enviados: [], // edições sem resposta: como estava a tela em cada envio
     cliente: null, cliente_novo: null, busca: "",
     dia_entrega: null, outra_data: false, turno: null, modalidade: null,
     endereco: "", endereco_manual: false, cidade: "", cidade_manual: false,
-    taxa: "", observacao: "",
-    itens: [itemVazio(1)], proximo_uid: 2, pagamento: pagamentoVazio(hoje),
+    taxa: "", taxa_guardada: "", observacao: "",
+    itens: [itemVazio(1)], proximo_uid: 2, pagamento: pagamentoVazio(),
   };
 }
 
-function formDoPedido(p, catalogo, hoje) {
+function formDoPedido(p, catalogo) {
   return {
-    ...formVazio(null, hoje),
+    ...formVazio(null),
     pedido_id: p.id, versao: p.versao, cliente: p.cliente,
     dia_entrega: p.dia_entrega ?? null,
     outra_data: !!p.dia_entrega && !diasDaSemanaSanta(catalogo.data_pascoa).includes(p.dia_entrega),
@@ -189,7 +194,8 @@ function totaisDoForm(f, original) {
 }
 
 function valorDoPagamento(f, original) {
-  if (f.pagamento.tipo === "total") return totalDoForm(f) - (original?.pago_centavos ?? 0);
+  // No pedido salvo, só se cobra o que está gravado.
+  if (f.pagamento.tipo === "total") return original ? original.faltante_centavos : totalDoForm(f);
   return f.pagamento.tipo === "sinal" ? lerCentavos(f.pagamento.valor) : null;
 }
 
@@ -222,7 +228,7 @@ function diferenca(novo, antigo) {
  * Omitir o que não mudou preserva opções inativas e qualquer campo que a tela não edita.
  */
 function montarAlteracao(f, original, catalogo) {
-  const antes = formDoPedido(original, catalogo, null);
+  const antes = formDoPedido(original, catalogo);
   const corpo = diferenca(camposDoPedido(f), camposDoPedido(antes));
   const itens = f.itens.map(i => {
     const antigo = i.id && antes.itens.find(a => a.id === i.id);
@@ -233,15 +239,11 @@ function montarAlteracao(f, original, catalogo) {
   return Object.keys(corpo).length ? { versao: f.versao, ...corpo } : null;
 }
 
-/** Dá aos ovos sem id o id do ovo salvo na mesma posição, se ele ainda não estiver em uso. */
+/** Dá aos ovos sem id os ids salvos que sobram, na ordem: a API grava os novos nela, depois dos antigos. */
 function casarItens(itens, salvos) {
-  const usados = new Set(itens.map(i => i.id).filter(Boolean));
-  return itens.map((i, n) => {
-    const id = salvos[n]?.id;
-    if (i.id || !id || usados.has(id)) return i;
-    usados.add(id);
-    return { ...i, id, preco_manual: true };
-  });
+  const usados = new Set(itens.map(i => i.id));
+  const livres = salvos.map(s => s.id).filter(id => !usados.has(id));
+  return itens.map(i => (i.id || !livres.length ? i : { ...i, id: livres.shift(), preco_manual: true }));
 }
 
 /** O pedido salvo já tem tudo o que está na tela? Usado quando a resposta de um envio se perdeu. */
@@ -267,7 +269,9 @@ function validarPagamento(f, original) {
   const campos = {};
   const p = f.pagamento;
   const valor = valorDoPagamento(f, original);
-  if (!(valor > 0)) campos["pagamentos.0.valor_centavos"] = p.tipo === "total" ? "Não há valor a pagar." : "Digite um valor, como 35 ou 35,50.";
+  if (original && p.tipo === "total" && totalDoForm(f) !== original.total_centavos) {
+    campos["pagamentos.0.valor_centavos"] = "O total mudou e ainda não foi gravado. Toque em “Nenhum”, salve o pedido e depois registre o pagamento.";
+  } else if (!(valor > 0)) campos["pagamentos.0.valor_centavos"] = p.tipo === "total" ? "Não há valor a pagar." : "Digite um valor, como 35 ou 35,50.";
   else if (!original && valor > totalDoForm(f)) campos["pagamentos.0.valor_centavos"] = "O sinal é maior que o total.";
   if (!p.metodo) campos["pagamentos.0.metodo"] = "Escolha o método.";
   if (!p.data) campos["pagamentos.0.data"] = "Informe a data.";
@@ -288,7 +292,7 @@ function validar(f, original, catalogo) {
   if (!f.modalidade) campos.modalidade = "Escolha entrega ou retirada.";
   if (Number.isNaN(lerCentavos(f.taxa))) campos.taxa_entrega_centavos = "Digite um valor, como 5 ou 5,50.";
   if (!f.itens.length) campos.itens = "Adicione ao menos um ovo.";
-  const antes = original ? formDoPedido(original, catalogo, null).itens : [];
+  const antes = original ? formDoPedido(original, catalogo).itens : [];
   f.itens.forEach((i, n) => {
     const antigo = i.id && antes.find(a => a.id === i.id);
     // Ovo salvo e intacto não vai no envio: não trava dados antigos incompletos.
@@ -371,7 +375,7 @@ function textoWhatsApp(p, catalogo, pixChave) {
   linhas.push(p.modalidade === "entrega"
     ? `Entrega: ${p.endereco_entrega ? [p.endereco_entrega, p.cidade].filter(Boolean).join(", ") : "endereço a combinar"}`
     : "Retirada no local");
-  if (p.observacao) linhas.push(`Observação: ${p.observacao}`);
+  // A observação do pedido fica de fora: pode ser uma anotação interna.
   linhas.push("");
   if (p.taxa_entrega_centavos) linhas.push(`Taxa de entrega: ${dinheiro(p.taxa_entrega_centavos)}`);
   linhas.push(`Total: ${dinheiro(p.total_centavos)}`);
@@ -405,35 +409,99 @@ async function apiComLimite(limiteMs, ...args) {
   finally { clearTimeout(relogio); }
 }
 
+/** O rascunho tem dado pessoal: vencido, some ao abrir qualquer uma das duas telas que os guardam. */
+function apagarRascunhosVencidos(guarda, agora) {
+  for (const nome of [CHAVE_RASCUNHO, CHAVE_RASCUNHO_GASTO]) {
+    try {
+      const texto = guarda.getItem(nome);
+      if (texto === null) continue;
+      let em;
+      try { em = JSON.parse(texto).em; } catch { /* ilegível: apaga */ }
+      if (!(Math.abs(agora - em) < VALIDADE_RASCUNHO_MS)) guarda.removeItem(nome);
+    } catch { /* armazenamento bloqueado pelo navegador */ }
+  }
+}
+
 /**
- * aoMudar(parte) avisa a página: "tudo", "lista", "clientes" ou "campos" (digitação).
- * guarda segue a interface de sessionStorage.
+ * Um rascunho em localStorage, que todas as abas enxergam. Cada aba só grava ou apaga se o que está lá
+ * ainda é o que ela mesma leu ou gravou; senão, devolve o que houve e não toca em nada.
  */
-function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, chave = gerarChave, hoje = hojeEmSaoPaulo, limiteMs = LIMITE_MS, esperaMs = 300 }) {
+function criarRascunho(guarda, nome, agora) {
+  let meu = null, conteudo = null; // texto guardado, com a hora, e o mesmo sem a hora
+  const ler = () => { try { return guarda.getItem(nome); } catch { return null; } };
+  return {
+    abrir() {
+      meu = ler();
+      conteudo = null;
+      try {
+        const { em, ...dados } = JSON.parse(meu);
+        conteudo = JSON.stringify(dados);
+        return dados.v === 1 && dados.form ? dados : null;
+      } catch { return null; }
+    },
+    /** null: tudo certo. "mudou" ou "sumiu": foi outra aba. Sem `dados`, apaga. */
+    gravar(dados) {
+      const atual = ler();
+      if (!dados) {
+        try { if (atual !== null && atual === meu) guarda.removeItem(nome); } catch { /* idem */ }
+        meu = conteudo = null;
+        return null;
+      }
+      if (atual !== meu) return atual === null ? "sumiu" : "mudou";
+      const novo = JSON.stringify({ v: 1, ...dados });
+      if (novo === conteudo) return null; // a validade conta da última mudança
+      const texto = JSON.stringify({ em: agora(), v: 1, ...dados });
+      try { guarda.setItem(nome, texto); meu = texto; conteudo = novo; } catch { /* sem espaço: segue só em memória */ }
+      return null;
+    },
+    /** Daqui em diante, o que esta aba gravar substitui o que a outra deixou. */
+    assumir() { meu = ler(); conteudo = null; },
+  };
+}
+
+/**
+ * aoMudar(parte) avisa a página: "tudo", "lista", "clientes", "campos" (digitação) ou "aba" (aviso de outra aba).
+ * guarda (rascunho, de todas as abas) e sessao (só desta aba) seguem a interface de localStorage.
+ */
+function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar = () => true, chave = gerarChave, hoje = hojeEmSaoPaulo, agora = Date.now, limiteMs = LIMITE_MS, esperaMs = 300 }) {
   const e = {
-    tela: "carregando", sessao: null, catalogo: null,
+    tela: "carregando", sessao: null,
+    catalogoAtual: null, // da temporada mais recente: lista e pedido novo
+    catalogo: null, // da temporada do pedido na tela
     pedidos: null, carregandoLista: false, erroLista: null, busca: "", soPendentes: false,
     form: null, original: null, enviando: false, aviso: null, campos: {},
     clientes: { situacao: "parada", lista: [] },
     salvo: null,
+    outraAba: null, // "mudou" ou "sumiu": outra aba mexeu no rascunho, e o desta tela não está sendo guardado
     edicao: null, // cadastro do cliente em correção, por cima do pedido: { original, campos }
   };
 
   const chamar = (...args) => apiComLimite(limiteMs, ...args);
 
   function ler(nome) {
-    try { return JSON.parse(guarda.getItem(nome)); } catch { return null; }
+    try { return JSON.parse(sessao.getItem(nome)); } catch { return null; }
   }
   function gravar(nome, valor) {
-    try { valor ? guarda.setItem(nome, JSON.stringify(valor)) : guarda.removeItem(nome); } catch { /* sem espaço: segue só em memória */ }
+    try { valor ? sessao.setItem(nome, JSON.stringify(valor)) : sessao.removeItem(nome); } catch { /* sem espaço: segue só em memória */ }
   }
-  const guardar = () => gravar(CHAVE_RASCUNHO, e.form && { v: 1, form: e.form, original: e.original, edicao: e.edicao });
+  const rascunho = criarRascunho(guarda, CHAVE_RASCUNHO, agora);
+
+  /** Só o que tem mudança vira rascunho. Pedido apenas aberto ou recém-salvo volta pelo id, lido de novo. */
+  function guardar() {
+    const mudanca = temMudanca();
+    e.outraAba = rascunho.gravar(mudanca ? {
+      form: e.form, original: e.original, edicao: e.edicao,
+      catalogo: e.catalogo === e.catalogoAtual ? null : e.catalogo, // de outra temporada
+    } : null);
+    gravar(CHAVE_TELA, e.tela === "salvo" ? { tela: "salvo", id: e.salvo.id }
+      : e.form?.pedido_id && !mudanca ? { tela: "form", id: e.form.pedido_id } : null);
+  }
   const mudou = (parte = "tudo") => { guardar(); aoMudar(parte); };
 
-  function abrirForm(form, original) {
+  function abrirForm(form, original, catalogo) {
     clearTimeout(esperaBusca);
     pedidoDeBusca++;
-    Object.assign(e, { tela: "form", form, original, aviso: null, campos: {}, salvo: null, edicao: null, clientes: { situacao: "parada", lista: [] } });
+    Object.assign(e, { tela: "form", form, original, catalogo, aviso: null, campos: {}, salvo: null, edicao: null, clientes: { situacao: "parada", lista: [] } });
   }
 
   function temMudanca() {
@@ -442,7 +510,7 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     if (f.incerto || f.pagamento.incerto || (e.edicao && montarAlteracaoCliente(e.edicao))) return true;
     if (e.original) return !!f.pagamento.tipo || !!montarAlteracao(f, e.original, e.catalogo);
     const t = e.catalogo.temporada;
-    return !!textoOuNull(f.busca) || JSON.stringify(montarCriacao(f, t)) !== JSON.stringify(montarCriacao(formVazio(f.chave_envio, hoje()), t));
+    return !!textoOuNull(f.busca) || JSON.stringify(montarCriacao(f, t)) !== JSON.stringify(montarCriacao(formVazio(f.chave_envio), t));
   }
 
   const podeTrocar = () => !temMudanca() || confirmar("Há um rascunho que não foi salvo. Descartar e continuar?");
@@ -470,52 +538,94 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     mudou();
   }
 
+  // ── Rascunho e outras abas ──
+
+  function restaurar() {
+    const r = rascunho.abrir();
+    if (!r) return false;
+    abrirForm(r.form, r.original, r.catalogo ?? e.catalogoAtual);
+    if (r.edicao) Object.assign(e, { tela: "cliente", edicao: r.edicao });
+    return true;
+  }
+
+  /** Outra aba pode ter mexido no rascunho. Só avisa: quem decide é ela. */
+  function conferirAba() {
+    if (!e.form) return;
+    guardar();
+    aoMudar("aba");
+  }
+
+  function usarOutraAba() {
+    if (e.enviando || !confirmar("Usar o que está na outra aba? O que está nesta tela será perdido.")) return;
+    e.outraAba = null;
+    if (!restaurar()) Object.assign(e, { tela: "lista", form: null, original: null, edicao: null, aviso: null, campos: {} });
+    mudou();
+  }
+
+  function ficarComEste() {
+    if (e.outraAba === "mudou" && !confirmar("Guardar o que está nesta tela? O rascunho da outra aba será apagado.")) return;
+    rascunho.assumir();
+    mudou();
+  }
+
+  /** Ao voltar ao app: lista em dia. O formulário aberto fica como está. */
+  function voltouAoApp() {
+    conferirAba();
+    if (e.tela === "lista" && !e.enviando) return carregarLista();
+  }
+
   // ── Carga e lista ──
 
   /** pedidoId: o de /cadastro?pedido=ID. Fica guardado até abrir, para sobreviver ao login e à falta de conexão. */
   async function carregarInicio(pedidoId = null) {
+    apagarRascunhosVencidos(guarda, agora());
     if (pedidoId) gravar(CHAVE_ABRIR, pedidoId);
     Object.assign(e, { tela: "carregando", aviso: null });
     aoMudar("tudo");
     try {
-      [e.sessao, e.catalogo] = await Promise.all([chamar("GET", "sessao"), chamar("GET", "catalogo")]);
-      gravar(CHAVE_CATALOGO, { sessao: e.sessao, catalogo: e.catalogo });
+      [e.sessao, e.catalogoAtual] = await Promise.all([chamar("GET", "sessao"), chamar("GET", "catalogo")]);
+      gravar(CHAVE_CATALOGO, { sessao: e.sessao, catalogo: e.catalogoAtual });
     } catch (erro) {
       // Sem internet, o rascunho ainda abre com o último catálogo desta aba.
       const copia = ler(CHAVE_CATALOGO);
       mostrarErro(erro);
       if (!copia?.catalogo) { e.tela = "falha"; return aoMudar("tudo"); }
-      Object.assign(e, { sessao: copia.sessao, catalogo: copia.catalogo });
+      Object.assign(e, { sessao: copia.sessao, catalogoAtual: copia.catalogo });
     }
-    const rascunho = ler(CHAVE_RASCUNHO);
-    if (rascunho?.v === 1 && rascunho.form) {
-      const aviso = e.aviso;
-      abrirForm(rascunho.form, rascunho.original);
-      e.aviso = aviso;
-      if (rascunho.edicao) Object.assign(e, { tela: "cliente", edicao: rascunho.edicao });
-    } else e.tela = "lista";
+    e.catalogo ??= e.catalogoAtual;
+    // Com um pedido sem mudança nesta aba, um rascunho guardado é de outra: fica quieto.
+    const aberto = ler(CHAVE_TELA);
+    const aviso = e.aviso;
+    if (!aberto && restaurar()) e.aviso = aviso;
+    else e.tela = "lista";
     aoMudar("tudo");
-    await Promise.all([carregarLista(), abrirDoLink()]);
+    await Promise.all([carregarLista(), abrirDoLink(aberto)]);
   }
 
-  async function abrirDoLink() {
+  async function abrirDoLink(aberto) {
     const id = ler(CHAVE_ABRIR);
-    if (!id) return;
+    if (!id) return aberto && buscarPedido(aberto.id, aberto.tela);
     // Mesmo pedido, ou ela preferiu o rascunho: segue nele.
     if (e.form?.pedido_id === id || !podeTrocar()) return gravar(CHAVE_ABRIR, null);
     e.tela = "lista"; // se não abrir, o rascunho continua à mão na lista
     await buscarPedido(id);
   }
 
+  let vezLista = 0;
+
   async function carregarLista() {
+    const vez = ++vezLista; // uma resposta antiga não pode cobrir a nova
     e.carregandoLista = true;
     e.erroLista = null;
     if (e.tela === "lista") aoMudar("lista");
+    let pedidos = e.pedidos, erroLista = null;
     try {
-      e.pedidos = (await chamar("GET", `pedidos?temporada=${encodeURIComponent(e.catalogo.temporada)}`)).pedidos;
+      pedidos = (await chamar("GET", `pedidos?temporada=${encodeURIComponent(e.catalogoAtual.temporada)}`)).pedidos;
     } catch (erro) {
-      e.erroLista = { codigo: erro.codigo, mensagem: erro.message };
+      erroLista = { codigo: erro.codigo, mensagem: erro.message };
     }
+    if (vez !== vezLista) return;
+    Object.assign(e, { pedidos, erroLista });
     e.carregandoLista = false;
     if (e.tela === "lista") aoMudar("lista");
   }
@@ -532,7 +642,7 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
   function novo() {
     if (e.enviando || !podeTrocar()) return;
     gravar(CHAVE_ABRIR, null);
-    abrirForm(formVazio(chave(), hoje()), null);
+    abrirForm(formVazio(chave()), null, e.catalogoAtual);
     mudou();
   }
 
@@ -543,13 +653,17 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     await buscarPedido(id);
   }
 
-  async function buscarPedido(id) {
+  /** tela: "form" ou, ao recarregar a aba, "salvo". */
+  async function buscarPedido(id, tela = "form") {
     e.enviando = true;
     e.aviso = null;
     aoMudar("tudo");
     try {
       const { pedido } = await chamar("GET", `pedidos/${id}`);
-      abrirForm(formDoPedido(pedido, e.catalogo, hoje()), pedido);
+      const catalogo = pedido.temporada === e.catalogoAtual.temporada ? e.catalogoAtual
+        : await chamar("GET", `catalogo?temporada=${encodeURIComponent(pedido.temporada)}`);
+      if (tela === "salvo") Object.assign(e, { tela, catalogo, salvo: pedido, form: null, original: null });
+      else abrirForm(formDoPedido(pedido, catalogo), pedido, catalogo);
       gravar(CHAVE_ABRIR, null);
     } catch (erro) {
       mostrarErro(erro);
@@ -593,7 +707,7 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     try {
       const { pedido } = await chamar("GET", caminho);
       receberPagamentos(pedido);
-      if (pedido.versao !== f.versao) {
+      if (pedido.versao !== f.versao && !(f.incerto && reconhecerEnvio(pedido))) {
         e.aviso = { codigo: "versao_desatualizada", mensagem: "Outra pessoa alterou este pedido. Recarregue e confira antes de excluir." };
       } else {
         const nome = pedido.cliente?.nome ?? "sem cliente";
@@ -804,16 +918,26 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
   function escolher(campo, valor) {
     const f = e.form;
     if (campo === "dia_entrega") f.outra_data = false;
-    if (campo === "modalidade" && valor === "retirada") f.taxa = "";
+    // A taxa some na retirada, mas volta se o toque foi engano.
+    if (campo === "modalidade" && valor !== f.modalidade) {
+      if (valor === "retirada") Object.assign(f, { taxa: "", taxa_guardada: f.taxa });
+      else f.taxa ||= f.taxa_guardada;
+    }
     f[campo] = valor;
     delete e.campos[campo];
     mudou();
   }
 
-  function outraData() { Object.assign(e.form, { outra_data: true, dia_entrega: null }); mudou(); }
+  function outraData() { e.form.outra_data = true; mudou(); }
 
   function escolherPagamento(campo, valor) {
-    e.form.pagamento[campo] = valor;
+    const pg = e.form.pagamento;
+    pg[campo] = valor;
+    if (campo === "tipo" && valor) {
+      if (!pg.data_manual) pg.data = hoje();
+      // Se ela cancelar e recomeçar depois de um envio sem resposta, a chave continua a mesma.
+      if (e.form.pedido_id) pg.chave ??= chave();
+    }
     for (const c of Object.keys(e.campos)) if (c.startsWith("pagamento")) delete e.campos[c];
     mudou();
   }
@@ -906,9 +1030,12 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
       erro = a;
     } else if (grupo === "pagamento") {
       f.pagamento[a] = valor;
+      if (a === "data") f.pagamento.data_manual = true;
       erro = `pagamentos.0.${a === "valor" ? "valor_centavos" : a}`;
     } else {
-      f[grupo] = grupo === "dia_entrega" ? valor || null : valor;
+      // Data digitada pela metade chega vazia. Para tirar o dia existe "A combinar".
+      if (grupo === "dia_entrega" && !valor) return;
+      f[grupo] = valor;
       if (grupo === "endereco" || grupo === "cidade") f[`${grupo}_manual`] = true;
       erro = { endereco: "endereco_entrega", taxa: "taxa_entrega_centavos" }[grupo] ?? grupo;
     }
@@ -928,7 +1055,7 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
    */
   function adotar(pedido) {
     const f = e.form;
-    let mensagem = "O pedido já tinha sido gravado antes de a conexão cair, sem as últimas mudanças. Elas continuam na tela: confira e salve de novo.";
+    let mensagem = "Este pedido já tinha sido gravado, antes de a conexão cair ou em outra aba, sem as últimas mudanças. Elas continuam na tela: confira e salve de novo.";
     if (!mesmoCliente(f, pedido)) {
       const c = f.cliente_novo ?? f.cliente;
       mensagem += ` O cliente gravado foi ${pedido.cliente?.nome ?? "outro"} e não muda por aqui. Você tinha informado: ${[c.nome, c.telefone].filter(Boolean).join(", ")}.`;
@@ -937,8 +1064,11 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     const pg = f.pagamento.tipo ? montarPagamento(f, null) : null;
     const falta = totalDoForm(f) - pedido.pago_centavos;
     if (pg && (pedido.pagamentos.some(p => mesmoPagamento(p, pg)) || (f.pagamento.tipo === "total" && falta <= 0))) {
-      f.pagamento = pagamentoVazio(hoje());
-    } else if (pg) mensagem += " O pagamento preenchido ainda não foi gravado.";
+      f.pagamento = pagamentoVazio();
+    } else if (pg) {
+      f.pagamento.chave = chave();
+      mensagem += " O pagamento preenchido ainda não foi gravado.";
+    }
     Object.assign(f, {
       pedido_id: pedido.id, versao: pedido.versao, incerto: false,
       cliente: pedido.cliente, cliente_novo: null, itens: casarItens(f.itens, pedido.itens),
@@ -959,41 +1089,71 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     if (!f || e.enviando) return;
     const campos = validar(f, e.original, e.catalogo);
     if (Object.keys(campos).length) return recusarCampos(campos);
-    const corpo = f.pedido_id ? montarAlteracao(f, e.original, e.catalogo) : montarCriacao(f, e.catalogo.temporada);
-    if (!corpo) { concluir(e.original); return mudou(); }
+    if (f.pedido_id && !f.incerto && !montarAlteracao(f, e.original, e.catalogo)) { concluir(e.original); return mudou(); }
 
     // Marcado antes de enviar: se a aba recarregar no meio, o rascunho sabe que pode já ter gravado.
     const incertoAntes = f.incerto;
     f.incerto = true;
+    if (f.pedido_id) lembrarEnvio(incertoAntes);
     Object.assign(e, { enviando: true, aviso: null, campos: {} });
     mudou();
     try {
-      const { pedido } = f.pedido_id
-        ? await chamar("PATCH", `pedidos/${f.pedido_id}`, corpo)
-        : await chamar("POST", "pedidos", corpo);
-      if (!f.pedido_id && incertoAntes && !jaGravado(f, pedido, e.catalogo)) adotar(pedido);
-      else concluir(pedido);
+      if (f.pedido_id) concluir(await enviarAlteracao(incertoAntes));
+      else {
+        const { pedido } = await chamar("POST", "pedidos", montarCriacao(f, e.catalogo.temporada));
+        // A chave pode já ter gravado outro conteúdo, num envio sem resposta ou em outra aba.
+        if (jaGravado(f, pedido, e.catalogo)) concluir(pedido);
+        else adotar(pedido);
+      }
     } catch (erro) {
       if (!resultadoIncerto(erro)) f.incerto = incertoAntes;
-      if (!(erro.codigo === "versao_desatualizada" && incertoAntes && await conferirGravado())) {
-        mostrarErro(erro);
-        if (!f.pedido_id && erro.codigo === "nao_encontrado") {
-          e.aviso = { codigo: "excluido", mensagem: "Este pedido já tinha sido gravado e depois foi excluído." };
-        }
+      mostrarErro(erro);
+      if (!f.pedido_id && erro.codigo === "nao_encontrado") {
+        e.aviso = { codigo: "excluido", mensagem: "Este pedido já tinha sido gravado e depois foi excluído." };
       }
     }
     e.enviando = false;
     mudou();
   }
 
-  /** 409 depois de um envio sem resposta pode ser a nossa própria alteração, que tinha entrado. */
-  async function conferirGravado() {
-    try {
-      const { pedido } = await chamar("GET", `pedidos/${e.form.pedido_id}`);
-      if (!jaGravado(e.form, pedido, e.catalogo)) return false;
-      concluir(pedido);
-      return true;
-    } catch { return false; }
+  /** Guarda como está a tela neste envio, para reconhecê-lo no pedido gravado se a resposta se perder. */
+  function lembrarEnvio(incertoAntes) {
+    const { enviados, ...tela } = e.form;
+    e.form.enviados = [...(incertoAntes ? enviados : []), JSON.parse(JSON.stringify(tela))];
+  }
+
+  async function enviarAlteracao(incertoAntes) {
+    const f = e.form;
+    const caminho = `pedidos/${f.pedido_id}`;
+    // Depois de um envio sem resposta, vai mesmo sem diferença: a versão diz se aquele envio entrou.
+    const corpo = () => montarAlteracao(f, e.original, e.catalogo) ?? { versao: f.versao };
+    try { return (await chamar("PATCH", caminho, corpo())).pedido; }
+    catch (erro) {
+      if (erro.codigo !== "versao_desatualizada" || !incertoAntes) throw erro;
+      const { pedido } = await chamar("GET", caminho);
+      if (!reconhecerEnvio(pedido)) throw erro;
+      if (!montarAlteracao(f, pedido, e.catalogo)) return pedido;
+      f.incerto = true;
+      lembrarEnvio(false);
+      guardar();
+      return (await chamar("PATCH", caminho, corpo())).pedido;
+    }
+  }
+
+  /**
+   * O pedido gravado é exatamente o de um envio nosso cuja resposta se perdeu? Então a edição passa a partir
+   * dele, com o que mudou na tela depois. Qualquer diferença é de outra pessoa: devolve false.
+   */
+  function reconhecerEnvio(pedido) {
+    const f = e.form;
+    const enviado = [f, ...f.enviados].find(x => jaGravado(x, pedido, e.catalogo));
+    if (!enviado) return false;
+    const ids = new Map(casarItens(enviado.itens, pedido.itens).map(i => [i.uid, i.id]));
+    for (const i of f.itens) if (!i.id && ids.get(i.uid)) Object.assign(i, { id: ids.get(i.uid), preco_manual: true });
+    Object.assign(f, { versao: pedido.versao, incerto: false, enviados: [] });
+    e.original = pedido;
+    receberPagamentos(pedido);
+    return true;
   }
 
   // ── Pagamentos de pedido salvo ──
@@ -1004,6 +1164,36 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     o.pagamentos = pedido.pagamentos;
     o.pago_centavos = pedido.pago_centavos;
     o.faltante_centavos = o.total_centavos - o.pago_centavos;
+
+    // O pagamento da tela já está na lista: terminou, mesmo que a resposta dele tenha se perdido.
+    const pg = e.form.pagamento;
+    const gravado = pg.chave && pedido.pagamentos.find(p => p.chave_envio === pg.chave);
+    if (!gravado) return;
+    const valor = pg.tipo === "total" && pg.enviado?.tipo === "total" ? pg.enviado.valor_centavos : valorDoPagamento(e.form, o);
+    const igual = !pg.tipo || mesmoPagamento(gravado, { valor_centavos: valor, metodo: pg.metodo, data: pg.data });
+    e.form.pagamento = pagamentoVazio();
+    if (igual) return;
+    const como = [reais(gravado.valor_centavos), gravado.metodo, gravado.data && dataBr(gravado.data)].filter(Boolean).join(" · ");
+    e.aviso = {
+      codigo: "pagamento_ja_gravado",
+      mensagem: `Este pagamento já tinha sido gravado antes da última mudança: ${como}. Se estiver errado, remova da lista e adicione de novo.`,
+    };
+  }
+
+  /** "Tudo que falta" vale pelo pedido de agora, não pelo de quando a tela abriu. Devolve o valor, ou null para parar. */
+  async function conferirFaltante(caminho, esperado) {
+    const { pedido } = await chamar("GET", caminho);
+    receberPagamentos(pedido);
+    if (!e.form.pagamento.tipo) return null; // era o nosso, que já tinha entrado
+    const falta = pedido.faltante_centavos;
+    if (falta === esperado) return falta;
+    if (falta <= 0) {
+      e.form.pagamento = pagamentoVazio();
+      e.aviso = { codigo: "conferir", mensagem: "Este pedido já está todo pago. Confira a lista de pagamentos." };
+      return null;
+    }
+    return confirmar(`Este pedido mudou desde que você abriu.\n\nPago agora: ${reais(pedido.pago_centavos)}\nFalta agora: ${reais(falta)}\n\nRegistrar um pagamento de ${reais(falta)}?`)
+      ? falta : null;
   }
 
   async function adicionarPagamento() {
@@ -1011,39 +1201,41 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
     if (!f?.pedido_id || e.enviando) return;
     const campos = validarPagamento(f, e.original);
     if (Object.keys(campos).length) return recusarCampos(campos);
-    const corpo = montarPagamento(f, e.original);
+    const pg = f.pagamento;
+    const corpo = { chave_envio: pg.chave, ...montarPagamento(f, e.original) };
     const caminho = `pedidos/${f.pedido_id}`;
-    const incertoAntes = f.pagamento.incerto;
-    f.pagamento.incerto = true;
+    const incertoAntes = pg.incerto;
     Object.assign(e, { enviando: true, aviso: null, campos: {} });
     mudou();
     try {
-      let pedido;
-      if (incertoAntes) {
-        // Esta rota não tem chave_envio: antes de repetir, confere se o anterior entrou.
-        const atual = (await chamar("GET", caminho)).pedido;
-        const conhecidos = new Set(e.original.pagamentos.map(p => p.id));
-        const chegou = atual.pagamentos.some(p => !conhecidos.has(p.id) && mesmoPagamento(p, corpo));
-        const outros = atual.pagamentos.some(p => !conhecidos.has(p.id));
-        if (chegou) pedido = atual;
-        else if (outros) {
-          receberPagamentos(atual);
-          f.pagamento.incerto = false;
-          e.aviso = { codigo: "conferir", mensagem: "Este pedido recebeu outro pagamento. Confira a lista antes de adicionar mais um." };
-        }
-      }
-      if (!e.aviso) {
-        pedido ??= (await chamar("POST", `${caminho}/pagamentos`, corpo)).pedido;
-        receberPagamentos(pedido);
-        f.pagamento = pagamentoVazio(hoje());
+      if (pg.tipo === "total") corpo.valor_centavos = await conferirFaltante(caminho, corpo.valor_centavos);
+      if (corpo.valor_centavos !== null) {
+        Object.assign(pg, { incerto: true, enviado: { tipo: pg.tipo, valor_centavos: corpo.valor_centavos } });
+        guardar();
+        receberPagamentos((await chamar("POST", `${caminho}/pagamentos`, corpo)).pedido);
       }
     } catch (erro) {
-      if (!resultadoIncerto(erro)) f.pagamento.incerto = incertoAntes;
-      mostrarErro(erro);
-      e.campos = Object.fromEntries(Object.entries(e.campos).map(([c, m]) => [`pagamentos.0.${c}`, m]));
+      if (!resultadoIncerto(erro)) pg.incerto = incertoAntes;
+      if (erro.codigo !== "nao_encontrado" || !await pagamentoRemovido(caminho)) {
+        mostrarErro(erro);
+        e.campos = Object.fromEntries(Object.entries(e.campos).map(([c, m]) => [`pagamentos.0.${c}`, m]));
+      }
     }
     e.enviando = false;
     mudou();
+  }
+
+  /** 404 com o pedido de pé: esta chave já gravou um pagamento, que foi removido. Só outro toque lança de novo. */
+  async function pagamentoRemovido(caminho) {
+    const pedido = await chamar("GET", caminho).then(r => r.pedido, () => null);
+    if (!pedido) return false;
+    receberPagamentos(pedido);
+    Object.assign(e.form.pagamento, { chave: chave(), incerto: false, enviado: null });
+    e.aviso = {
+      codigo: "pagamento_removido",
+      mensagem: "Este pagamento já tinha sido gravado e depois foi removido. Para lançar outro, toque em “Adicionar pagamento”.",
+    };
+    return true;
   }
 
   async function removerPagamento(id) {
@@ -1067,6 +1259,7 @@ function criarCadastro({ guarda, aoMudar = () => {}, confirmar = () => true, cha
   return {
     estado: e, itemOriginal, temMudanca,
     carregarInicio, carregarLista, voltar, novo, abrir, continuar, descartar, recarregar, excluirPedido,
+    conferirAba, usarOutraAba, ficarComEste, voltouAoApp,
     abrirCliente, fecharCliente, recarregarCliente, salvarCliente,
     buscarClientes, escolherCliente, clienteNovo, trocarCliente, usarClienteExistente,
     escolher, outraData, escolherPagamento, digitar,
@@ -1123,6 +1316,16 @@ function htmlAviso(e) {
   return `<div class="cad-aviso" role="alert">${escapeHtml(a.mensagem + complemento)}${acao}</div>`;
 }
 
+/** Vale para os rascunhos de pedido e de gasto. A página atualiza #outra-aba sem redesenhar o resto. */
+function htmlOutraAba(e) {
+  if (!e.outraAba) return "";
+  const [mensagem, usar, ficar] = e.outraAba === "mudou"
+    ? ["Há outro rascunho em outra aba. O desta tela não está sendo guardado.", "Usar o da outra aba", "Guardar este no lugar"]
+    : ["Este rascunho foi salvo, descartado ou venceu em outra aba. O desta tela não está sendo guardado.", "Sair deste rascunho", "Continuar com este"];
+  return `<div class="cad-aviso" role="alert">${escapeHtml(mensagem)}${htmlBotao("usarOutraAba", usar, { classe: "largo" })}${htmlBotao("ficarComEste", ficar, { classe: "largo" })}</div>`;
+}
+const htmlLugarOutraAba = e => `<div id="outra-aba" data-estado="${e.outraAba ?? ""}">${htmlOutraAba(e)}</div>`;
+
 function htmlCartao(p) {
   const pendencias = p.pendencias.map(c => NOME_PENDENCIA[c] ?? c).join(", ");
   const quando = [p.dia_entrega && dataBr(p.dia_entrega), p.turno, p.modalidade === "entrega" ? "Entrega" : "Retirada"].filter(Boolean).join(" · ");
@@ -1147,10 +1350,10 @@ function htmlItensDaLista(e) {
 function htmlLista(e) {
   const f = e.form;
   const nome = f?.cliente?.nome ?? textoOuNull(f?.cliente_novo?.nome) ?? "sem cliente";
-  return `${menu("cadastro")}<header class="cad-topo"><h1>Pedidos ${escapeHtml(e.catalogo.temporada)}</h1>
+  return `${menu("cadastro")}<header class="cad-topo"><h1>Pedidos ${escapeHtml(e.catalogoAtual.temporada)}</h1>
       ${htmlBotao("tema", "◐", { classe: "icone", rotulo: "Alternar tema claro e escuro" })}
       ${htmlBotao("atualizar", "↻", { classe: "icone", rotulo: "Atualizar lista" })}</header>
-    <main class="cad-corpo"${e.enviando ? " inert" : ""}>${htmlAviso(e)}
+    <main class="cad-corpo"${e.enviando ? " inert" : ""}>${htmlLugarOutraAba(e)}${htmlAviso(e)}
       ${f ? `<section><h2>Rascunho: ${escapeHtml(nome)}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar rascunho", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
       ${htmlBotao("novo", "+ Novo pedido", { classe: f ? "largo" : "principal" })}
       <div class="cad-filtros"><input type="search" id="busca-lista" aria-label="Buscar pedido por nome" placeholder="Buscar por nome" autocomplete="off" value="${escapeHtml(e.busca)}">
@@ -1209,7 +1412,7 @@ function htmlSecaoEntrega(e) {
     ${entrega ? htmlCampo("Endereço de entrega", e.campos, "endereco_entrega", "endereco", f.endereco, 'placeholder="A combinar" autocomplete="off"') +
       htmlCampo("Cidade", e.campos, "cidade", "cidade", f.cidade, 'autocomplete="off" autocapitalize="words"') : ""}
     ${entrega || f.taxa ? htmlCampo("Taxa de entrega (opcional)", e.campos, "taxa_entrega_centavos", "taxa", f.taxa, 'inputmode="decimal" placeholder="0,00" autocomplete="off"') : ""}
-    ${htmlCampo("Observação (opcional)", e.campos, "observacao", "observacao", f.observacao)}</section>`;
+    ${htmlCampo("Observação (opcional)", e.campos, "observacao", "observacao", f.observacao, "", '<p class="cad-dica">Só para uso interno: não vai na mensagem do WhatsApp.</p>')}</section>`;
 }
 
 function htmlDicaPreco(i, original, catalogo) {
@@ -1284,7 +1487,7 @@ function htmlForm(e, itemOriginal) {
   const soltos = Object.entries(e.campos).filter(([c]) => !corpo.includes(`data-erro="${escapeHtml(c)}"`));
   return `<header class="cad-topo">${htmlBotao("voltar", "‹", { classe: "icone", rotulo: "Voltar para a lista", desligado: e.enviando })}<h1>${f.pedido_id ? "Editar pedido" : "Novo pedido"}</h1></header>
     <main class="cad-corpo"${e.enviando ? " inert" : ""}>${corpo}</main>
-    <footer class="cad-rodape"><div id="aviso">${htmlAviso(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
+    <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAviso(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
       <div class="cad-totais" id="totais">${htmlTotais(e)}</div>
       ${htmlBotao("salvar", e.enviando ? "Enviando…" : e.aviso?.codigo === "sem_conexao" ? "Tentar salvar de novo" : "Salvar pedido", { classe: "principal", desligado: e.enviando })}</footer>`;
 }
@@ -1299,7 +1502,7 @@ function htmlCliente(e) {
       ${campo("endereco", "Endereço (opcional)", "")}
       ${campo("cidade", "Cidade (opcional)", 'autocapitalize="words"')}
       ${campo("observacao", "Observação sobre o cliente (opcional)", "")}</section></main>
-    <footer class="cad-rodape"><div id="aviso">${htmlAviso(e)}</div>
+    <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAviso(e)}</div>
       ${htmlBotao("salvarCliente", e.enviando ? "Enviando…" : "Salvar cadastro", { classe: "principal", desligado: e.enviando })}</footer>`;
 }
 
@@ -1345,6 +1548,12 @@ function apagarErrosCorrigidos(raiz, campos) {
   }
 }
 
+/** Mostra ou tira o aviso de outra aba, sem redesenhar. */
+function atualizarOutraAba(e) {
+  const lugar = document.getElementById("outra-aba");
+  if (lugar && lugar.dataset.estado !== (e.outraAba ?? "")) lugar.outerHTML = htmlLugarOutraAba(e);
+}
+
 function mostrarPrimeiroErro(raiz) {
   [...raiz.querySelectorAll("[data-erro]")].find(x => x.textContent)?.parentElement.scrollIntoView({ block: "center" });
 }
@@ -1352,13 +1561,14 @@ function mostrarPrimeiroErro(raiz) {
 function iniciar() {
   const raiz = document.getElementById("cadastro");
   const el = id => document.getElementById(id);
-  const cad = criarCadastro({ guarda: sessionStorage, aoMudar: desenhar, confirmar: m => window.confirm(m) });
+  const cad = criarCadastro({ guarda: localStorage, sessao: sessionStorage, aoMudar: desenhar, confirmar: m => window.confirm(m) });
   const e = cad.estado;
   let telaAnterior, avisoAnterior;
 
   function desenhar(parte) {
     if (parte === "lista" && el("lista-pedidos")) { el("lista-pedidos").innerHTML = htmlItensDaLista(e); return; }
     if (parte === "clientes" && el("clientes")) { el("clientes").innerHTML = htmlClientes(e); return; }
+    if (parte === "aba") return atualizarOutraAba(e);
     if (parte === "campos") return atualizarCampos();
     const foco = document.activeElement?.id;
     raiz.innerHTML = htmlTela(e, cad.itemOriginal);
@@ -1382,6 +1592,7 @@ function iniciar() {
   /** Durante a digitação nada é redesenhado, para não fechar o teclado: só o que depende do valor. */
   function atualizarCampos() {
     const f = e.form;
+    atualizarOutraAba(e);
     apagarErrosCorrigidos(raiz, e.campos);
     if (e.tela !== "form") return;
     el("totais").innerHTML = htmlTotais(e);
@@ -1411,12 +1622,16 @@ function iniciar() {
   const valorDoBotao = ({ campo, valor }) => (valor === "" ? null : /_id$/.test(campo) ? Number(valor) : valor);
   const acoes = {
     tema: alternarTema, copiar,
-    entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica na aba
+    entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica no aparelho
     comecar: () => cad.carregarInicio(), atualizar: cad.carregarLista,
     pendentes: () => { e.soPendentes = !e.soPendentes; desenhar("tudo"); },
     voltar: () => (history.state?.cadastro ? history.back() : cad.voltar()),
     editarSalvo: () => cad.abrir(e.salvo.id),
     abrir: d => cad.abrir(Number(d.valor)),
+    usarOutraAba: () => {
+      cad.usarOutraAba();
+      if (e.tela === "lista" && history.state?.cadastro) history.back();
+    },
     excluirPedido: async () => {
       await cad.excluirPedido();
       // A lista já está na tela: tira do histórico a página do formulário.
@@ -1439,7 +1654,7 @@ function iniciar() {
     removerItem: d => cad.removerItem(Number(d.uid)),
     removerPagamento: d => cad.removerPagamento(Number(d.valor)),
   };
-  for (const nome of ["novo", "continuar", "descartar", "recarregar", "usarClienteExistente", "outraData", "adicionarItem", "adicionarPagamento", "salvar", "salvarComoNovo", "abrirCliente", "fecharCliente", "recarregarCliente", "salvarCliente"]) {
+  for (const nome of ["novo", "continuar", "descartar", "recarregar", "usarClienteExistente", "outraData", "adicionarItem", "adicionarPagamento", "salvar", "salvarComoNovo", "abrirCliente", "fecharCliente", "recarregarCliente", "salvarCliente", "ficarComEste"]) {
     acoes[nome] = () => cad[nome]();
   }
 
@@ -1463,6 +1678,10 @@ function iniciar() {
     if (e.tela !== "form" && e.tela !== "salvo") return;
     if (!cad.voltar()) history.pushState({ cadastro: true }, "");
   });
+
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cad.voltouAoApp(); });
+  window.addEventListener("pageshow", ev => { if (ev.persisted) cad.voltouAoApp(); });
+  window.addEventListener("storage", ev => { if (!ev.key || ev.key === CHAVE_RASCUNHO) cad.conferirAba(); });
 
   // O link vale uma vez: sai do endereço para não reabrir o pedido a cada recarga.
   const pedido = new URLSearchParams(location.search).get("pedido");

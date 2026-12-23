@@ -24,7 +24,7 @@ const erro = (status, codigo, extra = {}) => ({ status, corpo: { erro: { codigo,
 const ok = (corpo, status = 200) => ({ status, corpo });
 
 /** Simula a API com uma lista de gastos em memória. `rotas` troca a resposta de uma rota. */
-function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, banco = [LEITE, CAIXAS], chaves = {} } = {}) {
+function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, banco = [LEITE, CAIXAS], chaves = {}, relogio = { hoje: "2027-02-20", agora: 1e12 } } = {}) {
   const chamadas = [];
   let geradas = 0;
   const api = { gastos: limpo(banco), proximo: 100, chaves };
@@ -57,11 +57,11 @@ function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, banco = [LE
   });
   vm.runInContext(FONTE, ctx);
   ctx.opcoes = {
-    confirmar, chave: () => `chave-${++geradas}`, hoje: () => "2027-02-20", limiteMs: 1000,
+    confirmar, chave: () => `chave-${++geradas}`, hoje: () => relogio.hoje, agora: () => relogio.agora, limiteMs: 1000,
     guarda: { getItem: k => guarda[k] ?? null, setItem: (k, v) => { guarda[k] = String(v); }, removeItem: k => { delete guarda[k]; } },
   };
   const gas = vm.runInContext("criarGastos(opcoes)", ctx);
-  return { ctx, gas, e: gas.estado, api, gravar, guarda, chamadas, html: () => ctx.htmlTelaGastos(gas.estado), escritas: () => chamadas.filter(c => !c.rota.startsWith("GET")) };
+  return { ctx, gas, e: gas.estado, api, gravar, guarda, relogio, chamadas, html: () => ctx.htmlTelaGastos(gas.estado), escritas: () => chamadas.filter(c => !c.rota.startsWith("GET")) };
 }
 
 async function preenchido(rotas, opcoes) {
@@ -261,6 +261,105 @@ test("corrigir: 409 oferece recarregar; se o gravado já é o da tela, conta com
   a.api.gastos[0] = { ...LEITE, loja: "Outra loja", versao: 3 };
   await a.gas.salvar();
   assert.equal(a.e.tela, "lista");
+});
+
+/** PATCH do gasto 1 com as regras da API; `perder` diz o que fazer com cada envio. */
+const patchDoLeite = perder => ({ versao, ...c }, api) => {
+  const falha = perder.shift();
+  if (falha === "envio") return CAIU;
+  const g = api.gastos.find(x => x.id === 1);
+  if (versao !== g.versao) return erro(409, "versao_desatualizada");
+  Object.assign(g, c, { versao: versao + 1 });
+  return falha === "resposta" ? CAIU : ok({ gasto: g });
+};
+
+test("corrigir com resposta perdida: reconhece a própria alteração e grava só a diferença", async () => {
+  const a = await corrigindo({ "PATCH gastos/1": patchDoLeite(["resposta"]) });
+  a.gas.digitar("loja", "L1");
+  await a.gas.salvar();
+  assert.equal(a.e.aviso.codigo, "sem_conexao");
+  a.gas.digitar("produto", "P1");
+  await a.gas.salvar();
+  assert.equal(a.e.tela, "lista");
+  assert.deepEqual(limpo(a.escritas().at(-1).corpo), { versao: 3, produto: "P1" });
+
+  const b = await corrigindo({ "PATCH gastos/1": patchDoLeite(["resposta"]) });
+  b.gas.digitar("loja", "L1");
+  await b.gas.salvar();
+  b.gas.digitar("loja", LEITE.loja);
+  await b.gas.salvar();
+  assert.equal(b.api.gastos[0].loja, LEITE.loja, "desfeita na tela, desfeita no banco");
+});
+
+test("corrigir com resposta perdida e mudança de outra pessoa: o aviso continua", async () => {
+  for (const falha of ["resposta", "envio"]) {
+    const a = await corrigindo({ "PATCH gastos/1": patchDoLeite([falha]) });
+    a.gas.digitar("loja", "L1");
+    await a.gas.salvar();
+    const g = a.api.gastos.find(x => x.id === 1);
+    Object.assign(g, { banco: "Banco da outra pessoa", versao: g.versao + 1 });
+    a.gas.digitar("produto", "P1");
+    await a.gas.salvar();
+    assert.equal(a.e.aviso.codigo, "versao_desatualizada", falha);
+    assert.equal(g.produto, LEITE.produto);
+  }
+});
+
+test("toque duplo em Salvar gasto envia uma vez", async () => {
+  const a = await preenchido();
+  await Promise.all([a.gas.salvar(), a.gas.salvar()]);
+  assert.equal(a.escritas().length, 1);
+  assert.equal(a.api.gastos.length, 3);
+});
+
+test("gasto intacto não vira rascunho nem pede confirmação depois da meia-noite", async () => {
+  const a = ambiente();
+  await a.gas.carregarInicio();
+  a.gas.novo();
+  a.relogio.hoje = "2027-02-21";
+  assert.equal(a.gas.temMudanca(), false);
+  a.gas.digitar("loja", "x");
+  assert.equal(a.gas.temMudanca(), true);
+});
+
+test("rascunho de gasto: sobrevive a fechar a aba, vence em 48 horas e leva junto o de pedido vencido", async () => {
+  const a = await preenchido();
+  const nova = async horas => {
+    const b = ambiente({}, { guarda: { ...a.guarda, cadastro_rascunho: JSON.stringify({ em: 1 }) }, relogio: { hoje: "2027-02-22", agora: 1e12 + horas * 3600e3 } });
+    await b.gas.carregarInicio();
+    assert.equal(b.guarda.cadastro_rascunho, undefined);
+    return b;
+  };
+  assert.equal((await nova(47)).e.form.valor, "35,50");
+  const vencido = await nova(49);
+  assert.equal(vencido.e.form, null);
+  assert.equal(vencido.guarda.gastos_rascunho, undefined);
+});
+
+test("gastos em duas abas: a segunda a mexer é avisada e não grava por cima", async () => {
+  const a = await preenchido();
+  const b = ambiente({}, { guarda: a.guarda });
+  await b.gas.carregarInicio();
+  b.gas.digitar("loja", "aba B");
+  a.gas.digitar("loja", "aba A");
+  assert.equal(a.e.outraAba, "mudou");
+  assert.match(a.html(), /data-acao="usarOutraAba"/);
+  assert.equal(JSON.parse(a.guarda.gastos_rascunho).form.loja, "aba B");
+  a.gas.usarOutraAba();
+  assert.equal(a.e.form.loja, "aba B");
+});
+
+test("voltar ao app recarrega a lista de gastos e não toca no formulário aberto", async () => {
+  const a = await preenchido();
+  const buscas = () => a.chamadas.filter(c => c.rota.startsWith("GET gastos")).length;
+  const antes = buscas();
+  await a.gas.voltouAoApp();
+  assert.equal(buscas(), antes);
+  assert.equal(a.e.form.valor, "35,50");
+  a.gas.voltar();
+  const naLista = buscas();
+  await a.gas.voltouAoApp();
+  assert.equal(buscas(), naLista + 1);
 });
 
 test("excluir: confirma com nome e valor; resposta perdida e 404 acabam na lista", async () => {

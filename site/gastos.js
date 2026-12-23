@@ -1,5 +1,5 @@
 // Gastos pelo celular. Carregar depois de comum.js e cadastro.js, de onde vêm os valores em centavos,
-// os campos em HTML e o limite de espera. Contrato em docs/api.md.
+// os campos em HTML, o rascunho e o limite de espera. Contrato em docs/api.md.
 //
 //   1. Funções puras
 //   2. criarGastos(): estado e fluxos, sem DOM (testável com fetch simulado)
@@ -8,7 +8,6 @@
 
 const CATEGORIAS_GASTO = ["Matéria Prima", "Embalagem", "Utensílios", "Custo Operacional", "Marketing", "Outros"];
 const SEM_CATEGORIA = "sem"; // só em gasto importado
-const CHAVE_RASCUNHO_GASTO = "gastos_rascunho";
 const DETALHES_GASTO = ["quantidade", "unitario", "volume", "parcelas", "banco", "desconto", "observacao"];
 /** Campo da tela → campo da API, quando o nome muda. */
 const CAMPO_API_GASTO = { valor: "valor_total_centavos", unitario: "valor_unitario_centavos" };
@@ -37,6 +36,7 @@ function lerParcelas(texto) {
 function gastoVazio(hoje, chave = null) {
   return {
     id: null, versao: null, chave_envio: chave, incerto: false, detalhes: false,
+    enviados: [], // correções sem resposta: como estava a tela em cada envio
     categoria: null, produto: "", valor: "", loja: "", metodo: null, data: hoje,
     quantidade: "", unitario: "", volume: "", parcelas: "", banco: "", desconto: "", observacao: "",
   };
@@ -101,20 +101,17 @@ const nomeDoGasto = g => g.produto ?? g.categoria ?? "Gasto sem nome";
 
 // ── 2. ESTADO E FLUXOS ───────────────────────────────────────────────────────
 
-/** aoMudar(parte): "tudo", "lista" ou "campos" (digitação). guarda segue a interface de sessionStorage. */
-function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave = gerarChave, hoje = hojeEmSaoPaulo, limiteMs = LIMITE_MS }) {
+/** aoMudar(parte): "tudo", "lista", "campos" (digitação) ou "aba" (aviso de outra aba). guarda segue a interface de localStorage. */
+function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave = gerarChave, hoje = hojeEmSaoPaulo, agora = Date.now, limiteMs = LIMITE_MS }) {
   const e = {
     tela: "lista", temporada: null, gastos: null, carregando: false, erroLista: null, busca: "", categoria: null,
     form: null, original: null, enviando: false, aviso: null, campos: {},
+    outraAba: null, // "mudou" ou "sumiu": outra aba mexeu no rascunho, e o desta tela não está sendo guardado
   };
   const chamar = (...args) => apiComLimite(limiteMs, ...args);
 
-  function guardar() {
-    try {
-      if (e.form) guarda.setItem(CHAVE_RASCUNHO_GASTO, JSON.stringify({ v: 1, form: e.form, original: e.original }));
-      else guarda.removeItem(CHAVE_RASCUNHO_GASTO);
-    } catch { /* sem espaço: segue só em memória */ }
-  }
+  const rascunho = criarRascunho(guarda, CHAVE_RASCUNHO_GASTO, agora);
+  function guardar() { e.outraAba = rascunho.gravar(temMudanca() ? { form: e.form, original: e.original } : null); }
   const mudou = (parte = "tudo") => { guardar(); aoMudar(parte); };
 
   function temMudanca() {
@@ -122,7 +119,8 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
     if (!f) return false;
     if (f.incerto) return true;
     if (e.original) return !!montarAlteracaoGasto(f, e.original);
-    return Object.keys(diferenca(camposDoGasto(f), camposDoGasto(gastoVazio(hoje())))).length > 0;
+    // Só a data, que já vem preenchida, não é um gasto começado.
+    return Object.keys(diferenca(camposDoGasto(f), camposDoGasto(gastoVazio(f.data)))).length > 0;
   }
 
   const podeTrocar = () => !temMudanca() || confirmar("Há um gasto que não foi salvo. Descartar e continuar?");
@@ -167,11 +165,41 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
   }
 
   async function carregarInicio() {
-    let rascunho = null;
-    try { rascunho = JSON.parse(guarda.getItem(CHAVE_RASCUNHO_GASTO)); } catch { /* rascunho ilegível */ }
-    if (rascunho?.v === 1 && rascunho.form) Object.assign(e, { tela: "form", form: rascunho.form, original: rascunho.original });
+    apagarRascunhosVencidos(guarda, agora());
+    restaurar();
     aoMudar("tudo");
     await carregar();
+  }
+
+  // ── Rascunho e outras abas (como no cadastro) ──
+
+  function restaurar() {
+    const r = rascunho.abrir();
+    if (r) Object.assign(e, { tela: "form", form: r.form, original: r.original, aviso: null, campos: {} });
+    return !!r;
+  }
+
+  function conferirAba() {
+    if (!e.form) return;
+    guardar();
+    aoMudar("aba");
+  }
+
+  function usarOutraAba() {
+    if (e.enviando || !confirmar("Usar o que está na outra aba? O que está nesta tela será perdido.")) return;
+    if (!restaurar()) Object.assign(e, { tela: "lista", form: null, original: null, aviso: null, campos: {} });
+    mudou();
+  }
+
+  function ficarComEste() {
+    if (e.outraAba === "mudou" && !confirmar("Guardar o que está nesta tela? O rascunho da outra aba será apagado.")) return;
+    rascunho.assumir();
+    mudou();
+  }
+
+  function voltouAoApp() {
+    conferirAba();
+    if (e.tela === "lista" && !e.enviando) return carregar();
   }
 
   // ── Navegação ──
@@ -305,15 +333,25 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
 
   async function alterar() {
     const f = e.form;
-    const corpo = montarAlteracaoGasto(f, e.original);
-    if (!corpo) return e.original;
-    try { return (await chamar("PATCH", `gastos/${f.id}`, corpo)).gasto; }
+    const incertoAntes = f.incerto;
+    const diferente = montarAlteracaoGasto(f, e.original);
+    if (!diferente && !incertoAntes) return e.original;
+    // Marcado e lembrado antes de enviar, para reconhecer este envio se a resposta se perder.
+    const { enviados, ...tela } = f;
+    Object.assign(f, { incerto: true, enviados: [...(incertoAntes ? enviados : []), { ...tela }] });
+    guardar();
+    // Depois de um envio sem resposta, vai mesmo sem diferença: a versão diz se aquele envio entrou.
+    try { return (await chamar("PATCH", `gastos/${f.id}`, diferente ?? { versao: f.versao })).gasto; }
     catch (erro) {
+      if (!resultadoIncerto(erro)) f.incerto = incertoAntes;
       if (erro.codigo !== "versao_desatualizada") throw erro;
-      // Pode ser a nossa própria alteração, cuja resposta se perdeu.
-      const atual = await lerLista().then(l => l.find(g => g.id === f.id), () => null);
+      const atual = (await lerLista()).find(g => g.id === f.id);
       if (atual && !montarAlteracaoGasto(f, atual)) return atual;
-      throw erro;
+      // Só segue se o gravado é exatamente o de um envio nosso; qualquer diferença é de outra pessoa.
+      if (!atual || !f.enviados.some(x => !montarAlteracaoGasto(x, atual))) throw erro;
+      Object.assign(f, { versao: atual.versao, incerto: false, enviados: [] });
+      e.original = atual;
+      return alterar();
     }
   }
 
@@ -376,6 +414,7 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
 
   return {
     estado: e, temMudanca, carregarInicio, carregar, novo, abrir, continuar, voltar, descartar, recarregar,
+    conferirAba, usarOutraAba, ficarComEste, voltouAoApp,
     digitar, escolher, alternarDetalhes, usarTotal, salvar, salvarComoNovo, excluir,
   };
 }
@@ -418,7 +457,7 @@ function htmlTelaLista(e) {
   return `${menu("gastos")}<header class="cad-topo"><h1>Gastos ${escapeHtml(e.temporada ?? "")}</h1>
       ${htmlBotao("tema", "◐", { classe: "icone", rotulo: "Alternar tema claro e escuro" })}
       ${htmlBotao("atualizar", "↻", { classe: "icone", rotulo: "Atualizar lista" })}</header>
-    <main class="cad-corpo">${htmlAvisoGasto(e)}
+    <main class="cad-corpo">${htmlLugarOutraAba(e)}${htmlAvisoGasto(e)}
       ${f ? `<section><h2>Não salvo: ${escapeHtml(textoOuNull(f.produto) ?? f.categoria ?? "gasto")}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
       ${htmlBotao("novo", "+ Novo gasto", { classe: f ? "largo" : "principal" })}
       <div class="gas-filtros"><input type="search" id="busca-gasto" aria-label="Buscar por produto, loja ou observação" placeholder="Buscar produto ou loja" autocomplete="off" value="${escapeHtml(e.busca)}">
@@ -453,7 +492,7 @@ function htmlFormGasto(e) {
   const soltos = Object.entries(e.campos).filter(([c]) => !corpo.includes(`data-erro="${escapeHtml(c)}"`));
   return `<header class="cad-topo">${htmlBotao("voltar", "‹", { classe: "icone", rotulo: "Voltar para a lista", desligado: e.enviando })}<h1>${f.id ? "Corrigir gasto" : "Novo gasto"}</h1></header>
     <main class="cad-corpo"${e.enviando ? " inert" : ""}>${corpo}</main>
-    <footer class="cad-rodape"><div id="aviso">${htmlAvisoGasto(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
+    <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAvisoGasto(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
       ${htmlBotao("salvar", e.enviando ? "Enviando…" : e.aviso?.codigo === "sem_conexao" ? "Tentar salvar de novo" : "Salvar gasto", { classe: "principal", desligado: e.enviando })}</footer>`;
 }
 
@@ -466,14 +505,16 @@ function htmlTelaGastos(e) {
 function iniciarGastos() {
   const raiz = document.getElementById("gastos");
   const el = id => document.getElementById(id);
-  const gas = criarGastos({ guarda: sessionStorage, aoMudar: desenhar, confirmar: m => window.confirm(m) });
+  const gas = criarGastos({ guarda: localStorage, aoMudar: desenhar, confirmar: m => window.confirm(m) });
   const e = gas.estado;
   let telaAnterior, avisoAnterior;
 
   function desenhar(parte) {
     if (parte === "lista" && el("lista-gastos")) { el("lista-gastos").innerHTML = htmlListaDeGastos(e); return; }
+    if (parte === "aba") return atualizarOutraAba(e);
     if (parte === "campos") {
       // Sem redesenhar, para não fechar o teclado.
+      atualizarOutraAba(e);
       apagarErrosCorrigidos(raiz, e.campos);
       if (el("dica-total")) el("dica-total").innerHTML = htmlSugestaoTotal(e.form);
       return;
@@ -500,10 +541,11 @@ function iniciarGastos() {
   };
   const acoes = {
     tema: alternarTema,
-    entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica na aba
+    entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica no aparelho
     atualizar: gas.carregar, novo: gas.novo, continuar: gas.continuar, descartar: gas.descartar, recarregar: gas.recarregar,
     alternarDetalhes: gas.alternarDetalhes, usarTotal: gas.usarTotal,
     salvar: depois(gas.salvar), salvarComoNovo: depois(gas.salvarComoNovo), excluir: depois(gas.excluir),
+    usarOutraAba: depois(gas.usarOutraAba), ficarComEste: gas.ficarComEste,
     voltar: () => (history.state?.gastos ? history.back() : gas.voltar()),
     abrir: d => gas.abrir(Number(d.valor)),
     escolher: d => gas.escolher(d.campo, d.valor),
@@ -522,6 +564,10 @@ function iniciarGastos() {
   window.addEventListener("popstate", () => {
     if (e.tela === "form" && !gas.voltar()) history.pushState({ gastos: true }, "");
   });
+
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") gas.voltouAoApp(); });
+  window.addEventListener("pageshow", ev => { if (ev.persisted) gas.voltouAoApp(); });
+  window.addEventListener("storage", ev => { if (!ev.key || ev.key === CHAVE_RASCUNHO_GASTO) gas.conferirAba(); });
 
   gas.carregarInicio();
 }

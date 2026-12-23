@@ -73,12 +73,12 @@ Objeto **pedido**:
     "recheio_id": 3, "recheio2_id": null, "docinho_id": 2, "infantil": 0,
     "preco_centavos": 7500, "status": "a_fazer", "observacao": null
   }],
-  "pagamentos": [{ "id": 1, "valor_centavos": 3000, "data": "2027-02-15", "metodo": "Pix", "observacao": null }],
+  "pagamentos": [{ "id": 1, "valor_centavos": 3000, "data": "2027-02-15", "metodo": "Pix", "observacao": null, "chave_envio": null }],
   "total_centavos": 7500, "pago_centavos": 3000, "faltante_centavos": 4500,
   "pendencias": []
 }
 ```
-`cliente` é `null` no histórico anônimo. Os totais vêm da view `v_pedidos_saldo`.
+`cliente` é `null` no histórico anônimo. Os totais vêm da view `v_pedidos_saldo`. A `chave_envio` do pagamento é `null` nos importados e nos criados junto com o pedido.
 
 ### Pedido incompleto
 O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado depois. `dia_entrega`, `turno` e `endereco_entrega` aceitam `null`, que a tela mostra como **"a combinar"**.
@@ -92,13 +92,13 @@ O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado 
 | `POST /api/pedidos` | Cria tudo de uma vez → 201 `{ "pedido": {...} }` |
 | `PATCH /api/pedidos/:id` | `versao` + campos a mudar → `{ "pedido": {...} }` |
 | `DELETE /api/pedidos/:id?versao=` | Exclusão lógica → 204 |
-| `POST /api/pedidos/:id/pagamentos` | `valor_centavos` (> 0), `data`, `metodo`, `observacao` → 201 `{ "pedido": {...} }` |
-| `DELETE /api/pagamentos/:id` | Exclusão lógica → `{ "pedido": {...} }` |
+| `POST /api/pedidos/:id/pagamentos` | `chave_envio` e `valor_centavos` (> 0) obrigatórios; `data`, `metodo`, `observacao` → 201 `{ "pedido": {...} }` |
+| `DELETE /api/pagamentos/:id` | Exclusão lógica, com registro de quem removeu → `{ "pedido": {...} }` |
 | `PATCH /api/itens/:id` | Só `{ "status": "a_fazer" \| "feito" \| "entregue" }`, com `status_anterior` opcional → `{ "pedido": {...} }` |
 
 ### Criar (`POST /api/pedidos`)
 Mesmos campos do objeto, sem `id`, `versao`, totais e `status`, mais:
-- **`chave_envio`** (obrigatória): UUID gerado pela tela ao abrir o formulário. Se a conexão cair e a tela reenviar a mesma chave, a API devolve o pedido já criado com **200**, sem duplicar. Se ele já foi excluído, 404.
+- **`chave_envio`** (obrigatória): UUID gerado pela tela ao abrir o formulário. Se a conexão cair e a tela reenviar a mesma chave, a API devolve o pedido já criado com **200**, sem duplicar. Se ele já foi excluído, 404. O 200 pode trazer conteúdo diferente do enviado: a tela confere antes de dizer que salvou.
 - **Cliente:** `cliente_id` de um existente **ou** `cliente: { nome, telefone, ... }` para criar junto. Exatamente um dos dois.
 - **`itens`:** ao menos um. **`pagamentos`:** opcional.
 
@@ -109,6 +109,12 @@ Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id` e `reche
 - a `data` do pagamento fica `null`.
 
 Tudo é gravado em um único `DB.batch()`: ou entra inteiro, ou não entra.
+
+### Dia de entrega
+O ano de `dia_entrega` precisa ser o da `temporada` do pedido; senão, 400 no campo. No `PATCH`, a regra vale só quando o dia muda.
+
+### Pagamento em pedido salvo (`POST /api/pedidos/:id/pagamentos`)
+`chave_envio` é um UUID gerado pela tela ao começar o pagamento. A mesma chave de novo devolve **200** com o pedido atual, sem duplicar nem alterar, mesmo em envios simultâneos. Para saber o que foi gravado, a tela procura a chave em `pagamentos`. Se o pagamento dessa chave foi removido, 404; se a chave é de outro pedido, 400 em `chave_envio`.
 
 ### Preço do item
 - Se `preco_centavos` vier, vale o que veio (permite desconto).
@@ -121,6 +127,8 @@ Muda qualquer campo do pedido a qualquer momento, inclusive de volta para `null`
 Se `itens` vier, é a **lista completa**: com `id` altera, sem `id` cria, e o que faltar é removido. Em item com `id`, campo omitido também fica como está, **inclusive o preço**: se o recheio mudar, a tela sugere o preço novo e envia `preco_centavos`. O `status` dos itens mantidos não muda. Omitir `itens` não mexe neles. Cliente, `temporada`, pagamentos e `status` dos itens não mudam por aqui: se vierem, são ignorados, sem erro.
 
 Pagamento e status não alteram a `versao` do pedido.
+
+Um `PATCH` só com `versao` é aceito e apenas a incrementa. A tela usa isso, em pedidos e gastos, para saber se um envio sem resposta foi gravado.
 
 ### Status do ovo (`PATCH /api/itens/:id`)
 `status_anterior` é o status que a tela mostrava. Se o gravado não for ele, 409 `versao_desatualizada` e nada muda; a tela relê o pedido. Se o ovo já está no `status` pedido, 200. Sem `status_anterior`, vale o último envio.

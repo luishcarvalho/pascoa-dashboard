@@ -60,12 +60,10 @@ const CAIU = Symbol("sem conexão");
 const erro = (status, codigo, extra = {}) => ({ status, corpo: { erro: { codigo, mensagem: `Mensagem ${codigo}`, ...extra } } });
 const ok = (corpo, status = 200) => ({ status, corpo });
 
-function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, limiteMs = 1000 } = {}) {
+function ambiente(rotas = {}, { guarda = {}, sessao = guarda, relogio = { hoje: "2027-02-20", agora: 1e12 }, confirmar = () => true, limiteMs = 1000 } = {}) {
   const pedidos = [];
   let chaves = 0;
-  const armazem = {
-    getItem: k => guarda[k] ?? null, setItem: (k, v) => { guarda[k] = String(v); }, removeItem: k => { delete guarda[k]; },
-  };
+  const armazem = o => ({ getItem: k => o[k] ?? null, setItem: (k, v) => { o[k] = String(v); }, removeItem: k => { delete o[k]; } });
   const ctx = vm.createContext({
     console: { error() {} }, setTimeout, clearTimeout, crypto,
     fetch: async (url, { method, body }) => {
@@ -81,11 +79,11 @@ function ambiente(rotas = {}, { guarda = {}, confirmar = () => true, limiteMs = 
     },
   });
   vm.runInContext(FONTE, ctx);
-  ctx.opcoes = { guarda: armazem, confirmar, chave: () => `chave-${++chaves}`, hoje: () => "2027-02-20", limiteMs, esperaMs: 0 };
+  ctx.opcoes = { guarda: armazem(guarda), sessao: armazem(sessao), agora: () => relogio.agora, confirmar, chave: () => `chave-${++chaves}`, hoje: () => relogio.hoje, limiteMs, esperaMs: 0 };
   const cad = vm.runInContext("criarCadastro(opcoes)", ctx);
   const html = () => ctx.htmlTela(cad.estado, cad.itemOriginal);
   const escritas = () => pedidos.filter(p => !p.rota.startsWith("GET"));
-  return { ctx, cad, e: cad.estado, pedidos, escritas, guarda, html };
+  return { ctx, cad, e: cad.estado, pedidos, escritas, guarda, sessao, relogio, html };
 }
 
 /** Pedido novo completo de Ana, pronto para salvar. */
@@ -161,6 +159,7 @@ test("texto e link do WhatsApp", () => {
     "Chave Pix: pix@exemplo.com", "Ainda falta combinar: dia, turno"]) assert.ok(t.includes(trecho), trecho);
   assert.ok(!t.includes("nº"), "id interno não vai para o cliente");
   assert.ok(!ctx.textoWhatsApp(p, CATALOGO, null).includes("Pix"));
+  assert.ok(!ctx.textoWhatsApp({ ...p, observacao: "Anotação interna" }, CATALOGO, null).includes("Anotação interna"));
   p.faltante_centavos = 0;
   assert.ok(!ctx.textoWhatsApp(p, CATALOGO, "pix@exemplo.com").includes("Chave Pix"));
   assert.equal(ctx.linkWhatsApp("37900000001", "a & b\nç"), "https://wa.me/5537900000001?text=a%20%26%20b%0A%C3%A7");
@@ -501,7 +500,7 @@ test("pagamentos na edição: adiciona, remove e não toca na versão nem nas mu
   await a.cad.salvar();
   assert.ok(a.e.campos.pagamento, "pagamento pendente não some ao salvar");
   await a.cad.adicionarPagamento();
-  assert.deepEqual(a.escritas()[0].corpo, { valor_centavos: 3550, data: "2027-02-20", metodo: "Dinheiro", observacao: null });
+  assert.deepEqual(a.escritas()[0].corpo, { chave_envio: "chave-1", valor_centavos: 3550, data: "2027-02-20", metodo: "Dinheiro", observacao: null });
   assert.deepEqual(limpo(a.ctx.totaisDoForm(a.e.form, a.e.original)), { total: 14000, pago: 8550, faltante: 5450 });
   assert.equal(a.e.form.versao, 3);
   assert.equal(a.e.form.observacao, "Não salva ainda");
@@ -509,20 +508,417 @@ test("pagamentos na edição: adiciona, remove e não toca na versão nem nas mu
   assert.equal(a.e.original.pago_centavos, 3550);
 });
 
-test("pagamento com resposta perdida não é lançado duas vezes", async () => {
-  const novo = { id: 51, valor_centavos: 1000, data: "2027-02-20", metodo: "Pix", observacao: null };
-  const com = pedidoSalvo({ pagamentos: [...pedidoSalvo().pagamentos, novo] });
-  const a = await editando({
-    "GET pedidos/10": [ok({ pedido: pedidoSalvo() }), ok({ pedido: com })],
-    "POST pedidos/10/pagamentos": CAIU,
-  });
+/**
+ * O pedido 10 em memória, com as regras da API: versão, chave_envio dos pagamentos e ids dos ovos.
+ * `perder` é a lista do que fazer com cada escrita: "resposta" grava e perde a resposta; "envio" não grava.
+ */
+function servidor(perder = []) {
+  const s = { pedido: pedidoSalvo(), perder, removidas: new Set(), proximo: 500 };
+  const devolver = () => ok({ pedido: limpo(s.pedido) });
+  const mudar = m => { s.pedido = pedidoSalvo({ ...s.pedido, ...m }); };
+  const escrita = acao => corpo => {
+    const falha = s.perder.shift();
+    if (falha === "envio") return CAIU;
+    const r = acao(corpo);
+    return falha === "resposta" ? CAIU : r;
+  };
+  s.mudar = mudar;
+  s.pagar = (valor_centavos, chave_envio = null, metodo = "Pix") =>
+    mudar({ pagamentos: [...s.pedido.pagamentos, { id: s.proximo++, valor_centavos, data: "2027-02-20", metodo, observacao: null, chave_envio }] });
+  s.rotas = {
+    "GET pedidos/10": devolver,
+    "POST pedidos/10/pagamentos": escrita(c => {
+      assert.ok(c.chave_envio, "todo pagamento leva chave_envio");
+      if (s.removidas.has(c.chave_envio)) return erro(404, "nao_encontrado");
+      if (s.pedido.pagamentos.some(p => p.chave_envio === c.chave_envio)) return devolver();
+      s.pagar(c.valor_centavos, c.chave_envio, c.metodo);
+      return { ...devolver(), status: 201 };
+    }),
+    "DELETE pagamentos/50": () => { mudar({ pagamentos: s.pedido.pagamentos.filter(p => p.id !== 50) }); return devolver(); },
+    "PATCH pedidos/10": escrita(({ versao, itens, ...c }) => {
+      if (versao !== s.pedido.versao) return erro(409, "versao_desatualizada");
+      const novos = itens?.map(i => (i.id ? { ...s.pedido.itens.find(x => x.id === i.id), ...i } : { ...i, id: s.proximo++, status: "a_fazer" }));
+      mudar({ ...c, versao: versao + 1, ...(novos && { itens: novos.sort((a, b) => a.id - b.id) }) });
+      return devolver();
+    }),
+  };
+  return s;
+}
+
+/** Edição do pedido 10 com 35 reais preenchidos em "Outro valor". */
+async function pagando(s, opcoes) {
+  const a = await editando(s.rotas, opcoes);
   a.cad.escolherPagamento("tipo", "sinal");
-  a.cad.digitar("pagamento.valor", "10");
+  a.cad.digitar("pagamento.valor", "35");
+  return a;
+}
+
+test("pagamento com resposta perdida não é lançado duas vezes, com ou sem outra ação no meio", async () => {
+  for (const meio of [
+    () => {},
+    a => a.cad.removerPagamento(50), // atualiza a lista, já com o pagamento que se perdeu
+    a => a.cad.excluirPedido(), // idem; ela desiste de excluir
+    a => { a.cad.escolherPagamento("tipo", null); a.cad.escolherPagamento("tipo", "sinal"); },
+  ]) {
+    const s = servidor(["resposta"]);
+    const a = await pagando(s, { confirmar: m => !m.startsWith("Excluir") });
+    await a.cad.adicionarPagamento();
+    assert.equal(a.e.aviso.codigo, "sem_conexao");
+    await meio(a);
+    if (a.e.form.pagamento.tipo) await a.cad.adicionarPagamento();
+    assert.equal(s.pedido.pagamentos.filter(p => p.valor_centavos === 3500).length, 1, String(meio));
+    assert.equal(a.e.form.pagamento.tipo, null);
+    assert.equal(a.e.form.pagamento.incerto, false);
+    assert.equal(a.e.original.pago_centavos, s.pedido.pago_centavos);
+  }
+});
+
+test("pagamento: a chave fica no rascunho, serve ao reenvio e troca depois do sucesso", async () => {
+  const s = servidor(["envio"]);
+  const a = await pagando(s);
+  const chave = a.e.form.pagamento.chave;
+  assert.ok(chave);
+  assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.pagamento.chave, chave);
   await a.cad.adicionarPagamento();
+  const b = ambiente(s.rotas, { guarda: a.guarda });
+  await b.cad.carregarInicio();
+  await b.cad.adicionarPagamento();
+  assert.equal(b.escritas()[0].corpo.chave_envio, chave);
+  assert.equal(b.e.form.pagamento.chave, null);
+  b.cad.escolherPagamento("tipo", "sinal");
+  assert.ok(b.e.form.pagamento.chave);
+  b.cad.digitar("pagamento.valor", "35");
+  b.e.form.pagamento.chave = "outra-chave"; // o gerador simulado de `b` recomeça do 1
+  await b.cad.adicionarPagamento();
+  assert.equal(s.pedido.pagamentos.length, 3, "dois pagamentos iguais de propósito são dois");
+});
+
+test("pagamento mudado depois da resposta perdida: mostra o que foi gravado e não lança outro", async () => {
+  const s = servidor(["resposta"]);
+  const a = await pagando(s);
   await a.cad.adicionarPagamento();
-  assert.equal(a.escritas().length, 1);
-  assert.equal(a.e.original.pagamentos.length, 2);
+  a.cad.digitar("pagamento.valor", "40");
+  await a.cad.adicionarPagamento();
+  assert.deepEqual(s.pedido.pagamentos.map(p => p.valor_centavos), [5000, 3500]);
+  assert.equal(a.e.aviso.codigo, "pagamento_ja_gravado");
+  assert.match(a.e.aviso.mensagem, /R\$\s35,00/);
   assert.equal(a.e.form.pagamento.tipo, null);
+});
+
+test("pagamento removido depois da resposta perdida: só um novo toque lança outro", async () => {
+  const s = servidor(["resposta"]);
+  const a = await pagando(s);
+  await a.cad.adicionarPagamento();
+  s.removidas.add(a.e.form.pagamento.chave);
+  s.mudar({ pagamentos: s.pedido.pagamentos.slice(0, 1) });
+  await a.cad.adicionarPagamento();
+  assert.equal(a.e.aviso.codigo, "pagamento_removido");
+  assert.equal(s.pedido.pagamentos.length, 1);
+  await a.cad.adicionarPagamento();
+  assert.equal(s.pedido.pagamentos.length, 2);
+});
+
+test("toque duplo em Adicionar pagamento envia uma vez", async () => {
+  const s = servidor();
+  const a = await pagando(s);
+  await Promise.all([a.cad.adicionarPagamento(), a.cad.adicionarPagamento()]);
+  assert.equal(a.escritas().length, 1);
+});
+
+test("tudo que falta: usa o pedido relido e pede confirmação se o valor mudou", async () => {
+  const s = servidor();
+  const perguntas = [];
+  let aceita = false;
+  const a = await editando(s.rotas, { confirmar: m => { perguntas.push(m); return aceita; } });
+  s.pagar(3000);
+  a.cad.escolherPagamento("tipo", "total");
+  await a.cad.adicionarPagamento();
+  assert.equal(a.escritas().length, 0);
+  assert.match(perguntas[0], /Pago agora: R\$\s80,00\nFalta agora: R\$\s60,00/);
+  assert.equal(a.e.original.pago_centavos, 8000, "a tela já mostra o valor novo");
+  aceita = true;
+  s.pagar(1000);
+  await a.cad.adicionarPagamento();
+  assert.equal(a.escritas()[0].corpo.valor_centavos, 5000);
+  assert.equal(s.pedido.faltante_centavos, 0);
+  assert.equal(perguntas.length, 2);
+});
+
+test("tudo que falta: pedido já pago em outro aparelho não é cobrado de novo; sem mudança, não pergunta", async () => {
+  const s = servidor();
+  let perguntas = 0;
+  const a = await editando(s.rotas, { confirmar: () => { perguntas++; return true; } });
+  s.pagar(9000);
+  a.cad.escolherPagamento("tipo", "total");
+  await a.cad.adicionarPagamento();
+  assert.equal(a.escritas().length, 0);
+  assert.match(a.e.aviso.mensagem, /já está todo pago/);
+  assert.equal(a.e.form.pagamento.tipo, null);
+
+  const t = servidor(["resposta"]);
+  const b = await editando(t.rotas, { confirmar: () => { perguntas++; return true; } });
+  b.cad.escolherPagamento("tipo", "total");
+  await b.cad.adicionarPagamento();
+  await b.cad.adicionarPagamento();
+  assert.equal(b.escritas().length, 1, "o próprio pagamento, relido, conta como lançado");
+  assert.equal(b.e.aviso, null);
+  assert.equal(t.pedido.faltante_centavos, 0);
+  assert.equal(perguntas, 0);
+});
+
+test("tudo que falta não cobra ovo que ainda não foi salvo", async () => {
+  const s = servidor();
+  const a = await editando(s.rotas);
+  a.cad.duplicarItem(1);
+  a.cad.escolherPagamento("tipo", "total");
+  await a.cad.adicionarPagamento();
+  assert.equal(a.escritas().length, 0);
+  assert.match(a.html(), /data-erro="pagamentos\.0\.valor_centavos">[^<]*salve o pedido/);
+  a.cad.removerItem(a.e.form.itens[1].uid);
+  a.cad.digitar("observacao", "não altera o total");
+  await a.cad.adicionarPagamento();
+  assert.equal(a.escritas()[0].corpo.valor_centavos, 9000);
+});
+
+test("edição com resposta perdida: reconhece a própria alteração e grava só a diferença", async () => {
+  const s = servidor(["resposta"]);
+  const a = await editando(s.rotas);
+  a.cad.escolher("turno", "Noite");
+  a.cad.duplicarItem(1); // entra no meio da lista; na API, vai para o fim
+  await a.cad.salvar();
+  const novo = a.e.form.itens[1].uid;
+  a.cad.digitar("observacao", "Entregar no portão");
+  a.cad.mudarItem(novo, "docinho_id", 2);
+  // A aba recarrega no meio: o que foi enviado está no rascunho.
+  const b = ambiente(s.rotas, { guarda: a.guarda });
+  await b.cad.carregarInicio();
+  await b.cad.salvar();
+  assert.equal(b.e.tela, "salvo");
+  assert.deepEqual(b.escritas().at(-1).corpo, { versao: 4, observacao: "Entregar no portão", itens: [{ id: 100 }, { id: 500, docinho_id: 2 }, { id: 101 }] });
+  assert.deepEqual([s.pedido.turno, s.pedido.observacao, s.pedido.itens.length], ["Noite", "Entregar no portão", 3]);
+});
+
+test("edição com resposta perdida e desfeita na tela: o que gravou volta ao que ela vê", async () => {
+  const s = servidor(["resposta"]);
+  const a = await editando(s.rotas);
+  a.cad.escolher("turno", "Noite");
+  await a.cad.salvar();
+  a.cad.escolher("turno", "Tarde");
+  await a.cad.salvar();
+  assert.equal(a.e.tela, "salvo");
+  assert.equal(s.pedido.turno, "Tarde");
+});
+
+test("edição com resposta perdida e mudança de outra pessoa: o aviso continua e nada é gravado por cima", async () => {
+  for (const [falha, versao] of [["resposta", 5], ["envio", 4]]) {
+    const s = servidor([falha]);
+    const a = await editando(s.rotas);
+    a.cad.escolher("turno", "Noite");
+    await a.cad.salvar();
+    s.mudar({ cidade: "Outra Cidade", versao });
+    a.cad.digitar("observacao", "Minha");
+    await a.cad.salvar();
+    assert.equal(a.e.aviso.codigo, "versao_desatualizada", falha);
+    assert.equal(a.e.form.observacao, "Minha");
+    assert.equal(s.pedido.observacao, null);
+  }
+});
+
+test("retirada e volta para entrega não perde a taxa", async () => {
+  const s = servidor();
+  const a = await editando(s.rotas);
+  a.cad.escolher("modalidade", "retirada");
+  assert.equal(a.ctx.totaisDoForm(a.e.form, a.e.original).total, 13500);
+  a.cad.escolher("modalidade", "retirada");
+  a.cad.escolher("modalidade", "entrega");
+  assert.equal(a.e.form.taxa, "5,00");
+  await a.cad.salvar();
+  assert.equal(a.escritas().length, 0, "nada mudou");
+});
+
+test("outra data: o dia só muda quando ela escolher outro", async () => {
+  const s = servidor();
+  const a = await editando(s.rotas);
+  a.cad.outraData();
+  assert.match(a.html(), /type="date"[^>]*value="2027-03-26"/);
+  a.cad.digitar("dia_entrega", ""); // data digitada pela metade chega vazia
+  await a.cad.salvar();
+  assert.equal(a.escritas().length, 0);
+  await a.cad.abrir(10);
+  a.cad.outraData();
+  a.cad.digitar("dia_entrega", "2027-03-20");
+  await a.cad.salvar();
+  assert.deepEqual(a.escritas()[0].corpo, { versao: 3, dia_entrega: "2027-03-20" });
+});
+
+test("pedido de outra temporada usa o catálogo, os preços e os dias dela, também no rascunho", async () => {
+  const de2026 = { ...CATALOGO, temporada: 2026, data_pascoa: "2026-04-05", precos: [{ tipo_ovo: "Colher", faixa: "normal", preco_centavos: 6000 }] };
+  const rotas = {
+    "GET pedidos/10": ok({ pedido: pedidoSalvo({ temporada: 2026, dia_entrega: "2026-04-03" }) }), "GET catalogo?temporada=2026": ok(de2026),
+    "PATCH pedidos/10": ok({ pedido: pedidoSalvo({ temporada: 2026 }) }),
+  };
+  const a = await editando(rotas);
+  assert.equal(a.e.form.outra_data, false);
+  assert.match(a.html(), /aria-pressed="true">sex 03\/04/);
+  a.cad.adicionarItem();
+  for (const [c, v] of [["tipo_ovo", "Colher"], ["chocolate_id", 1], ["recheio_id", 1]]) a.cad.mudarItem(3, c, v);
+  assert.equal(a.e.form.itens[2].preco, "60,00");
+  const b = ambiente(rotas, { guarda: a.guarda });
+  await b.cad.carregarInicio();
+  assert.equal(b.e.catalogo.temporada, 2026);
+  b.cad.voltar();
+  assert.match(b.html(), /<h1>Pedidos 2027/);
+  b.cad.descartar();
+  b.cad.novo();
+  assert.equal(b.e.catalogo.temporada, 2027);
+});
+
+test("data do pagamento é a do dia em que ela escolhe o tipo; a digitada fica", async () => {
+  const a = await preparado();
+  a.relogio.hoje = "2027-02-23";
+  a.cad.escolherPagamento("tipo", "total");
+  assert.equal(a.e.form.pagamento.data, "2027-02-23");
+  a.cad.digitar("pagamento.data", "2027-02-01");
+  a.cad.escolherPagamento("tipo", "sinal");
+  assert.equal(a.e.form.pagamento.data, "2027-02-01");
+});
+
+test("resposta ao pedido novo é sempre conferida: aba duplicada não diz salvo com outro conteúdo", async () => {
+  let primeiro;
+  const rotas = { "POST pedidos": c => ok({ pedido: primeiro ??= gravado(c) }) };
+  const a = await preparado(rotas);
+  const b = ambiente(rotas, { guarda: { ...a.guarda } });
+  await b.cad.carregarInicio();
+  await a.cad.salvar();
+  assert.equal(a.e.tela, "salvo");
+  b.cad.duplicarItem(1);
+  await b.cad.salvar();
+  assert.equal(b.e.tela, "form");
+  assert.equal(b.e.aviso.codigo, "ja_gravado");
+  assert.equal(b.e.form.itens.length, 2);
+});
+
+// ── Rascunho no aparelho ──
+
+test("rascunho sobrevive a fechar a aba, vale 48 horas da última mudança e some ao salvar", async () => {
+  const H = 3600e3;
+  const a = await preparado({ "POST pedidos": c => ok({ pedido: gravado(c) }, 201) }, { sessao: {} });
+  a.relogio.agora += 40 * H;
+  a.cad.digitar("observacao", "última mudança");
+  const nova = async depois => {
+    const b = ambiente({}, { guarda: { ...a.guarda }, sessao: {}, relogio: { hoje: "2027-02-22", agora: a.relogio.agora + depois } });
+    await b.cad.carregarInicio();
+    return b;
+  };
+  assert.equal((await nova(47 * H)).e.form.observacao, "última mudança");
+  const vencido = await nova(49 * H);
+  assert.equal(vencido.e.form, null);
+  assert.equal(vencido.guarda.cadastro_rascunho, undefined);
+  await a.cad.salvar();
+  assert.equal(a.guarda.cadastro_rascunho, undefined);
+});
+
+test("rascunho vencido é apagado antes de qualquer resposta da API; o de gastos também", async () => {
+  const guarda = { cadastro_rascunho: JSON.stringify({ v: 1, em: 1, form: {} }), gastos_rascunho: JSON.stringify({ v: 1, em: 1, form: {} }) };
+  const a = ambiente({ "GET sessao": CAIU, "GET catalogo": CAIU }, { guarda, sessao: {} });
+  await a.cad.carregarInicio();
+  assert.deepEqual(guarda, {});
+});
+
+test("só ver um pedido não deixa dados dele guardados no aparelho; recarregar volta a ele", async () => {
+  const s = servidor();
+  const a = await editando(s.rotas, { sessao: {} });
+  assert.deepEqual(a.guarda, {});
+  s.pagar(1000);
+  const b = ambiente(s.rotas, { guarda: a.guarda, sessao: a.sessao });
+  await b.cad.carregarInicio();
+  assert.equal(b.e.form.pedido_id, 10);
+  assert.equal(b.e.original.pago_centavos, 6000, "lido de novo");
+});
+
+test("duas abas com o mesmo rascunho: a segunda a mexer é avisada e não grava por cima", async () => {
+  const a = await preparado({}, { sessao: {} });
+  const b = ambiente({}, { guarda: a.guarda, sessao: {} });
+  await b.cad.carregarInicio();
+  assert.equal(b.e.form.chave_envio, "chave-1");
+  b.cad.digitar("observacao", "da aba B");
+  a.cad.conferirAba(); // evento "storage"
+  assert.equal(a.e.outraAba, "mudou");
+  assert.match(a.html(), /data-acao="usarOutraAba"/);
+  a.cad.digitar("observacao", "da aba A");
+  assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.observacao, "da aba B");
+  assert.equal(a.e.form.observacao, "da aba A", "o que ela digitou continua na tela");
+  a.cad.descartar();
+  assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.observacao, "da aba B", "descartar aqui não apaga o da outra");
+
+  a.cad.novo();
+  a.cad.digitar("observacao", "outro pedido");
+  assert.equal(a.e.outraAba, "mudou");
+  a.cad.usarOutraAba();
+  assert.equal(a.e.form.observacao, "da aba B");
+  assert.equal(a.e.outraAba, null);
+  a.cad.digitar("observacao", "assumido pela A");
+  b.cad.conferirAba();
+  assert.equal(b.e.outraAba, "mudou");
+  b.cad.ficarComEste();
+  assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.observacao, "da aba B");
+});
+
+test("rascunho salvo em outra aba: esta avisa e não o ressuscita sozinha", async () => {
+  const a = await preparado({}, { sessao: {} });
+  const b = ambiente({ "POST pedidos": c => ok({ pedido: gravado(c) }, 201) }, { guarda: a.guarda, sessao: {} });
+  await b.cad.carregarInicio();
+  await b.cad.salvar();
+  a.cad.digitar("observacao", "aba esquecida");
+  assert.equal(a.e.outraAba, "sumiu");
+  assert.equal(a.guarda.cadastro_rascunho, undefined);
+  a.cad.usarOutraAba();
+  assert.equal(a.e.form, null);
+  assert.equal(a.e.tela, "lista");
+});
+
+test("tela Pedido salvo volta depois de recarregar a aba, e some ao sair dela", async () => {
+  const s = servidor();
+  const a = await editando(s.rotas, { sessao: {} });
+  a.cad.escolher("turno", "Noite");
+  await a.cad.salvar();
+  assert.deepEqual(a.guarda, {});
+  const b = ambiente(s.rotas, { guarda: a.guarda, sessao: a.sessao });
+  await b.cad.carregarInicio();
+  assert.equal(b.e.tela, "salvo");
+  assert.match(b.html(), /Confirmar no WhatsApp/);
+  b.cad.voltar();
+  const c = ambiente(s.rotas, { guarda: a.guarda, sessao: a.sessao });
+  await c.cad.carregarInicio();
+  assert.equal(c.e.tela, "lista");
+});
+
+test("voltar ao app recarrega a lista e não toca no formulário aberto", async () => {
+  const a = await editando();
+  const buscas = () => a.pedidos.filter(p => p.rota.startsWith("GET pedidos?")).length;
+  const antes = buscas();
+  a.cad.digitar("observacao", "digitando");
+  await a.cad.voltouAoApp();
+  assert.equal(a.e.form.observacao, "digitando");
+  assert.equal(a.e.tela, "form");
+  assert.equal(buscas(), antes);
+  a.cad.voltar();
+  const naLista = buscas();
+  await a.cad.voltouAoApp();
+  assert.equal(buscas(), naLista + 1);
+});
+
+test("lista: a resposta antiga não cobre a nova", async () => {
+  let soltar;
+  const a = ambiente();
+  await a.cad.carregarInicio();
+  const b = ambiente({ "GET pedidos?temporada=2027": [ok({ pedidos: [] }), () => new Promise(r => { soltar = () => r(ok({ pedidos: [] })); }), ok({ pedidos: [pedidoSalvo()] })] });
+  await b.cad.carregarInicio();
+  const antiga = b.cad.carregarLista();
+  await b.cad.carregarLista();
+  soltar();
+  await antiga;
+  assert.equal(b.e.pedidos.length, 1);
 });
 
 // ── Navegação e segurança ──
@@ -683,6 +1079,17 @@ test("excluir: versão antiga não pergunta nem apaga; 409 na hora avisa; 404 vo
   await c.cad.excluirPedido();
   assert.equal(c.e.tela, "lista");
   assert.ok(c.html().includes("já estava excluído"));
+});
+
+test("excluir depois de uma edição sem resposta: a própria alteração não conta como de outra pessoa", async () => {
+  const s = servidor(["resposta"]);
+  s.rotas["DELETE pedidos/10?versao=4"] = { status: 204 };
+  const a = await editando(s.rotas);
+  a.cad.escolher("turno", "Noite");
+  await a.cad.salvar();
+  await a.cad.excluirPedido();
+  assert.equal(a.escritas().at(-1).rota, "DELETE pedidos/10?versao=4");
+  assert.equal(a.e.tela, "lista");
 });
 
 // ── Opções inativas, menu e link direto ──
