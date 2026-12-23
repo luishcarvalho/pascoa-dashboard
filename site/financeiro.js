@@ -1,296 +1,121 @@
-// ── ESTADO (antes do initTheme para evitar temporal dead zone) ────────────────
-let finPayload      = null;
-let lastUpdatedIso  = null;
-let chartGastos     = null;
-let chartPagamentos = null;
-let chartMetodo     = null;
-let chartLoja       = null;
-let isLocked        = !window.isAuth?.();
+// Tela do financeiro. Carregar depois de comum.js. Contrato em docs/api.md.
+//
+//   1. Funções puras: dados → HTML; todo dado passa por escapeHtml()
+//   2. iniciar(): temporada, carga e erros
 
-// ── TEMA ──────────────────────────────────────────────────────────────────────
-(function initTheme() {
-  const btn   = document.getElementById("btnTheme");
-  const saved = localStorage.getItem("theme") || "dark";
-  function applyTheme(theme) {
-    document.documentElement.setAttribute("data-theme", theme);
-    btn.textContent = theme === "dark" ? "☾" : "☀";
-    localStorage.setItem("theme", theme);
-    rebuildCharts();
+const PRIMEIRA_TEMPORADA = 2024; // a mais antiga do histórico importado
+
+// ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
+
+const plural = (n, um, varios) => `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
+const porcento = n => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+
+function htmlTemporadas(recente, escolhida) {
+  let opcoes = "";
+  for (let ano = recente; ano >= PRIMEIRA_TEMPORADA; ano--) {
+    opcoes += `<option value="${ano}"${ano === escolhida ? " selected" : ""}>${ano}</option>`;
   }
-  applyTheme(saved);
-  btn.addEventListener("click", () => {
-    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
-  });
-})();
-
-// ── CONSTANTES ────────────────────────────────────────────────────────────────
-const DISPATCH_URL = "https://pascoa-dispatch.luis-h-carvalho.workers.dev/";
-const GITHUB_REPO  = "luishcarvalho/pascoa-dashboard";
-
-const PALETTE_GASTOS  = ["#e85d04", "#3a86ff", "#8338ec", "#06d6a0", "#ffbe0b", "#ef4444"];
-const PALETTE_PAGT    = ["#4ade80", "#f87171"];
-const PALETTE_METODO  = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4"];
-const PALETTE_LOJA    = ["#f97316", "#6366f1", "#14b8a6", "#ec4899", "#84cc16", "#facc15"];
-
-const statusEl = document.getElementById("status-fin");
-
-// ── HELPERS ───────────────────────────────────────────────────────────────────
-function getCSSVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-function setStatus(msg) { statusEl.textContent = msg; }
-function sleep(ms)      { return new Promise(res => setTimeout(res, ms)); }
-function pad2(n)        { return String(n).padStart(2, "0"); }
-
-function toBRDate(iso) {
-  if (!iso) return null;
-  const d = new Date(iso);
-  return new Date(d.getTime() - 3 * 60 * 60 * 1000);
-}
-function formatDateBR(iso) {
-  const br = toBRDate(iso);
-  if (!br) return "—";
-  return `${pad2(br.getUTCDate())}/${pad2(br.getUTCMonth() + 1)}/${br.getUTCFullYear()} · ${pad2(br.getUTCHours())}:${pad2(br.getUTCMinutes())}`;
-}
-function formatBRL(v) {
-  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(v || 0);
-}
-function formatPct(v) {
-  return `${(v || 0).toFixed(1).replace(".", ",")}%`;
-}
-function getBaseUrl() {
-  return document.querySelector("base")?.href ?? window.location.href.replace(/[^/]*$/, "");
+  return opcoes;
 }
 
-// ── UPDATE FLOW ───────────────────────────────────────────────────────────────
-async function waitForDeploy(dispatchedAt, onStatus, timeoutMs = 5 * 60 * 1000) {
-  const url   = `https://api.github.com/repos/${GITHUB_REPO}/actions/runs?per_page=10`;
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    await sleep(10000);
-    onStatus("Aguardando conclusão do workflow…");
-    try {
-      const res = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
-      if (!res.ok) continue;
-      const { workflow_runs } = await res.json();
-      const done = workflow_runs?.find(r =>
-        new Date(r.created_at).getTime() >= dispatchedAt - 30_000 &&
-        r.status === "completed" && r.conclusion === "success"
-      );
-      if (done) return true;
-    } catch (_) {}
-  }
-  return false;
+/** linhas: [{ nome, valor, detalhe }], com o valor em centavos. */
+function htmlLista(linhas, { barra = true, vazio = "Nada lançado." } = {}) {
+  if (!linhas.length) return `<p class="con-dica">${escapeHtml(vazio)}</p>`;
+  const maior = Math.max(...linhas.map(l => l.valor), 1);
+  return `<ul class="con-lista">${linhas.map(l => `<li>
+    <div class="con-linha"><span>${escapeHtml(l.nome ?? "Não informado")}</span><strong>${escapeHtml(reais(l.valor))}</strong></div>
+    ${l.detalhe ? `<small>${escapeHtml(l.detalhe)}</small>` : ""}
+    ${barra ? `<div class="con-barra" aria-hidden="true"><span style="width:${(l.valor / maior * 100).toFixed(1)}%"></span></div>` : ""}
+  </li>`).join("")}</ul>`;
 }
 
-function setButtonLoading(isLoading, label) {
-  const btn = document.getElementById("btnRefresh");
-  if (!btn) return;
-  if (!btn.dataset.originalText) btn.dataset.originalText = btn.textContent;
-  btn.disabled    = isLoading;
-  btn.classList.toggle("is-loading", isLoading);
-  btn.textContent = label || (isLoading ? "Atualizando…" : btn.dataset.originalText);
-  btn.setAttribute("aria-busy", isLoading ? "true" : "false");
-}
-
-document.getElementById("btnRefresh").addEventListener("click", async () => {
-  try {
-    const dispatchedAt = Date.now();
-    setStatus("Disparando atualização no servidor…");
-    setButtonLoading(true, "Disparando…");
-    const r = await fetch(DISPATCH_URL, { method: "POST", mode: "cors", cache: "no-store" });
-    if (!r.ok) throw new Error((await r.text()) || `HTTP ${r.status}`);
-    setButtonLoading(true, "Aguardando…");
-    const done = await waitForDeploy(dispatchedAt, msg => { setStatus(msg); setButtonLoading(true, "Aguardando…"); });
-    if (!done) throw new Error("Atualização demorou mais que o esperado.");
-    setStatus("Concluído. Recarregando…");
-    await sleep(2000);
-    window.location.reload();
-  } catch (e) {
-    console.error(e);
-    setStatus(`Erro: ${e.message}`);
-    setButtonLoading(false);
-  }
-});
-
-// ── KPI RENDER ────────────────────────────────────────────────────────────────
-function kpiCard(label, value, sub, colorClass, tooltip) {
-  const extra   = colorClass ? ` ${colorClass}` : "";
-  const tipAttr = tooltip ? ` data-tooltip="${tooltip}"` : "";
+function htmlFinanceiro(f) {
+  const numero = (nome, valor, dica = "") => `<div><dt>${escapeHtml(nome)}</dt>
+    <dd${valor < 0 ? ' class="negativo"' : ""}>${escapeHtml(reais(valor))}</dd>${dica && `<dd class="dica">${escapeHtml(dica)}</dd>`}</div>`;
+  const pedidos = f.por_dia.reduce((s, d) => s + d.pedidos, 0);
+  const aMais = f.recebido_centavos + f.a_receber_centavos - f.receita_centavos;
+  const dia = d => (d ? dataBr(d) : "Sem dia combinado");
   return `
-    <div class="kpi"${tipAttr}>
-      <div class="label">${label}</div>
-      <div class="value${extra}" style="font-size:22px">${value}</div>
-      ${sub ? `<div class="kpi-unit">${sub}</div>` : ""}
+    ${pedidos && !f.gastos_centavos ? `<p class="con-aviso">Nenhum gasto lançado em ${escapeHtml(f.temporada)}: caixa e lucro aparecem maiores do que são.</p>` : ""}
+    <dl class="con-numeros">
+      ${numero("Receita", f.receita_centavos, pedidos ? `${plural(pedidos, "pedido", "pedidos")}, média de ${reais(Math.round(f.receita_centavos / pedidos))}` : "")}
+      ${numero("Recebido", f.recebido_centavos, aMais > 0 ? `inclui ${reais(aMais)} pagos a mais` : "")}
+      ${numero("A receber", f.a_receber_centavos)}
+      ${numero("Gastos", f.gastos_centavos)}
+      ${numero("Caixa", f.caixa_centavos, "recebido − gastos")}
+      ${numero("Lucro previsto", f.lucro_previsto_centavos, f.receita_centavos > 0 ? `${porcento(f.lucro_previsto_centavos / f.receita_centavos)} da receita` : "")}
+    </dl>
+    <p class="fin-explica">Caixa é o dinheiro que já entrou menos os gastos; lucro previsto é o que sobra quando todos pagarem.</p>
+    <div class="con-grade">
+      <section class="fin-largo fin-devedores"><h2>Quem deve (${f.devedores.length})</h2>${htmlLista(
+        f.devedores.map(d => ({
+          nome: d.cliente ?? `Pedido ${d.pedido_id}`, valor: d.faltante_centavos,
+          detalhe: d.dia_entrega ? `Entrega ${dia(d.dia_entrega)}` : dia(null),
+        })), { barra: false, vazio: "Ninguém deve nada." })}</section>
+      <section><h2>Por dia de entrega</h2>${htmlLista(f.por_dia.map(d => ({
+        nome: dia(d.dia), valor: d.total_centavos,
+        detalhe: `${plural(d.pedidos, "pedido", "pedidos")}, ${plural(d.ovos, "ovo", "ovos")} · recebido ${reais(d.recebido_centavos)} · falta ${reais(d.faltante_centavos)}`,
+      })), { vazio: "Nenhum pedido." })}</section>
+      <section><h2>Por recheio</h2>${htmlLista(f.por_recheio.map(r => ({
+        nome: r.nome, valor: r.total_centavos, detalhe: plural(r.ovos, "ovo", "ovos"),
+      })), { vazio: "Nenhum pedido." })}<p class="con-dica">Sem a taxa de entrega. No meio a meio, metade para cada recheio.</p></section>
+      <section><h2>Por cidade</h2>${htmlLista(f.por_cidade.map(c => ({
+        nome: c.cidade, valor: c.total_centavos, detalhe: plural(c.pedidos, "pedido", "pedidos"),
+      })), { vazio: "Nenhum pedido." })}</section>
+      <section><h2>Recebido por método</h2>${htmlLista(f.por_metodo.map(m => ({
+        nome: m.metodo, valor: m.total_centavos })), { vazio: "Nenhum pagamento." })}</section>
+      <section><h2>Gastos por categoria</h2>${htmlLista(f.gastos_por_categoria.map(g => ({
+        nome: g.categoria, valor: g.total_centavos,
+        detalhe: f.gastos_centavos ? `${porcento(g.total_centavos / f.gastos_centavos)} dos gastos` : "",
+      })), { vazio: "Nenhum gasto." })}</section>
     </div>`;
 }
 
-const HIDDEN = "•••";
-const mask   = v => isLocked ? HIDDEN : v;
+// ── 2. PÁGINA ────────────────────────────────────────────────────────────────
 
-function renderKPIs(d) {
-  // ── Receita ────────────────────────────────────────────────────────────────
-  document.getElementById("kpi-receita").innerHTML =
-    kpiCard("Receita bruta", mask(formatBRL(d.receita_bruta))) +
-    kpiCard("Recebido", mask(formatBRL(d.recebido)), null, "kpi-value-green") +
-    kpiCard("A receber", mask(formatBRL(d.faltante)), null, "kpi-value-red") +
-    (d.n_pedidos
-      ? kpiCard("Pedidos", d.n_pedidos, d.ticket_medio ? `Ticket médio ${mask(formatBRL(d.ticket_medio))}` : "")
-      : "");
+function iniciar() {
+  const el = id => document.getElementById(id);
+  const seletor = el("escolha-temporada");
+  let ultima = 0;
 
-  // ── Saldo de caixa (investimento real) ─────────────────────────────────────
-  const saldo    = (d.recebido || 0) - (d.gastos_total || 0);
-  const roi      = d.gastos_total > 0 ? (d.lucro_bruto || 0) / d.gastos_total * 100 : 0;
-  const margem   = d.margem_lucro_pct || 0;
-  const saldoPos = saldo >= 0;
-  const lucroPos = (d.lucro_bruto || 0) >= 0;
-
-  document.getElementById("kpi-saldo").innerHTML =
-    kpiCard("Investimento total", mask(formatBRL(d.gastos_total)), "Tudo que foi comprado (inclui estoque)") +
-    kpiCard("Saldo disponível", mask(formatBRL(saldo)), "Recebido − Investimento total", saldoPos ? "kpi-value-green" : "kpi-value-red") +
-    kpiCard("Margem de lucro", mask(formatPct(margem)), "Lucro ÷ Receita bruta", lucroPos ? "kpi-value-green" : "kpi-value-red",
-      "De cada R$1 vendido, quanto sobra como lucro. Ex.: 38% significa que para cada R$100 em ovos vendidos, R$38 é lucro e R$62 é custo.") +
-    kpiCard("Retorno s/ investimento", mask(formatPct(roi)), "Lucro ÷ Investimento total", lucroPos ? "kpi-value-green" : "kpi-value-red",
-      "Para cada R$1 investido em materiais, quanto de lucro foi gerado. Ex.: 60% significa que para cada R$100 gastos, R$60 de lucro foi gerado.");
-}
-
-// ── TABLE DIAS ────────────────────────────────────────────────────────────────
-function renderTabelaDias(receita_por_dia) {
-  const el      = document.getElementById("tabelaDias");
-  const entries = Object.entries(receita_por_dia || {});
-  if (!entries.length) { el.innerHTML = "<p class='small'>Sem dados por dia.</p>"; return; }
-  const total = entries.reduce((s, [, v]) => s + v, 0);
-  const rows  = entries.map(([dia, val]) => {
-    const pct = total > 0 ? ((val / total) * 100).toFixed(1) : "0.0";
-    return `<tr><td>${dia}</td><td>${mask(formatBRL(val))}</td><td><span class="small">${pct}%</span></td></tr>`;
-  }).join("");
-  el.innerHTML = `
-    <table>
-      <tr><th>Dia de entrega</th><th>Receita</th><th>%</th></tr>
-      ${rows}
-      <tr><td><strong>Total</strong></td><td><strong>${mask(formatBRL(total))}</strong></td><td></td></tr>
-    </table>`;
-}
-
-// ── CHARTS ────────────────────────────────────────────────────────────────────
-function destroyCharts() {
-  if (chartGastos)     { chartGastos.destroy();     chartGastos     = null; }
-  if (chartPagamentos) { chartPagamentos.destroy();  chartPagamentos = null; }
-  if (chartMetodo)     { chartMetodo.destroy();      chartMetodo     = null; }
-  if (chartLoja)       { chartLoja.destroy();        chartLoja       = null; }
-}
-
-function buildDonutOptions(maskMoney = false) {
-  const textColor = getCSSVar("--text2");
-  return {
-    cutout: "65%",
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: {
-        position: "right",
-        align: "center",
-        labels: { color: textColor, font: { family: "'DM Mono', monospace", size: 11 }, padding: 12, boxWidth: 12, boxHeight: 12 },
-      },
-      tooltip: {
-        callbacks: {
-          label(ctx) {
-            const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
-            const pct   = total > 0 ? ((ctx.raw / total) * 100).toFixed(1) : "0.0";
-            const val   = (maskMoney && isLocked) ? HIDDEN : formatBRL(ctx.raw);
-            return ` ${val} (${pct}%)`;
-          },
-        },
-      },
-    },
-  };
-}
-
-function rebuildCharts() {
-  if (!finPayload) return;
-  destroyCharts();
-  const borderCol  = getCSSVar("--surface");
-  const optsLocked = buildDonutOptions(true);
-  const optsOpen   = buildDonutOptions(false);
-
-  const gastosPorCat = finPayload.gastos_por_categoria || {};
-  const gastosLabels = Object.keys(gastosPorCat);
-  const gastosValues = Object.values(gastosPorCat);
-  if (gastosLabels.length > 0) {
-    chartGastos = new Chart(document.getElementById("chartGastos"), {
-      type: "doughnut",
-      data: { labels: gastosLabels, datasets: [{ data: gastosValues, backgroundColor: PALETTE_GASTOS.slice(0, gastosLabels.length), borderColor: borderCol, borderWidth: 2, hoverOffset: 10 }] },
-      options: optsLocked,
-    });
+  async function carregar() {
+    const esta = ++ultima;
+    const ano = seletor.value;
+    el("situacao").textContent = "Carregando…";
+    el("conteudo").setAttribute("aria-busy", "true");
+    try {
+      const f = await api("GET", `financeiro${ano && `?temporada=${ano}`}`);
+      if (esta !== ultima) return; // a temporada mudou enquanto a resposta vinha
+      // Sem temporada no pedido, a API responde com a mais recente.
+      if (!ano) { seletor.innerHTML = htmlTemporadas(f.temporada, f.temporada); seletor.disabled = false; }
+      el("temporada").textContent = f.temporada;
+      el("conteudo").innerHTML = htmlFinanceiro(f);
+      el("situacao").textContent = "";
+    } catch (e) {
+      if (esta !== ultima) return;
+      // Sem os números antigos na tela: eles podem ser de outra temporada.
+      el("situacao").textContent = "";
+      el("conteudo").innerHTML = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
+        <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>`;
+    }
+    el("conteudo").removeAttribute("aria-busy");
   }
 
-  const recebido = finPayload.recebido || 0;
-  const faltante = finPayload.faltante || 0;
-  if (recebido > 0 || faltante > 0) {
-    chartPagamentos = new Chart(document.getElementById("chartPagamentos"), {
-      type: "doughnut",
-      data: { labels: ["Recebido", "A Receber"], datasets: [{ data: [recebido, faltante], backgroundColor: PALETTE_PAGT, borderColor: borderCol, borderWidth: 2, hoverOffset: 10 }] },
-      options: optsLocked,
-    });
-  }
-
-  const porMetodo  = finPayload.gastos_por_metodo || {};
-  const metLabels  = Object.keys(porMetodo);
-  const metValues  = Object.values(porMetodo);
-  if (metLabels.length > 0) {
-    chartMetodo = new Chart(document.getElementById("chartMetodo"), {
-      type: "doughnut",
-      data: { labels: metLabels, datasets: [{ data: metValues, backgroundColor: PALETTE_METODO.slice(0, metLabels.length), borderColor: borderCol, borderWidth: 2, hoverOffset: 10 }] },
-      options: optsLocked,
-    });
-  }
-
-  const porLoja    = finPayload.gastos_por_loja || {};
-  const lojaLabels = Object.keys(porLoja);
-  const lojaValues = Object.values(porLoja);
-  if (lojaLabels.length > 0) {
-    chartLoja = new Chart(document.getElementById("chartLoja"), {
-      type: "doughnut",
-      data: { labels: lojaLabels, datasets: [{ data: lojaValues, backgroundColor: PALETTE_LOJA.slice(0, lojaLabels.length), borderColor: borderCol, borderWidth: 2, hoverOffset: 10 }] },
-      options: optsLocked,
-    });
-  }
+  el("menu").innerHTML = menu("financeiro");
+  document.querySelector(".menu [aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
+  el("tema").addEventListener("click", () => {
+    const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", novo);
+    localStorage.setItem("theme", novo);
+  });
+  el("atualizar").addEventListener("click", carregar);
+  seletor.addEventListener("change", carregar);
+  el("conteudo").addEventListener("click", ev => {
+    const acao = ev.target.closest("[data-acao]")?.dataset.acao;
+    if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
+    if (acao === "tentar") carregar();
+  });
+  carregar();
 }
 
-// ── RENDER ────────────────────────────────────────────────────────────────────
-function renderView(data) {
-  finPayload = data;
-  renderKPIs(data);
-  renderTabelaDias(data.receita_por_dia || {});
-  rebuildCharts();
-}
-
-// ── INIT ──────────────────────────────────────────────────────────────────────
-async function loadFinanceiro() {
-  try {
-    setStatus("Carregando...");
-    const res = await fetch(`${getBaseUrl()}data/financeiro.json?t=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data     = await res.json();
-    lastUpdatedIso = data.last_updated_utc ?? null;
-    const el = document.getElementById("lastUpdated");
-    if (el) el.textContent = `Atualizado: ${formatDateBR(lastUpdatedIso)}`;
-    renderView(data);
-    setStatus("Atualizado ✔");
-  } catch (e) {
-    console.error(e);
-    setStatus(`Erro: ${e.message}`);
-  }
-}
-
-// Set initial locked state (window.isAuth is defined in auth.js, loaded first)
-document.querySelector(".page").classList.toggle("locked", isLocked);
-
-window.addEventListener("authchange", ({ detail: { authenticated } }) => {
-  isLocked = !authenticated;
-  document.querySelector(".page").classList.toggle("locked", isLocked);
-  if (finPayload) renderView(finPayload);
-});
-
-loadFinanceiro();
-setInterval(loadFinanceiro, 10 * 60 * 1000);
+if (typeof document !== "undefined") iniciar();
