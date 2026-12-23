@@ -2,245 +2,45 @@
 <html lang="pt-br">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Páscoa 2026 · Predição</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>Páscoa · Predição</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥚</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet">
-  <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||'dark')</script>
-  <base href="../">
-  <link rel="stylesheet" href="styles.css" />
+  <script>document.documentElement.setAttribute('data-theme',localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'))</script>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/metricas.css" />
+  <link rel="stylesheet" href="/predicao.css" />
 </head>
 <body>
-  <div class="page">
-
-    <header class="header">
-      <div class="header-left">
-        <h1>Dashboard · Predição</h1>
-        <p class="header-sub">Modelo bayesiano com dados históricos de 2024, 2025 e 2026</p>
-      </div>
-      <div class="actions">
-        <div class="header-auth" id="header-auth" style="display:none">
-          <div class="auth-input-wrap">
-            <input type="password" id="header-auth-input" placeholder="Senha" autocomplete="current-password" />
-            <span id="header-auth-msg" class="auth-msg"></span>
-          </div>
-          <button id="header-auth-btn">Desbloquear</button>
-          <span id="header-auth-icon">🔒</span>
-        </div>
-        <div class="actions-right">
-          <div class="actions-btns">
-            <button id="btnTheme" title="Alternar tema" aria-label="Alternar modo claro/escuro">☀</button>
-            <button id="btnRefresh">Atualizar agora</button>
-          </div>
-          <p class="header-ts" id="lastUpdated">—</p>
-        </div>
-      </div>
+  <div class="con">
+    <div id="menu"></div>
+    <header class="con-topo">
+      <h1>Predição <span id="temporada"></span></h1>
+      <button type="button" id="atualizar">Atualizar</button>
+      <button type="button" id="tema" class="icone" aria-label="Alternar tema claro ou escuro">◐</button>
     </header>
-
-    <nav class="tab-nav">
-      <a href="metricas/" class="tab-link">Métricas</a>
-      <a href="predicao/" class="tab-link tab-active">Predição</a>
-      <a href="rotas/" class="tab-link">Entregas</a>
-      <a href="financeiro/" class="tab-link">Financeiro</a>
-      <a href="pedidos/" class="tab-link">Pedidos</a>
-    </nav>
-
-    <div class="status-bar">
-      <span id="status-pred"></span>
-    </div>
-
-    <!-- CONTROLES -->
-    <p class="section-label">Configuração</p>
-    <div class="card controls-card">
-      <div class="control-row">
-        <label class="control-label" for="slider-n">Meta de ovos</label>
-        <div class="slider-wrap">
-          <input type="range" id="slider-n" min="0" max="300" step="10" value="150" />
-          <span class="slider-value"><span id="label-n">150</span> ovos</span>
-        </div>
+    <p id="situacao" class="con-situacao" role="status">Carregando…</p>
+    <div id="avisos"></div>
+    <form id="escolhas" class="con-filtros" hidden>
+      <label for="meta">Quantos ovos você espera vender no total?</label>
+      <div class="pre-meta">
+        <button type="button" data-passo="-10" aria-label="Diminuir 10 ovos">−</button>
+        <input id="meta" type="text" inputmode="numeric" autocomplete="off" maxlength="4" aria-describedby="nota-meta" />
+        <button type="button" data-passo="10" aria-label="Aumentar 10 ovos">+</button>
       </div>
-      <div class="control-row">
-        <label class="control-label" for="select-pct">Percentil</label>
-        <select id="select-pct">
-          <option value="p50">P50 — mediana</option>
-          <option value="p75">P75 — conservador</option>
-          <option value="p90" selected>P90 — seguro</option>
-          <option value="p95">P95 — muito seguro</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- KPI CARDS — RECHEIOS -->
-    <p class="section-label">Ingredientes principais · Recheios</p>
-    <div class="kpi-grid">
-      <div class="kpi">
-        <div class="label">Leite Condensado</div>
-        <div class="value" id="kpi-lc">—</div>
-        <div class="kpi-unit">caixas</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Creme de Leite</div>
-        <div class="value" id="kpi-cl">—</div>
-        <div class="kpi-unit">caixas</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Nutella</div>
-        <div class="value" id="kpi-nutella">—</div>
-        <div class="kpi-unit">gramas</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Chocolate em Pó</div>
-        <div class="value" id="kpi-chocpo">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-    </div>
-
-    <!-- KPI CARDS — DOCINHOS -->
-    <p class="section-label">Ingredientes principais · Docinhos</p>
-    <div class="kpi-grid">
-      <div class="kpi">
-        <div class="label">Leite Condensado</div>
-        <div class="value" id="kpi-doc-lc">—</div>
-        <div class="kpi-unit">caixas</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Margarina</div>
-        <div class="value" id="kpi-doc-margarina">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Chocolate em Pó</div>
-        <div class="value" id="kpi-doc-chocpo">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Leite em Pó</div>
-        <div class="value" id="kpi-doc-leitepo">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-    </div>
-
-    <!-- KPI CARDS — PANORAMA GERAL -->
-    <p class="section-label">Panorama geral <span class="section-hint">recheio + docinhos</span></p>
-    <div class="kpi-grid">
-      <div class="kpi">
-        <div class="label">Leite Condensado</div>
-        <div class="value" id="kpi-tot-lc">—</div>
-        <div class="kpi-unit">caixas</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Chocolate em Pó</div>
-        <div class="value" id="kpi-tot-chocpo">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Leite em Pó</div>
-        <div class="value" id="kpi-tot-leitepo">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Margarina</div>
-        <div class="value" id="kpi-tot-margarina">—</div>
-        <div class="kpi-unit">colheres</div>
-      </div>
-    </div>
-
-    <!-- TABELA DE INGREDIENTES — RECHEIOS -->
-    <p class="section-label">Todos os ingredientes · Recheios</p>
-    <div class="card">
-      <table>
-        <thead>
-          <tr>
-            <th>Ingrediente</th>
-            <th>Valor</th>
-            <th>Faixa P50 → P95</th>
-            <th>Incerteza</th>
-          </tr>
-        </thead>
-        <tbody id="ingr-tbody">
-          <tr><td colspan="4" class="small">Carregando…</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- TABELA DE INGREDIENTES — DOCINHOS -->
-    <p class="section-label">Todos os ingredientes · Docinhos</p>
-    <div class="card">
-      <table>
-        <thead>
-          <tr>
-            <th>Ingrediente</th>
-            <th>Valor</th>
-            <th>Faixa P50 → P95</th>
-            <th>Incerteza</th>
-          </tr>
-        </thead>
-        <tbody id="doc-tbody">
-          <tr><td colspan="4" class="small">Carregando…</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- RECEITAS A PRODUZIR -->
-    <p class="section-label">Receitas a produzir</p>
-    <div class="card">
-      <table>
-        <thead>
-          <tr>
-            <th>Receita</th>
-            <th>Recheios</th>
-            <th>Docinhos</th>
-            <th>Total</th>
-            <th>Incerteza</th>
-          </tr>
-        </thead>
-        <tbody id="receitas-tbody">
-          <tr><td colspan="5" class="small">Carregando…</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- TENDÊNCIA HISTÓRICA -->
-    <p class="section-label">Tendência histórica por recheio</p>
-    <div class="card">
-      <table>
-        <thead>
-          <tr>
-            <th>Recheio</th>
-            <th>2024</th>
-            <th>2025</th>
-            <th>2026</th>
-            <th>Tendência</th>
-          </tr>
-        </thead>
-        <tbody id="hist-tbody">
-          <tr><td colspan="5" class="small">Carregando…</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <footer class="site-footer">
-      <span class="footer-name">Luís Henrique S. de Carvalho</span>
-      <div class="footer-links">
-        <a href="mailto:luishenriquescarvalho@gmail.com" title="E-mail">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-          luishenriquescarvalho@gmail.com
-        </a>
-        <a href="https://www.linkedin.com/in/luishcarvalho/" target="_blank" rel="noopener" title="LinkedIn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect x="2" y="9" width="4" height="12"/><circle cx="4" cy="4" r="2"/></svg>
-          luishcarvalho
-        </a>
-        <a href="https://github.com/luishcarvalho" target="_blank" rel="noopener" title="GitHub">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
-          luishcarvalho
-        </a>
-      </div>
-    </footer>
+      <p id="nota-meta" class="con-dica" role="status"></p>
+      <fieldset class="pre-seguranca">
+        <legend>Quanta segurança na compra?</legend>
+        <div id="niveis"></div>
+      </fieldset>
+    </form>
+    <main id="conteudo"></main>
   </div>
-
-  <script src="auth.js"></script>
-  <script src="predicao.js"></script>
+  <noscript>Ative o JavaScript para ver esta tela.</noscript>
+  <script src="/comum.js"></script>
+  <script src="/predicao.js"></script>
 </body>
 </html>
