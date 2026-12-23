@@ -5,6 +5,7 @@
 | `migrations/0001_esquema.sql` | Tabelas, índices e views |
 | `migrations/0002_catalogo.sql` | Catálogo: recheios, docinhos, receitas, consumo por ovo, preços |
 | `migrations/0003_chave_envio.sql` | Chave que impede gravar o mesmo pedido duas vezes |
+| `migrations/0004_itens_autoincrement.sql` | Id de item apagado nunca volta a ser usado |
 | `seed_dev.sql` | Dados fictícios (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
 | `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
 | `validar.py` | Confere totais, paridade com o dashboard antigo e integridade do catálogo |
@@ -31,6 +32,6 @@ wrangler d1 execute pascoa --local --file _import/carga.sql
 python db/validar.py            # ou --remote
 ```
 
-Para mudar o catálogo, crie uma migração nova (`0003_...sql`); as já aplicadas não devem ser editadas.
+Para mudar o catálogo, crie uma migração nova (`0005_...sql`); as já aplicadas não devem ser editadas.
 
 > `_import/` e `_backup_2026/` contêm dados pessoais de clientes e estão no `.gitignore`.
