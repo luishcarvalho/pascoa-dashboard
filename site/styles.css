@@ -131,6 +131,17 @@ select {
 .topo h1:first-child { margin-left: 8px; }
 .topo .icone { border-color: transparent; background: transparent; }
 
+/* Site de teste: a faixa fica dentro da barra, e a medida maior ajusta o que se prende abaixo dela */
+.teste { --faixa: 26px; --topo: 82px; }
+.teste .topo { padding-top: calc(var(--faixa) + env(safe-area-inset-top)); }
+.teste .topo::before {
+  content: "SITE DE TESTE · dados inventados"; position: absolute; inset: 0 0 auto;
+  height: calc(var(--faixa) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top);
+  display: flex; align-items: center; justify-content: center;
+  background: #f5b301; color: #1c1a16; font-size: 13px; font-weight: 600; letter-spacing: 0.04em;
+}
+.teste .gaveta-topo { min-height: 56px; }
+
 /* ── GAVETA DO MENU ───────────────────────────────────────────────────── */
 .gaveta {
   position: fixed; inset: 0 auto 0 0; margin: 0;

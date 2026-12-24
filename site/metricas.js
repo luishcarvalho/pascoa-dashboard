@@ -68,7 +68,7 @@ function htmlLista(linhas, texto) {
 const htmlDias = (dias, escolhido) =>
   htmlEscolhaDia({ dias: dias.map(d => ({ dia: d.dia, quantidade: d.ovos })), escolhido, unidade: ["ovo", "ovos"], todos: true });
 
-/** `filtro` ({ dia, status }) só destaca o dia escolhido: os números já vêm filtrados da API. */
+/** `filtro` ({ temporada, dia, status }): os números já vêm filtrados da API. `temporada` só vem preenchida se for passada. */
 function htmlMetricas(m, filtro = {}) {
   if (!m.total_ovos) return `<p class="con-aviso">Nenhum ovo com estes filtros.</p>`;
   const receitas = categoria => m.receitas.filter(l => (l.categoria === "docinho") === (categoria === "docinho"));
@@ -84,9 +84,10 @@ function htmlMetricas(m, filtro = {}) {
       htmlCartaoGrafico("Docinhos", htmlSimples("Docinho", m.docinhos)) +
       htmlCartaoGrafico("Chocolates", htmlPorTipo("Chocolate", m.chocolates)) +
       htmlCartaoGrafico("Cascas", htmlSimples("Casca", m.cascas)), "duas")}
-    ${htmlBloco("O que fazer e comprar", "Para os ovos acima, sempre arredondado para cima. Não desconta o que já foi comprado.",
-      `${m.regras_assumidas > 0 ? `<p class="con-aviso inteiro"><strong>Confira antes de comprar:</strong> parte das contas usa receitas a confirmar (${plural(m.regras_assumidas, "regra", "regras")}). <a href="/parametros">Conferir em Parâmetros</a></p>` : ""}` +
-      htmlCartaoGrafico("Receitas a fazer", grupo("Recheios", receitas("recheio")) + grupo("Docinhos", receitas("docinho"))) +
+    ${htmlBloco(filtro.temporada ? "Receitas e ingredientes" : "O que fazer e comprar", filtro.temporada ? "Para os ovos acima, com as receitas de hoje. Não é o que foi comprado na época."
+      : "Para os ovos acima, sempre arredondado para cima. Não desconta o que já foi comprado.",
+      `${m.regras_assumidas > 0 && !filtro.temporada ? `<p class="con-aviso inteiro"><strong>Confira antes de comprar:</strong> parte das contas usa receitas a confirmar (${plural(m.regras_assumidas, "regra", "regras")}). <a href="/parametros">Conferir em Parâmetros</a></p>` : ""}` +
+      htmlCartaoGrafico(filtro.temporada ? "Receitas" : "Receitas a fazer", grupo("Recheios", receitas("recheio")) + grupo("Docinhos", receitas("docinho"))) +
       htmlCartaoGrafico("Ingredientes", htmlIngredientes(m.ingredientes, linhas => htmlLista(linhas, l => comUnidade(l.quantidade, l.unidade)))), "um-dois")}`;
 }
 
@@ -97,9 +98,12 @@ function iniciar() {
   const botoes = [...document.querySelectorAll("[data-status]")];
   const url = new URLSearchParams(location.search);
   const filtro = {
+    temporada: "", // vazia é a mais recente
     dia: /^(sem|\d{4}-\d{2}-\d{2})$/.test(url.get("dia")) ? url.get("dia") : "",
     status: url.get("status") in NOME_STATUS ? url.get("status") : "",
   };
+  const seletor = el("escolha-temporada");
+  let recente = null; // ano da temporada mais recente
   let ultima = 0;
   let dias = null; // últimos dias recebidos; o botão mostra a escolha antes de a resposta chegar
   let mostrado = null; // { consulta, html, hora } dos números na tela
@@ -113,8 +117,10 @@ function iniciar() {
   async function carregar() {
     const esta = ++ultima;
     const consulta = new URLSearchParams(Object.entries(filtro).filter(([, v]) => v)).toString();
-    // O filtro fica no endereço para sobreviver ao recarregar e ao login.
-    history.replaceState(null, "", location.pathname + (consulta && `?${consulta}`));
+    // O filtro fica no endereço para sobreviver ao recarregar e ao login. A temporada passada não fica: a tela sempre
+    // abre na atual, como o Financeiro, e o dia dela não serviria.
+    const noEndereco = filtro.temporada ? new URLSearchParams(filtro.status && { status: filtro.status }).toString() : consulta;
+    history.replaceState(null, "", location.pathname + (noEndereco && `?${noEndereco}`));
     for (const b of botoes) b.setAttribute("aria-pressed", String(b.dataset.status === filtro.status));
     if (dias) desenharDia();
     el("situacao").textContent = "Carregando…";
@@ -122,6 +128,7 @@ function iniciar() {
     try {
       const m = await apiComPrazo(LIMITE_MS, "GET", `metricas${consulta && `?${consulta}`}`);
       if (esta !== ultima) return; // o filtro mudou enquanto a resposta vinha
+      if (!recente) { recente = m.temporada; seletor.innerHTML = htmlTemporadas(recente, recente); seletor.disabled = false; }
       el("temporada").textContent = m.temporada;
       dias = m.dias;
       desenharDia();
@@ -143,6 +150,13 @@ function iniciar() {
   el("menu").innerHTML = menu("metricas");
   el("atualizar").innerHTML = icone("atualizar");
   el("atualizar").addEventListener("click", carregar);
+  seletor.addEventListener("change", () => {
+    // O dia é de uma temporada só; o botão volta com os dias da nova.
+    Object.assign(filtro, { temporada: Number(seletor.value) === recente ? "" : seletor.value, dia: "" });
+    dias = null;
+    el("campo-dia").innerHTML = '<button type="button" id="dia" class="escolha-dia" disabled>Todos os dias</button>';
+    carregar();
+  });
   el("campo-dia").addEventListener("escolher-dia", ev => { filtro.dia = ev.detail; carregar(); });
   for (const b of botoes) b.addEventListener("click", () => { filtro.status = b.dataset.status; carregar(); });
   el("conteudo").addEventListener("click", ev => {

@@ -3,21 +3,12 @@
 //   1. Funções puras: dados → HTML; todo dado passa por escapeHtml()
 //   2. iniciar(): temporada, carga e erros
 
-const PRIMEIRA_TEMPORADA = 2024; // a mais antiga do histórico importado
 const LIMITE_MS = 20000;
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
 
 const plural = (n, um, varios) => `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
 const porcento = n => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
-
-function htmlTemporadas(recente, escolhida) {
-  let opcoes = "";
-  for (let ano = recente; ano >= PRIMEIRA_TEMPORADA; ano--) {
-    opcoes += `<option value="${ano}"${ano === escolhida ? " selected" : ""}>${ano}</option>`;
-  }
-  return opcoes;
-}
 
 const LINHAS_A_VISTA = 6;
 const nomeDoDia = d => (d ? dataBr(d) : "Sem dia combinado");
