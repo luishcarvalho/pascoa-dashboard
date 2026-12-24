@@ -240,10 +240,10 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
 ```
 Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com entrega a partir de hoje (`America/Sao_Paulo`); se não houver, o último. `dia=sem` traz as entregas sem dia. `origem` vem das variáveis `ORIGEM_LAT` e `ORIGEM_LON` do ambiente, ou `null`; nunca fica no código. `prontos` conta ovos `feito` ou `entregue`. Ordem: turno (Manhã, Tarde, Noite, sem turno), cidade, id.
 
-### `GET /api/predicao?temporada=`
-Último registro da tabela `predicoes` → `{ "predicao": { "temporada", "calculado_em", "versao_modelo", "dados": {...} } }`, ou `{ "predicao": null }` se ainda não houver. `dados` é o JSON gravado pelo modelo.
+### `GET /api/predicao`
+Tudo o que o cálculo da predição precisa → `{ "entrada": { "temporada", "ovos", "escolhas", "opcoes", "consumo", "usado", "ingredientes", "receitas" } }`. São só contagens por ano e as regras do catálogo: nenhum nome de cliente, telefone, endereço, observação, data ou id de pedido. `temporada` é a mais recente. `ovos` vazio quer dizer que não há base para calcular.
 
-`dados` vem de `scripts/predicao.py` (`npm run predicao`, no banco fictício):
+A conta é feita no aparelho, em segundo plano, por `site/predicao_calculo.js`, sempre com os pedidos do momento. Nada é gravado; a tabela `predicoes` não é mais usada. O resultado:
 ```json
 {
   "vendidos": 6,
@@ -260,7 +260,7 @@ Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com ent
 ```
 - `metas` vai de 0 a 300, de 10 em 10. Cada lista `p50`…`p95` tem um valor por meta, na mesma ordem, para o **total** (vendidos + ovos que faltam). Meta menor que `vendidos` vale `vendidos`.
 - `p90` = em 90% das simulações o gasto ficou até esse valor. Vale para cada item sozinho, não para todos juntos.
-- `vendido` é o consumo exato dos ovos já vendidos na hora do cálculo. Quantidades não são arredondadas para compra. Itens que nunca aparecem ficam fora.
+- `vendido` é o consumo exato dos ovos já vendidos. Quantidades não são arredondadas para compra. Itens que nunca aparecem ficam fora.
 - `historico` traz os anos anteriores usados. `peso_ano` é quanto cada ano para trás multiplica o peso das contagens.
 - `backtest` tem uma linha por peso e ano testado: cada ano previsto só com os anteriores. `cobertura` é a parte dos `itens` cujo gasto real ficou até o percentil; `erro` é a média usada para escolher o peso (menor é melhor). Vazio se não houver dois anos encerrados com 30 ovos ou mais.
 

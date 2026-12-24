@@ -26,8 +26,13 @@ function abrirPagina(tela, responder, { search = "" } = {}) {
     visibilityState: "visible", activeElement: null, documentElement: no(),
     getElementById: id => (nos[id] ??= no()), querySelector: no, querySelectorAll: () => [],
   });
+  // A conta da predição não roda aqui: o Worker devolve o que vier em `resultado`, ou falha se não vier.
+  class Worker {
+    terminate() {}
+    postMessage(entrada) { chamadas.push("(conta)"); setTimeout(() => (entrada.resultado ? this.onmessage({ data: entrada.resultado }) : this.onerror({}))); }
+  }
   vm.runInNewContext(`${fonte("comum.js")}\n${fonte(`${tela}.js`)}`, {
-    document, window, console: { error() {} }, setTimeout, clearTimeout, AbortController, URLSearchParams,
+    document, window, console: { error() {} }, setTimeout, clearTimeout, AbortController, URLSearchParams, Worker,
     location: { search, pathname: `/${tela}`, reload() {} }, history: { replaceState() {} }, localStorage: {},
     fetch: async (url, opcoes) => {
       chamadas.push(url.replace("/api/", ""));

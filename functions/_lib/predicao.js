@@ -1,7 +1,6 @@
--- predicao_entrada.sql — tudo o que scripts/predicao.py precisa, numa linha com um JSON.
--- Só contagens por ano: nada de nome, telefone, endereço, observação, data ou id de pedido.
--- Uso: npm run predicao (banco fictício local).
-
+// Tudo o que o cálculo da predição (site/predicao_calculo.js) precisa, numa linha com um JSON.
+// Só contagens por ano: nada de nome, telefone, endereço, observação, data ou id de pedido.
+export const SQL_ENTRADA = `
 WITH
 tipos (tipo_ovo) AS (VALUES ('Colher'), ('Trufado')),
 alvo_temporada AS (SELECT MAX(ano) AS ano FROM temporadas),
@@ -64,4 +63,8 @@ SELECT json_object(
                      FROM (SELECT * FROM ingredientes ORDER BY id)),
   'receitas', (SELECT json_group_array(json_object('id', id, 'nome', nome, 'categoria', categoria))
                  FROM (SELECT * FROM receitas ORDER BY id))
-) AS entrada;
+) AS entrada`;
+
+export async function lerEntrada(db) {
+  return JSON.parse(await db.prepare(SQL_ENTRADA).first("entrada"));
+}

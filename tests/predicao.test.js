@@ -7,7 +7,7 @@ import * as rota from "../functions/api/predicao.js";
 
 const fonte = nome => readFileSync(new URL(`../site/${nome}`, import.meta.url), "utf8");
 const tela = vm.runInNewContext(`${fonte("comum.js")}\n${fonte("predicao.js")}
-  ({ compra, acharMeta, avisoDeMudanca, htmlAvisos, htmlPredicao, htmlNiveis, metaInicial, momentoBr })`, {});
+  ({ compra, acharMeta, htmlPredicao, htmlNiveis, metaInicial })`, {});
 
 const linha = (nome, unidade, vendido, valores) =>
   ({ nome, unidade, vendido, p50: valores, p75: valores, p90: valores.map(v => v * 2), p95: valores.map(v => v * 3) });
@@ -19,20 +19,65 @@ const DADOS = {
   backtest: [{ peso_ano: 1, temporada: 2026, ovos: 23, itens: 10, erro: 1, cobertura: { p50: 0, p75: 0, p90: 0, p95: 0 } },
     { peso_ano: 0.5, temporada: 2026, ovos: 23, itens: 10, erro: 0.5, cobertura: { p50: 0.5, p75: 0.7, p90: 0.9, p95: 1 } }],
 };
-const metricas = (total, lc = 4.1) => ({ total_ovos: total, ingredientes: [{ nome: "Leite Condensado", quantidade: lc }] });
 
-test("API: sem predição, a mais recente da temporada e login", async () => {
+const calculo = vm.runInNewContext(`${fonte("predicao_calculo.js")}\n({ calcularPredicao, percentis, criarSorteio, gama, acumular, repartir, escolher })`, {});
+
+test("API: entrega só contagens, sem pedido excluído, e exige login", async () => {
   const env = criarEnv();
-  const pedir = consulta => chamar(env, rota, "GET", `/api/predicao${consulta}`);
-  assert.deepEqual((await pedir("")).corpo, { predicao: null });
-  env.DB.sqlite.exec(`INSERT INTO predicoes (temporada, calculado_em, versao_modelo, payload) VALUES
-    (2027, '2027-02-01T10:00:00.000Z', '2.0', '{"vendidos":1}'), (2027, '2027-02-02T10:00:00.000Z', '2.0', '{"vendidos":2}'),
-    (2026, '2026-02-01T10:00:00.000Z', '2.0', '{"vendidos":3}')`);
-  assert.deepEqual((await pedir("")).corpo, { predicao: {
-    temporada: 2027, calculado_em: "2027-02-02T10:00:00.000Z", versao_modelo: "2.0", dados: { vendidos: 2 } } });
-  assert.equal((await pedir("?temporada=2026")).corpo.predicao.dados.vendidos, 3);
-  assert.equal((await pedir("?temporada=1999")).status, 400);
+  env.DB.sqlite.exec("UPDATE pedidos SET excluido_em = '2027-01-01'");
+  const pedir = () => chamar(env, rota, "GET", "/api/predicao");
+  const { entrada } = (await pedir()).corpo;
+  assert.deepEqual(Object.keys(entrada).sort(), ["consumo", "escolhas", "ingredientes", "opcoes", "ovos", "receitas", "temporada", "usado"]);
+  assert.deepEqual([entrada.temporada, entrada.ovos], [2027, []]);
+  env.DB.sqlite.exec(`INSERT INTO pedidos (id, temporada, observacao) VALUES (901, 2027, 'segredo'), (902, 2027, NULL);
+    INSERT INTO itens (pedido_id, tipo_ovo, chocolate_id, recheio_id) VALUES (901, 'Colher', 1, 1), (902, 'Colher', 1, 1);
+    UPDATE pedidos SET excluido_em = '2027-01-01' WHERE id = 902;`);
+  const { corpo } = await pedir();
+  assert.deepEqual(corpo.entrada.ovos, [{ temporada: 2027, tipo_ovo: "Colher", quantidade: 1 }]);
+  assert.doesNotMatch(JSON.stringify(corpo), /segredo/);
   assert.equal((await chamar({ ...env, DEV_EMAIL: undefined }, rota, "GET", "/api/predicao")).status, 401);
+});
+
+// A comparação com o modelo de referência, em Python, está em tests/test_predicao.py.
+test("cálculo: mesma entrada, mesmo resultado; para se as regras divergirem do banco", async () => {
+  const { entrada } = (await chamar(criarEnv(), rota, "GET", "/api/predicao")).corpo;
+  const r = calculo.calcularPredicao(entrada);
+  assert.equal(r.vendidos, entrada.ovos.filter(o => o.temporada === 2027).reduce((s, o) => s + o.quantidade, 0));
+  assert.equal(JSON.stringify(r), JSON.stringify(calculo.calcularPredicao(entrada)));
+  entrada.usado[0].quantidade *= 2;
+  assert.throws(() => calculo.calcularPredicao(entrada), /não bate com as views/);
+});
+
+test("sorteios: percentil interpolado e gama com média e variância certas", () => {
+  assert.deepEqual([...calculo.percentis(Float64Array.from([4, 1, 3, 2]))], [2.5, 3.25, 3.7, 3.8499999999999996]);
+  const sorteio = calculo.criarSorteio(1), n = 100_000;
+  for (const alfa of [0.1, 1, 7]) {
+    let soma = 0, quadrados = 0;
+    for (let i = 0; i < n; i++) { const v = calculo.gama(sorteio, alfa); soma += v; quadrados += v * v; }
+    const media = soma / n;
+    assert.ok(Math.abs(media / alfa - 1) < 0.05, `média ${media}`);
+    assert.ok(Math.abs((quadrados / n - media ** 2) / alfa - 1) < 0.1, `variância com alfa ${alfa}`);
+  }
+});
+
+test("sorteios: repartir de uma vez dá o mesmo que um por um, e sempre soma n", () => {
+  const sorteio = calculo.criarSorteio(2), p = [0.6, 0, 0.3, 0.1], acumulada = calculo.acumular(p), vezes = 20_000;
+  for (const n of [7, 120, 1300]) {
+    const soma = [0, 0, 0, 0], quadrados = [0, 0, 0, 0];
+    for (let v = 0; v < vezes; v++) {
+      let total = 0;
+      calculo.repartir(sorteio, n, acumulada, (i, q) => { total += q; soma[i] += q; quadrados[i] += q * q; });
+      assert.equal(total, n);
+    }
+    p.forEach((chance, i) => {
+      const media = soma[i] / vezes, variancia = quadrados[i] / vezes - media ** 2;
+      assert.ok(Math.abs(media - n * chance) <= 0.03 * n * chance, `média ${media}, n ${n}`);
+      assert.ok(Math.abs(variancia - n * chance * (1 - chance)) <= 0.06 * n * chance * (1 - chance), `variância ${variancia}, n ${n}`);
+    });
+  }
+  const vistos = [0, 0, 0, 0];
+  for (let v = 0; v < vezes; v++) vistos[calculo.escolher(sorteio, acumulada)]++;
+  p.forEach((chance, i) => assert.ok(Math.abs(vistos[i] / vezes - chance) < 0.015));
 });
 
 test("compra sempre para cima, em unidades inteiras", () => {
@@ -64,22 +109,11 @@ test("a segurança escolhida muda a lista", () => {
   assert.match(tela.htmlNiveis("p90"), /value="p90" checked/);
 });
 
-test("avisa quando os pedidos mudaram depois do cálculo", () => {
-  assert.equal(tela.avisoDeMudanca(DADOS, metricas(12)), "");
-  assert.equal(tela.avisoDeMudanca(DADOS, metricas(13)), "Entrou 1 ovo depois deste cálculo.");
-  assert.equal(tela.avisoDeMudanca(DADOS, metricas(15)), "Entraram 3 ovos depois deste cálculo.");
-  assert.equal(tela.avisoDeMudanca(DADOS, metricas(11)), "Saiu 1 ovo depois deste cálculo.");
-  assert.match(tela.avisoDeMudanca(DADOS, metricas(12, 5)), /mudou depois/);
-  assert.equal(tela.htmlAvisos(DADOS, metricas(12)), "");
-  assert.match(tela.htmlAvisos(DADOS, null), /Não deu para conferir/);
-});
-
-test("nomes são escapados e a hora é a de Brasília", () => {
+test("nomes são escapados", () => {
   const mau = "<img src=x onerror=alert(1)>";
   const html = tela.htmlPredicao({ ...DADOS, ingredientes: [linha(mau, mau, 1, [1, 1, 2, 3])],
     receitas: [linha(mau, undefined, 1, [1, 1, 2, 3])], historico: [{ temporada: mau, ovos: 1 }],
     backtest: DADOS.backtest.map(t => ({ ...t, temporada: mau })) }, 20, "p90");
   assert.ok(html.includes("&lt;img"));
   assert.ok(!html.includes("<img"));
-  assert.equal(tela.momentoBr("2027-02-02T01:30:00.000Z"), "01/02 às 22:30");
 });

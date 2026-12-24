@@ -1,4 +1,5 @@
 // Tela de predição: quanto comprar para uma meta de ovos. Carregar depois de comum.js. Contrato em docs/api.md.
+// A conta é feita no próprio aparelho, em segundo plano, por predicao_calculo.js.
 //
 //   1. Funções puras: contas e HTML; todo dado passa por escapeHtml()
 //   2. iniciar(): escolhas, carga e erros
@@ -37,23 +38,6 @@ function acharMeta(dados, meta) {
   }
   if (i < 0) return { i: dados.metas.length - 1, total: Math.max(maior, dados.vendidos), nota: `O cálculo só vai até ${ovos(maior)}: a conta usa esse total.` };
   return { i, total: dados.metas[i], nota: dados.metas[i] === meta ? "" : `A conta é feita de 10 em 10: usando ${ovos(dados.metas[i])}.` };
-}
-
-/** O que mudou nos pedidos desde o cálculo, ou "" se nada. */
-function avisoDeMudanca(dados, metricas) {
-  const diferenca = metricas.total_ovos - dados.vendidos;
-  if (diferenca > 0) return `${diferenca === 1 ? "Entrou 1 ovo" : `Entraram ${ovos(diferenca)}`} depois deste cálculo.`;
-  if (diferenca < 0) return `${diferenca === -1 ? "Saiu 1 ovo" : `Saíram ${ovos(-diferenca)}`} depois deste cálculo.`;
-  const vendido = new Map(dados.ingredientes.map(l => [l.nome, l.vendido]));
-  const mudou = metricas.ingredientes.some(l => Math.abs(l.quantidade - (vendido.get(l.nome) ?? 0)) > 1e-3)
-    || dados.ingredientes.some(l => l.vendido > 0 && !metricas.ingredientes.some(m => m.nome === l.nome));
-  return mudou ? "Algum pedido ou receita mudou depois deste cálculo." : "";
-}
-
-function htmlAvisos(dados, metricas) {
-  if (!metricas) return `<p class="con-aviso">Não deu para conferir se há pedidos mais novos que este cálculo.</p>`;
-  const texto = avisoDeMudanca(dados, metricas);
-  return texto && `<p class="con-aviso"><strong>${escapeHtml(texto)}</strong> A lista abaixo ainda não considera isso. Peça um novo cálculo antes de comprar.</p>`;
 }
 
 function htmlNiveis(escolhido) {
@@ -96,16 +80,8 @@ function htmlPredicao(dados, meta, nivel) {
     ${htmlConfianca(dados)}`;
 }
 
-const HTML_VAZIO = `<p class="con-aviso"><strong>Ainda não há cálculo para esta temporada.</strong><br>
-  Quando ele for feito, a lista de compras aparece aqui. Enquanto isso, a tela <a href="/metricas">Métricas</a> mostra o que os ovos já vendidos gastam.</p>`;
-
-/** Momento UTC do banco → "22/12 às 14:30", no horário de Brasília. */
-function momentoBr(iso) {
-  const partes = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
-    .formatToParts(new Date(iso));
-  const p = tipo => partes.find(x => x.type === tipo).value;
-  return `${p("day")}/${p("month")} às ${p("hour")}:${p("minute")}`;
-}
+const HTML_VAZIO = `<p class="con-aviso"><strong>Ainda não há nenhum ovo cadastrado.</strong><br>
+  A conta precisa de pedidos, desta temporada ou das anteriores.</p>`;
 
 /** Sem meta escolhida: o total do último ano, ou o já vendido, na dezena de cima. */
 function metaInicial(dados) {
@@ -115,6 +91,16 @@ function metaInicial(dados) {
 
 // ── 2. PÁGINA ────────────────────────────────────────────────────────────────
 
+/** Entrada da API → resultado, sem travar a tela. */
+function calcular(entrada) {
+  return new Promise((pronto, falhou) => {
+    const conta = new Worker("/predicao_calculo.js");
+    conta.onmessage = ev => { conta.terminate(); pronto(ev.data); };
+    conta.onerror = () => { conta.terminate(); falhou(new Error("Não deu para fazer a conta.")); };
+    conta.postMessage(entrada);
+  });
+}
+
 function iniciar() {
   const el = id => document.getElementById(id);
   const url = new URLSearchParams(location.search);
@@ -122,7 +108,8 @@ function iniciar() {
   let meta = /^\d{1,4}$/.test(url.get("meta")) ? Number(url.get("meta")) : null;
   let dados = null;
   let ultima = 0;
-  let situacao = "", avisos = ""; // da última leitura que deu certo
+  let situacao = ""; // da última leitura que deu certo
+  let calculada = ""; // entrada do resultado na tela: sem mudança nos pedidos, não refaz a conta
 
   function mostrar() {
     // As escolhas ficam no endereço para sobreviver ao recarregar e ao login.
@@ -138,17 +125,21 @@ function iniciar() {
     el("situacao").textContent = "Carregando…";
     el("conteudo").setAttribute("aria-busy", "true");
     try {
-      // Sem as métricas a lista ainda serve; só falta o aviso de pedidos novos.
-      const [{ predicao }, metricas] = await Promise.all([
-        apiComPrazo(LIMITE_MS, "GET", "predicao"), apiComPrazo(LIMITE_MS, "GET", "metricas").catch(e => { if (e.codigo === "nao_autenticado") throw e; return null; })]);
+      const { entrada } = await apiComPrazo(LIMITE_MS, "GET", "predicao");
       if (esta !== ultima) return;
-      dados = predicao?.dados ?? null;
-      el("temporada").textContent = predicao?.temporada ?? metricas?.temporada ?? "";
+      const texto = JSON.stringify(entrada);
+      if (texto !== calculada) {
+        el("situacao").textContent = "Calculando… pode levar alguns segundos.";
+        const resultado = entrada.ovos.length ? await calcular(entrada) : null;
+        if (esta !== ultima) return;
+        dados = resultado;
+        calculada = texto;
+      }
+      el("temporada").textContent = entrada.temporada;
       el("escolhas").hidden = !dados;
-      situacao = `${dados ? `Calculado em ${momentoBr(predicao.calculado_em)} · conferido` : "Conferido"} às ${horaCurta()}`;
-      avisos = dados ? htmlAvisos(dados, metricas) : "";
+      situacao = `Conferido às ${horaCurta()}`;
       el("situacao").textContent = situacao;
-      el("avisos").innerHTML = avisos;
+      el("avisos").innerHTML = "";
       if (dados) {
         meta ??= metaInicial(dados);
         if (document.activeElement !== el("meta")) el("meta").value = meta; // não apaga o que está sendo digitado
@@ -162,7 +153,7 @@ function iniciar() {
         <button type="button" data-acao="${e.codigo === "nao_autenticado" ? "entrar" : "tentar"}">${e.codigo === "nao_autenticado" ? "Entrar" : "Tentar de novo"}</button></div>`;
       // Com um cálculo já na tela, ele continua, com a hora em que foi conferido.
       el("situacao").textContent = dados ? situacao : "";
-      el("avisos").innerHTML = dados ? erro + avisos : "";
+      el("avisos").innerHTML = dados ? erro : "";
       if (!dados) { el("escolhas").hidden = true; el("conteudo").innerHTML = erro; }
     }
     el("conteudo").removeAttribute("aria-busy");

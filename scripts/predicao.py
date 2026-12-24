@@ -1,11 +1,10 @@
 """
 predicao.py — quanto comprar de cada ingrediente para uma meta de ovos.
 
-Uso (npm run predicao faz tudo no banco fictício):
-    python scripts/predicao.py --entrada X.json --saida Y.sql
+O site não usa este arquivo: a tela Predição faz a conta com site/predicao_calculo.js. Esta é a versão de
+referência, em numpy; tests/test_predicao.py confere que as duas dão o mesmo resultado. Mudou uma, mude a outra.
 
-Entrada: resultado de db/predicao_entrada.sql (JSON do wrangler). Saída: um INSERT em predicoes.
-O formato gravado está em docs/api.md. Sem rede e sem acesso ao banco.
+Entrada: o JSON de functions/_lib/predicao.js. Saída: o resultado descrito em docs/api.md.
 
 Modelo
   - Ovo já vendido entra com o consumo exato, calculado pelo banco. Só se sorteia o que falta para a meta.
@@ -20,13 +19,10 @@ Modelo
   - O total de vendas não é previsto. A meta é de quem usa.
 """
 
-import argparse
-import json
 from collections import defaultdict
 
 import numpy as np
 
-VERSAO = "2.0"
 SEMENTE = 42
 SIMULACOES = 10_000
 METAS = list(range(0, 301, 10))
@@ -34,7 +30,6 @@ PERCENTIS = [50, 75, 90, 95]
 PESOS_ANO = [1.0, 0.5, 0.25, 0.1]
 PESO_PADRAO = 0.5        # sem anos suficientes para o backtest
 MINIMO_OVOS = 30         # um ano com menos ovos que isso não serve para medir acerto
-LIMITE_SQL = 100_000     # tamanho máximo de um comando no D1, em bytes
 
 
 def preparar(dados):
@@ -175,7 +170,7 @@ def escolher_peso(modelo, temporada):
 
 
 def calcular(dados):
-    """O campo `dados` da API, descrito em docs/api.md."""
+    """O resultado mostrado na tela, descrito em docs/api.md."""
     modelo = preparar(dados)
     if not modelo["ovos"]:
         raise ValueError("Não há nenhum ovo no banco para servir de base.")
@@ -210,31 +205,3 @@ def calcular(dados):
         "peso_ano": peso_ano,
         "backtest": testes,
     }
-
-
-def comando_sql(temporada, resultado):
-    texto = json.dumps(resultado, ensure_ascii=False, separators=(",", ":")).replace("'", "''")
-    sql = (f"INSERT INTO predicoes (temporada, versao_modelo, payload)\n"
-           f"VALUES ({int(temporada)}, '{VERSAO}', '{texto}');\n")
-    if len(sql.encode()) > LIMITE_SQL:
-        raise ValueError("A predição passou do tamanho que o D1 aceita num comando.")
-    return sql
-
-
-def main():
-    argumentos = argparse.ArgumentParser(description="Predição de ingredientes.")
-    argumentos.add_argument("--entrada", required=True)
-    argumentos.add_argument("--saida", required=True)
-    args = argumentos.parse_args()
-
-    with open(args.entrada, encoding="utf-8") as f:
-        dados = json.loads(json.load(f)[0]["results"][0]["entrada"])
-    resultado = calcular(dados)
-    with open(args.saida, "w", encoding="utf-8", newline="\n") as f:
-        f.write(comando_sql(dados["temporada"], resultado))
-    print(f"Temporada {dados['temporada']}: {resultado['vendidos']} ovos vendidos, "
-          f"peso por ano {resultado['peso_ano']}, {len(resultado['backtest'])} testes no histórico.")
-
-
-if __name__ == "__main__":
-    main()

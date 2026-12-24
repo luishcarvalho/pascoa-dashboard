@@ -12,7 +12,7 @@ const METRICAS = {
   temporada: 2027, dias: [], total_ovos: 93, total_pedidos: 1, status: [], tipos: [], recheios: [], chocolates: [],
   cascas: [], docinhos: [], receitas: [], ingredientes: [], regras_assumidas: 0,
 };
-const PREDICAO = { predicao: { temporada: 2027, calculado_em: "2027-02-02T10:00:00.000Z", dados: {
+const PREDICAO = { entrada: { temporada: 2027, ovos: [{ temporada: 2027, tipo_ovo: "Colher", quantidade: 93 }], resultado: {
   vendidos: 93, metas: [0, 100], ingredientes: [], receitas: [], historico: [], peso_ano: 1, backtest: [] } } };
 const RESPOSTAS = {
   financeiro: FINANCEIRO, metricas: METRICAS, predicao: PREDICAO, pedidos: { pedidos: [] },
@@ -93,4 +93,34 @@ test("predição: voltar ao app não apaga a meta que está sendo digitada", asy
   p.el("meta").value = "";
   await p.voltarAoApp();
   assert.equal(p.el("meta").value, "");
+});
+
+test("predição: refaz a conta só quando os pedidos mudam", async () => {
+  let resposta = PREDICAO;
+  const p = abrirPagina("predicao", () => resposta);
+  const contas = () => p.chamadas.filter(c => c === "(conta)").length;
+  await p.pronto();
+  await p.voltarAoApp();
+  assert.equal(contas(), 1);
+  resposta = { entrada: { ...PREDICAO.entrada, ovos: [{ temporada: 2027, tipo_ovo: "Colher", quantidade: 94 }], resultado: { ...PREDICAO.entrada.resultado, vendidos: 94 } } };
+  await p.voltarAoApp();
+  assert.equal(contas(), 2);
+  assert.match(p.el("conteudo").innerHTML, /94/);
+});
+
+test("predição: conta que falha mantém o resultado anterior e tenta de novo; sem ovos, explica", async () => {
+  let resposta = PREDICAO;
+  const p = abrirPagina("predicao", () => resposta);
+  await p.pronto();
+  resposta = { entrada: { ...PREDICAO.entrada, temporada: 2028, resultado: undefined } };
+  for (let i = 0; i < 2; i++) {
+    await p.voltarAoApp();
+    assert.match(p.el("avisos").innerHTML, /Não deu para fazer a conta.*data-acao="tentar"/s);
+    assert.match(p.el("conteudo").innerHTML, /93/);
+  }
+  assert.equal(p.chamadas.filter(c => c === "(conta)").length, 3);
+  resposta = { entrada: { temporada: 2027, ovos: [] } };
+  await p.voltarAoApp();
+  assert.match(p.el("conteudo").innerHTML, /nenhum ovo cadastrado/);
+  assert.equal(p.el("escolhas").hidden, true);
 });
