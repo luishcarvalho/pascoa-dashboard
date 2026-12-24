@@ -29,7 +29,7 @@ export async function onRequestGet({ request, env }) {
   const dia = pedido === "sem" ? null : escolhido ?? diaPadrao(dias);
 
   const { results: entregas } = await db.prepare(`
-    SELECT p.id AS pedido_id, c.nome AS cliente, c.telefone, p.turno, p.endereco_entrega, p.cidade, p.lat, p.lon,
+    SELECT p.id AS pedido_id, p.numero, c.nome AS cliente, c.telefone, p.turno, p.endereco_entrega, p.cidade, p.lat, p.lon,
            (SELECT COUNT(*) FROM itens i WHERE i.pedido_id = p.id) AS ovos,
            (SELECT COUNT(*) FROM itens i WHERE i.pedido_id = p.id AND i.status IN ('feito', 'entregue')) AS prontos,
            (SELECT COUNT(*) FROM itens i WHERE i.pedido_id = p.id AND i.status = 'entregue') AS entregues,

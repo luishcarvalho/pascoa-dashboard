@@ -15,7 +15,7 @@ test("entregas do dia no formato do contrato, sem as retiradas", async () => {
     dias: [{ dia: "2027-03-26", entregas: 1 }, { dia: "2027-03-28", entregas: 1 }, { dia: null, entregas: 1 }],
     origem: null,
     entregas: [{
-      pedido_id: 1, cliente: "Ana Exemplo", telefone: "37900000001", turno: "Tarde",
+      pedido_id: 1, numero: 1, cliente: "Ana Exemplo", telefone: "37900000001", turno: "Tarde",
       endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste", lat: null, lon: null,
       ovos: 2, prontos: 1, entregues: 0, faltante_centavos: 10500, observacao: null,
     }],

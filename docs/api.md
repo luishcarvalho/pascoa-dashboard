@@ -24,7 +24,7 @@ As telas e a API seguem este documento. Mudou aqui, muda nos dois lados.
 | 500 | `erro_interno` | Sem detalhes na resposta |
 
 ### Edição simultânea
-Clientes, pedidos e gastos têm `versao`. Quem altera ou exclui manda a `versao` que leu. Se não for a atual, a resposta é 409 e **nada** é gravado.
+Clientes, pedidos, gastos e parâmetros têm `versao`. Quem altera ou exclui manda a `versao` que leu. Se não for a atual, a resposta é 409 e **nada** é gravado.
 
 ## Sessão e catálogo (prontos)
 
@@ -38,10 +38,39 @@ Clientes, pedidos e gastos têm `versao`. Quem altera ou exclui manda a `versao`
   "cascas":     [{ "id": 1, "nome": "Lisa" }],
   "recheios":   [{ "id": 1, "nome": "Brigadeiro", "faixa": "normal", "infantil": 0 }],
   "docinhos":   [{ "id": 1, "nome": "Ninho" }],
-  "precos":     [{ "tipo_ovo": "Colher", "faixa": "normal", "preco_centavos": 7000 }]
+  "precos":     [{ "tipo_ovo": "Colher", "faixa": "normal", "preco_centavos": 7000 }],
+  "taxa_entrega_centavos": 800, "sinal_percentual": 50
 }
 ```
+`taxa_entrega_centavos` (ou `null`) e `sinal_percentual` são só sugestões para a tela preencher o pedido novo: a API não os aplica sozinha.
+
 Essas listas trazem só opções ativas, em ordem de exibição. `inativos` traz, por lista, o `id` e o `nome` das que saíram do catálogo, para mostrar pedidos antigos: `{ "chocolates": [{ "id": 3, "nome": "Preto" }], "cascas": [], "recheios": [...], "docinhos": [...] }`. `precos` pode vir vazio, se a temporada ainda não tem preço.
+
+## Parâmetros
+
+`GET /api/parametros?temporada=` traz tudo o que a tela Parâmetros edita. `PATCH /api/parametros` responde no mesmo formato, já atualizado.
+```json
+{
+  "temporada": 2027, "versao": 1, "alterado_em": null,
+  "taxa_entrega_centavos": null, "sinal_percentual": 50,
+  "precos": [{ "tipo_ovo": "Colher", "faixa": "normal", "preco_centavos": 7500 }],
+  "ingredientes": [{ "id": 1, "nome": "Leite Condensado", "unidade": "lata" }],
+  "receitas": [{
+    "id": 1, "nome": "Recheio de Brigadeiro", "categoria": "recheio", "rendimento_unidades": null,
+    "ingredientes": [{ "ingrediente_id": 1, "quantidade": 1 }],
+    "rende": { "Colher": 3, "Trufado": 4 }, "recheios": [1, 2, 7], "confirmado": 0
+  }],
+  "consumo": [{ "id": 21, "alvo": "docinho", "alvo_id": 1, "tipo_ovo": null, "receita_id": 6, "ingrediente_id": null, "quantidade": 7, "confirmado": 1 }],
+  "recheios": [{ "id": 1, "nome": "Brigadeiro", "ativo": 1, "faixa": "normal" }],
+  "chocolates": [{ "id": 1, "nome": "Blend", "ativo": 1 }], "cascas": [], "docinhos": []
+}
+```
+- `rende` é quantos ovos uma receita faz. Docinho tem `rendimento_unidades` no lugar. `consumo` é a quantidade em **um** ovo; se vier de receita de docinho, em unidades.
+- **PATCH:** `versao` obrigatória e só o que muda: `taxa_entrega_centavos`, `sinal_percentual` (1 a 100), `precos`, `recheios` (`ativo`, `faixa`), `chocolates`, `cascas` e `docinhos` (`ativo`), `receitas` (`rende`, `rendimento_unidades` e `ingredientes`, este sempre a lista completa) e `consumo` (`quantidade`). `temporada` vale para preços, taxa e sinal; o resto é comum a todos os anos.
+- `confirmado: 0` é valor provisório. Receita ou consumo enviado, mesmo igual, passa a confirmado.
+- Precisa sobrar ao menos um recheio, um chocolate e uma casca com `ativo: 1`.
+- A `versao` é uma só para tudo. Os erros usam caminhos com o id: `receitas.1.rende.Colher`, `precos.Colher.normal`, `consumo.21`.
+- Pedidos já salvos mantêm o preço. As contas de ingredientes usam os valores atuais, inclusive nas temporadas antigas.
 
 ## Clientes
 
@@ -63,7 +92,7 @@ Mudar `endereco` ou `cidade` apaga as coordenadas do cliente.
 Objeto **pedido**:
 ```json
 {
-  "id": 1, "temporada": 2027, "versao": 1,
+  "id": 1, "numero": 1, "temporada": 2027, "versao": 1,
   "cliente": { "id": 1, "nome": "...", "telefone": "..." },
   "data_pedido": "2027-02-15", "dia_entrega": "2027-03-26", "turno": "Tarde",
   "modalidade": "entrega", "endereco_entrega": "...", "cidade": "...",
@@ -78,7 +107,7 @@ Objeto **pedido**:
   "pendencias": []
 }
 ```
-`cliente` é `null` no histórico anônimo. Os totais vêm da view `v_pedidos_saldo`. A `chave_envio` do pagamento é `null` nos importados e nos criados junto com o pedido.
+`numero` é o que as telas mostram: o banco numera os pedidos a partir de 1 em cada temporada, não muda depois e não reaproveita o de um pedido excluído. O `id` só serve para os endereços da API. `cliente` é `null` no histórico anônimo. Os totais vêm da view `v_pedidos_saldo`. A `chave_envio` do pagamento é `null` nos importados e nos criados junto com o pedido.
 
 ### Pedido incompleto
 O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado depois. `dia_entrega`, `turno` e `endereco_entrega` aceitam `null`, que a tela mostra como **"a combinar"**.
@@ -102,7 +131,7 @@ Mesmos campos do objeto, sem `id`, `versao`, totais e `status`, mais:
 - **Cliente:** `cliente_id` de um existente **ou** `cliente: { nome, telefone, ... }` para criar junto. Exatamente um dos dois.
 - **`itens`:** ao menos um. **`pagamentos`:** opcional.
 
-Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id` e `recheio_id`. O resto pode ser combinado depois. Quando omitidos ou `null`:
+Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id`, `casca_id` e `recheio_id`. Ovo antigo gravado sem um deles pode ser alterado e continuar sem. O resto pode ser combinado depois. Quando omitidos ou `null`:
 - `data_pedido` vale hoje em `America/Sao_Paulo`;
 - `taxa_entrega_centavos` vale 0;
 - `infantil` segue o recheio: 1 se alguma das metades for infantil;
@@ -187,7 +216,7 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
   "por_recheio": [{ "nome": "Brigadeiro", "ovos": 1.5, "total_centavos": 0 }],
   "por_metodo":  [{ "metodo": "Pix", "total_centavos": 0 }],
   "gastos_por_categoria": [{ "categoria": "Embalagem", "total_centavos": 0 }],
-  "devedores":   [{ "pedido_id": 1, "cliente": "Ana Exemplo", "dia_entrega": "2027-03-26", "faltante_centavos": 0 }]
+  "devedores":   [{ "pedido_id": 1, "numero": 1, "cliente": "Ana Exemplo", "dia_entrega": "2027-03-26", "faltante_centavos": 0 }]
 }
 ```
 - `receita` é o total dos pedidos, com a taxa de entrega. `caixa` = recebido − gastos. `lucro_previsto` = receita − gastos.
@@ -203,7 +232,7 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
   "dias": [{ "dia": "2027-03-26", "entregas": 1 }],
   "origem": { "lat": -19.0, "lon": -45.0 },
   "entregas": [{
-    "pedido_id": 1, "cliente": "Ana Exemplo", "telefone": "37900000001", "turno": "Tarde",
+    "pedido_id": 1, "numero": 1, "cliente": "Ana Exemplo", "telefone": "37900000001", "turno": "Tarde",
     "endereco_entrega": "Rua Fictícia 10", "cidade": "Cidade Teste", "lat": null, "lon": null,
     "ovos": 2, "prontos": 1, "entregues": 0, "faltante_centavos": 10500, "observacao": null
   }]

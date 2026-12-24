@@ -20,14 +20,308 @@ function dataBr(iso) {
   return `${semana} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
-/** Menu das telas. menu("pedidos") devolve o HTML com a tela atual marcada. */
+/** Etiqueta com o número do pedido, igual em todas as telas. */
+const etiquetaPedido = numero => (numero ? `<span class="numero-pedido" title="Pedido ${escapeHtml(numero)}">${escapeHtml(numero)}</span>` : "");
+
+// Telas na ordem da gaveta: [endereço, nome, desenho]. Desenhos em traço, numa grade de 24 × 24.
+const TELAS = [
+  ["Dia a dia", [
+    ["cadastro", "Pedidos", '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h4"/>'],
+    ["pedidos", "Produção", '<path d="M12 3c-3.5 0-6.5 5-6.5 10a6.5 6.5 0 0 0 13 0C18.5 8 15.5 3 12 3z"/><path d="M6 11l3 2 3-2 3 2 3-2"/>'],
+    ["rotas", "Entregas", '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'],
+  ]],
+  ["Números", [
+    ["metricas", "Métricas", '<path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>'],
+    ["financeiro", "Financeiro", '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/>'],
+    ["gastos", "Gastos", '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'],
+    ["predicao", "Predição", '<path d="M4 17l5-5 4 3 7-8M15 7h5v5"/>'],
+  ]],
+];
+// Fica no pé da gaveta, separada das telas do dia a dia.
+const TELA_PARAMETROS = ["parametros", "Parâmetros", '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'];
+const DESENHOS = {
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  fechar: '<path d="M6 6l12 12M18 6L6 18"/>',
+  voltar: '<path d="M15 5l-7 7 7 7"/>',
+  atualizar: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>',
+  imprimir: '<path d="M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z"/>',
+  calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
+  avancar: '<path d="M9 5l7 7-7 7"/>',
+  tema: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
+};
+const desenho = traco => `<svg class="desenho" viewBox="0 0 24 24" aria-hidden="true">${traco}</svg>`;
+const icone = nome => desenho(DESENHOS[nome]);
+
+/** Botão do topo que abre a gaveta com as telas. `atual` é o endereço da tela aberta: menu("pedidos"). */
 function menu(atual) {
-  const telas = [
-    ["cadastro", "Cadastro"], ["pedidos", "Produção"], ["rotas", "Entregas"], ["metricas", "Métricas"],
-    ["financeiro", "Financeiro"], ["gastos", "Gastos"], ["predicao", "Predição"],
-  ];
-  return `<nav class="menu" aria-label="Telas">${telas.map(([url, nome]) =>
-    `<a href="/${url}"${url === atual ? ' aria-current="page"' : ""}>${nome}</a>`).join("")}</nav>`;
+  return `<button type="button" id="btn-menu" class="icone" data-menu="${escapeHtml(atual)}" aria-haspopup="dialog" aria-label="Abrir menu">${icone("menu")}</button>`;
+}
+
+/** Conteúdo da gaveta, com a tela atual marcada. */
+function htmlGaveta(atual) {
+  const link = ([url, nome, traco]) =>
+    `<a href="/${url}"${url === atual ? ' aria-current="page" autofocus' : ""}>${desenho(traco)}${nome}</a>`;
+  return `<div class="gaveta-topo"><button type="button" class="icone" data-gaveta="fechar" aria-label="Fechar menu">${icone("fechar")}</button><strong>Páscoa</strong></div>
+    <nav aria-label="Telas">${TELAS.map(([grupo, telas]) => `<h2>${grupo}</h2>${telas.map(link).join("")}`).join("")}</nav>
+    <div class="gaveta-parametros">${link(TELA_PARAMETROS)}</div>
+    <div class="gaveta-pe"><button type="button" class="gaveta-tema" data-gaveta="tema">${icone("tema")}Tema claro ou escuro</button></div>`;
+}
+
+// ── Gráficos. `cor` é o nome de uma variável de styles.css; os números sempre aparecem também em texto. ──
+
+// Categorias de gasto, na ordem das cores conferidas para daltonismo. A cor é fixa em todas as telas.
+const CATEGORIAS_GASTO = ["Matéria Prima", "Embalagem", "Utensílios", "Custo Operacional", "Marketing", "Outros"];
+const corDaCategoria = nome => (CATEGORIAS_GASTO.includes(nome) ? `cat${CATEGORIAS_GASTO.indexOf(nome) + 1}` : "neutra");
+
+const quadradinho = cor => `<i class="cor" style="background:var(--${cor})"></i>`;
+const parteDe = (valor, total) => (valor > 0 && valor / total < 0.01 ? "<1%" : `${Math.round(valor / total * 100)}%`);
+/** Para o centro da rosca, onde os centavos não cabem: 1138550 → "R$ 11.386" */
+const reaisRedondos = centavos => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+/**
+ * Rosca: partes de um todo, com o total no centro e a legenda ao lado.
+ * partes: [{ nome, valor, cor }]; texto(valor) escreve o número da legenda.
+ */
+function htmlRosca(partes, centro, rotuloCentro, texto) {
+  const total = partes.reduce((s, p) => s + p.valor, 0);
+  const visiveis = partes.filter(p => p.valor > 0);
+  const vao = visiveis.length > 1 ? 1 : 0; // espaço entre as fatias, em % da volta
+  let inicio = 0;
+  const fatias = visiveis.map(p => {
+    const tamanho = p.valor / total * 100;
+    const html = `<circle cx="50" cy="50" r="41" pathLength="100" style="stroke:var(--${p.cor})" stroke-dasharray="${Math.max(tamanho - vao, 0.5).toFixed(2)} 100" stroke-dashoffset="${(-inicio - vao / 2).toFixed(2)}"><title>${escapeHtml(`${p.nome}: ${texto(p.valor)} (${parteDe(p.valor, total)})`)}</title></circle>`;
+    inicio += tamanho;
+    return html;
+  }).join("");
+  return `<div class="rosca"><div class="rosca-figura"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="fundo" cx="50" cy="50" r="41"/>${fatias}</svg>
+      <p><strong>${escapeHtml(centro)}</strong><span>${escapeHtml(rotuloCentro)}</span></p></div>
+    <ul class="legenda">${partes.map(p => `<li>${quadradinho(p.cor)}<span>${escapeHtml(p.nome)}</span><strong>${escapeHtml(texto(p.valor))}</strong><small>${total ? escapeHtml(parteDe(p.valor, total)) : ""}</small></li>`).join("")}</ul></div>`;
+}
+
+/** Colunas em pé, com o número em cima. itens: [{ nome, valor, destaque }] */
+function htmlColunas(itens) {
+  const maior = Math.max(...itens.map(i => i.valor), 1);
+  return `<ul class="colunas">${itens.map(i => `<li${i.destaque ? ' class="destaque"' : ""}><div><strong>${escapeHtml(i.valor.toLocaleString("pt-BR"))}</strong>
+    <i style="--parte:${(i.valor / maior).toFixed(3)}"></i></div><span>${escapeHtml(i.nome)}</span></li>`).join("")}</ul>`;
+}
+
+/** Barra deitada, dividida em partes [{ nome, valor, cor }]; `maior` é o valor que ocupa a largura toda. */
+function htmlBarra(partes, maior, texto) {
+  return `<div class="barra" aria-hidden="true">${partes.filter(p => p.valor > 0).map(p =>
+    `<i style="width:${(p.valor / maior * 100).toFixed(1)}%;background:var(--${p.cor})" title="${escapeHtml(`${p.nome}: ${texto(p.valor)}`)}"></i>`).join("")}</div>`;
+}
+
+/** Tabela com barra: linhas [{ nome (HTML), partes, celulas: [HTML] }]; colunas são os títulos das células, em HTML. */
+function htmlTabelaBarras(titulo, colunas, linhas, texto) {
+  const soma = l => l.partes.reduce((s, p) => s + p.valor, 0);
+  const maior = Math.max(...linhas.map(soma), 1e-9);
+  return `<table class="tabela"><thead><tr><th scope="col">${titulo}</th>${colunas.map(c => `<th scope="col">${c}</th>`).join("")}</tr></thead>
+    <tbody>${linhas.map(l => `<tr><th scope="row"><div class="tabela-nome"><div>${l.nome}</div>${htmlBarra(l.partes, maior, texto)}</div></th>${l.celulas.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+// Ingredientes na ordem da lista de compras. O nome é o do catálogo; o que não estiver aqui aparece em "Outros".
+const GRUPOS_INGREDIENTES = [
+  ["Chocolate", ["Chocolate Blend", "Chocolate Branco", "Chocolate Preto"]],
+  ["Recheio", ["Leite Condensado", "Creme de Leite", "Nutella", "Suco Concentrado de Maracujá", "Pó de Sobremesa de Maracujá",
+    "Chocolate em Pó", "Coco Ralado", "Leite em Pó", "Margarina"]],
+  ["Toppings", ["Morango", "Bala Fini", "Ferrero Rocher", "Marshmallow", "Tortuguita"]],
+];
+
+/** Lista de ingredientes em subseções. linhas: [{ nome, ... }]; htmlLinhas(linhas) desenha cada subseção. */
+function htmlIngredientes(linhas, htmlLinhas) {
+  const conhecidos = GRUPOS_INGREDIENTES.flatMap(([, nomes]) => nomes);
+  const grupos = GRUPOS_INGREDIENTES.map(([titulo, nomes]) => [titulo, nomes.flatMap(nome => linhas.filter(l => l.nome === nome))]);
+  grupos.push(["Outros", linhas.filter(l => !conhecidos.includes(l.nome))]);
+  const cheios = grupos.filter(([, doGrupo]) => doGrupo.length);
+  if (!cheios.length) return htmlLinhas([]);
+  return `<div class="ingredientes">${cheios.map(([titulo, doGrupo]) => `<section><h4>${titulo}</h4>${htmlLinhas(doGrupo)}</section>`).join("")}</div>`;
+}
+
+/** Bloco da página: título, uma frase e os cartões. */
+const htmlBloco = (titulo, frase, cartoes, grade = "") =>
+  `<section class="bloco"><header><h2>${titulo}</h2><p>${frase}</p></header><div class="grade ${grade}">${cartoes}</div></section>`;
+const htmlCartaoGrafico = (titulo, corpo, classe = "") => `<article class="cartao ${classe}">${titulo ? `<h3>${titulo}</h3>` : ""}${corpo}</article>`;
+
+function alternarTema() {
+  const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", novo);
+  localStorage.setItem("theme", novo);
+}
+
+/**
+ * Abre a gaveta. Ela fica no body, fora do que as telas redesenham, para não fechar sozinha quando os dados chegam.
+ * O <dialog> já cuida do Esc, do voltar do Android e de prender o foco.
+ */
+function abrirGaveta(atual) {
+  let gaveta = document.getElementById("gaveta");
+  if (!gaveta) {
+    gaveta = Object.assign(document.createElement("dialog"), { id: "gaveta", className: "gaveta" });
+    gaveta.setAttribute("aria-label", "Menu");
+    gaveta.addEventListener("click", ev => {
+      const acao = ev.target.closest("[data-gaveta]")?.dataset.gaveta;
+      if (acao === "tema") alternarTema();
+      // Tocar fora é um clique no próprio dialog. O link também fecha: voltar pelo navegador não deve achar a gaveta aberta.
+      else if (acao === "fechar" || ev.target === gaveta && ev.clientX > gaveta.getBoundingClientRect().right || ev.target.closest("a")) gaveta.close();
+    });
+    // O botão que abriu pode ter sido redesenhado; o foco volta para o atual.
+    gaveta.addEventListener("close", () => document.getElementById("btn-menu")?.focus({ preventScroll: true }));
+    document.body.append(gaveta);
+  }
+  gaveta.innerHTML = htmlGaveta(atual);
+  gaveta.showModal();
+}
+
+// ── Escolha do dia: um botão que abre um calendário com a quantidade de cada dia ──
+
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const nomeDaEscolha = valor => (valor === "" ? "Todos os dias" : valor === "sem" ? "Sem dia combinado" : dataBr(valor));
+const quantos = (n, [um, varios]) => `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
+
+/**
+ * Botão com o dia escolhido. `dias`: [{ dia, quantidade }], com dia null para "sem dia combinado".
+ * `escolhido`: "AAAA-MM-DD", "sem" ou "" (todos; só com `todos: true`). `unidade`: ["ovo", "ovos"].
+ * A escolha chega à página pelo evento "escolher-dia", com o valor em `detail`.
+ * Para marcar uma data, em vez de filtrar: `livre`: { titulo, mes, destaque: [datas] } aceita qualquer dia
+ * e "sem" vira "A combinar". Nesse modo, `escolhido` undefined é "ainda não escolheu". Com `livre.ate` (hoje),
+ * é a data de algo que já aconteceu: vai só até hoje, com atalhos Hoje e Ontem e sem "A combinar".
+ */
+function htmlEscolhaDia({ dias = [], escolhido, unidade, todos = false, livre = null, atributos = "", id = "dia" }) {
+  if (livre) {
+    const nome = escolhido === undefined ? "Escolher o dia" : escolhido === "sem" ? "A combinar" : `${escolhido === livre.ate ? "Hoje, " : ""}${dataBr(escolhido)}`;
+    const dados = { lista: dias.filter(d => d.dia).map(d => [d.dia, d.quantidade]), escolhido, unidade, todos: false, livre };
+    return `<button type="button" id="${id}" class="escolha-dia" aria-haspopup="dialog" aria-label="${escapeHtml(`${livre.titulo}: ${nome}`)}" ${atributos}
+      data-calendario="${escapeHtml(JSON.stringify(dados))}">${icone("calendario")}<strong>${escapeHtml(nome)}</strong></button>`;
+  }
+  const lista = dias.map(d => [d.dia ?? "sem", d.quantidade]);
+  // O dia escolhido pode ter ficado vazio; continua no calendário para o filtro não mudar sozinho.
+  if (escolhido && !lista.some(([v]) => v === escolhido)) lista.push([escolhido, 0]);
+  const total = escolhido ? lista.find(([v]) => v === escolhido)[1] : lista.reduce((s, [, n]) => s + n, 0);
+  const nome = nomeDaEscolha(escolhido), quantidade = quantos(total, unidade);
+  return `<button type="button" id="dia" class="escolha-dia" aria-haspopup="dialog" aria-label="${escapeHtml(`Dia da entrega: ${nome}, ${quantidade}`)}"
+    data-calendario="${escapeHtml(JSON.stringify({ lista, escolhido, unidade, todos }))}">${icone("calendario")}<strong>${escapeHtml(nome)}</strong><span>${escapeHtml(quantidade)}</span></button>`;
+}
+
+/** Mês que abre primeiro: o do dia escolhido; senão, o do próximo dia com pedido ou o do último. */
+function mesInicial({ lista, escolhido, livre }, hoje) {
+  if (livre) return /^\d/.test(escolhido ?? "") ? escolhido.slice(0, 7) : livre.mes;
+  const datas = lista.map(([v]) => v).filter(v => v !== "sem").sort();
+  const dia = /^\d/.test(escolhido) ? escolhido : datas.find(d => d >= hoje) ?? datas.at(-1);
+  return dia?.slice(0, 7) ?? null;
+}
+
+/** Um mês ("AAAA-MM") do calendário. Sem `livre`, só dá para tocar nos dias com pedido e no escolhido. */
+function htmlCalendario({ lista, escolhido, unidade, todos, livre }, mes, hoje) {
+  const quantidade = new Map(lista);
+  const meses = [...quantidade.keys()].filter(v => v !== "sem").map(v => v.slice(0, 7)).sort();
+  const marca = valor => (valor === escolhido ? ' aria-current="date" autofocus' : "");
+  let html = "";
+  if (mes) {
+    const [ano, m] = mes.split("-").map(Number);
+    const vazios = new Date(Date.UTC(ano, m - 1, 1)).getUTCDay(), ultimo = new Date(Date.UTC(ano, m, 0)).getUTCDate();
+    const seta = (passo, nome, existe) => {
+      const alvo = new Date(Date.UTC(ano, m - 1 + passo, 1)).toISOString().slice(0, 7);
+      return `<button type="button" class="icone" data-mes="${alvo}" aria-label="${nome}"${existe ? "" : " disabled"}>${icone(passo < 0 ? "voltar" : "avancar")}</button>`;
+    };
+    const celulas = Array.from({ length: ultimo }, (_, i) => {
+      const dia = `${mes}-${String(i + 1).padStart(2, "0")}`, n = quantidade.get(dia);
+      const classes = [dia === hoje && "hoje", livre?.destaque.includes(dia) && "destaque"].filter(Boolean).join(" ");
+      const classe = classes && ` class="${classes}"`;
+      if (livre) return `<button type="button"${classe}${livre.ate && dia > livre.ate ? " disabled" : ""} data-dia="${dia}"${marca(dia)} aria-label="${escapeHtml(dataBr(dia) + (n ? `, ${quantos(n, unidade)}` : ""))}">${i + 1}${n ? `<b>${n}</b>` : ""}</button>`;
+      return n === undefined ? `<span${classe}>${i + 1}</span>`
+        : `<button type="button"${classe} data-dia="${dia}"${marca(dia)} aria-label="${escapeHtml(`${dataBr(dia)}, ${quantos(n, unidade)}`)}">${i + 1}<b>${n}</b></button>`;
+    }).join("");
+    if (livre) html += `<p class="calendario-titulo">${escapeHtml(livre.titulo)}</p>`;
+    html += `<div class="calendario-topo">${seta(-1, "Mês anterior", livre || meses[0] < mes)}<h2 aria-live="polite">${MESES[m - 1]} de ${ano}</h2>${seta(1, "Próximo mês", livre ? !livre.ate || mes < livre.ate.slice(0, 7) : meses.at(-1) > mes)}</div>
+      <div class="calendario-semana" aria-hidden="true">${["dom", "seg", "ter", "qua", "qui", "sex", "sáb"].map(d => `<span>${d}</span>`).join("")}</div>
+      <div class="calendario-dias${livre ? " livre" : ""}${livre?.ate ? " passado" : ""}" style="--vazios:${vazios + 1}">${celulas}</div>
+      ${livre && !lista.length ? "" : `<p class="calendario-dica"><b></b> quantidade de ${escapeHtml(unidade[1])} no dia</p>`}`;
+  } else html += '<p class="calendario-dica">Nenhum pedido com dia marcado.</p>';
+  if (livre?.ate) {
+    const ontem = new Date(Date.parse(livre.ate) - 864e5).toISOString().slice(0, 10);
+    return `${html}<div class="calendario-extras atalhos"><button type="button" data-dia="${ontem}">Ontem</button><button type="button" data-dia="${livre.ate}">Hoje</button></div>`;
+  }
+  if (livre) return `${html}<div class="calendario-extras"><button type="button" data-dia="sem"${marca("sem")}>A combinar</button></div>`;
+  const extra = (valor, n) => `<button type="button" data-dia="${valor}"${marca(valor)}>${nomeDaEscolha(valor)}<b>${n.toLocaleString("pt-BR")}</b></button>`;
+  const extras = (todos ? extra("", lista.reduce((s, [, n]) => s + n, 0)) : "") + (quantidade.has("sem") ? extra("sem", quantidade.get("sem")) : "");
+  return html + (extras && `<div class="calendario-extras">${extras}</div>`);
+}
+
+/** Abre o calendário embaixo do botão. Como a gaveta, fica no body para não fechar quando os dados chegam. */
+function abrirCalendario(botao) {
+  const dados = JSON.parse(botao.dataset.calendario);
+  const hoje = new Date().toLocaleDateString("sv-SE");
+  document.getElementById("calendario")?.remove();
+  const caixa = Object.assign(document.createElement("dialog"), { id: "calendario", className: "calendario" });
+  caixa.setAttribute("aria-label", dados.livre?.titulo ?? "Escolher o dia");
+  caixa.innerHTML = htmlCalendario(dados, mesInicial(dados, hoje), hoje);
+  const posicionar = () => {
+    const b = (document.getElementById(botao.id) ?? botao).getBoundingClientRect(), margem = 8;
+    caixa.style.left = `${Math.max(margem, Math.min(b.left, document.documentElement.clientWidth - caixa.offsetWidth - margem))}px`;
+    caixa.style.top = `${Math.max(margem, Math.min(b.bottom + 6, window.innerHeight - caixa.offsetHeight - margem))}px`;
+  };
+  caixa.addEventListener("click", ev => {
+    const mes = ev.target.closest("[data-mes]")?.dataset.mes, dia = ev.target.closest("[data-dia]")?.dataset.dia;
+    if (mes) {
+      const rotulo = ev.target.closest("[data-mes]").getAttribute("aria-label");
+      caixa.innerHTML = htmlCalendario(dados, mes, hoje);
+      (caixa.querySelector(`[aria-label="${rotulo}"]:not(:disabled)`) ?? caixa.querySelector("[data-mes]:not(:disabled)"))?.focus();
+    } else if (dia !== undefined) {
+      caixa.close();
+      if (dia !== dados.escolhido) document.getElementById(botao.id)?.dispatchEvent(new CustomEvent("escolher-dia", { bubbles: true, detail: dia }));
+    } else if (ev.target === caixa) {
+      const r = caixa.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) caixa.close();
+    }
+  });
+  const fechar = () => caixa.close();
+  caixa.addEventListener("close", () => {
+    window.removeEventListener("popstate", fechar);
+    window.removeEventListener("resize", posicionar);
+    caixa.remove();
+    document.getElementById(botao.id)?.focus({ preventScroll: true });
+  });
+  window.addEventListener("popstate", fechar);
+  window.addEventListener("resize", posicionar);
+  document.body.append(caixa);
+  caixa.showModal();
+  posicionar();
+}
+
+/** Pergunta em um modal com Sim e Não. Devolve uma promessa: true só com "Sim"; Esc, voltar ou tocar fora é "Não". */
+function perguntar(texto) {
+  document.getElementById("pergunta")?.close();
+  return new Promise(responder => {
+    const caixa = Object.assign(document.createElement("dialog"), { id: "pergunta", className: "pergunta" });
+    caixa.setAttribute("role", "alertdialog");
+    caixa.setAttribute("aria-labelledby", "pergunta-texto");
+    caixa.innerHTML = `<div><p id="pergunta-texto">${escapeHtml(texto)}</p>
+      <div class="pergunta-botoes"><button type="button" data-resposta="nao" autofocus>Não</button><button type="button" class="principal" data-resposta="sim">Sim</button></div></div>`;
+    const fechar = () => caixa.close();
+    let sim = false;
+    caixa.addEventListener("click", ev => {
+      const resposta = ev.target.closest("[data-resposta]")?.dataset.resposta;
+      if (!resposta && ev.target !== caixa) return;
+      sim = resposta === "sim";
+      fechar();
+    });
+    caixa.addEventListener("close", () => {
+      window.removeEventListener("popstate", fechar);
+      caixa.remove();
+      responder(sim);
+    });
+    window.addEventListener("popstate", fechar);
+    document.body.append(caixa);
+    caixa.showModal();
+  });
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("click", ev => {
+    const botao = ev.target.closest?.("[data-menu]"), dia = ev.target.closest?.("[data-calendario]");
+    if (botao) abrirGaveta(botao.dataset.menu);
+    if (dia) abrirCalendario(dia);
+  });
 }
 
 /** Erro da API. codigo "sem_conexao" quando não houve resposta; "nao_autenticado" quando o login expirou. */

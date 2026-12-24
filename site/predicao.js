@@ -63,16 +63,14 @@ function htmlNiveis(escolhido) {
 
 function htmlLista(linhas) {
   if (!linhas.length) return `<p class="con-dica">Nada para esta meta.</p>`;
-  return `<ul class="con-lista">${linhas.map(l => `<li>
-    <div class="con-linha"><span>${escapeHtml(l.nome)}</span><strong>${escapeHtml(l.valor)}</strong></div>
-    ${l.detalhe ? `<small>${escapeHtml(l.detalhe)}</small>` : ""}</li>`).join("")}</ul>`;
+  return `<ul class="con-lista">${linhas.map(l => `<li><span>${escapeHtml(l.nome)}${l.detalhe ? `<small>${escapeHtml(l.detalhe)}</small>` : ""}</span><strong>${escapeHtml(l.valor)}</strong></li>`).join("")}</ul>`;
 }
 
 /** Quanto o cálculo acertou nos anos já encerrados, com o peso em uso. */
 function htmlConfianca(dados) {
   const testes = dados.backtest.filter(t => t.peso_ano === dados.peso_ano);
   const anos = dados.historico.map(h => `${h.temporada} (${ovos(h.ovos)})`).join(", ");
-  return `<details class="pre-confianca"><summary>Dá para confiar nesta conta?</summary>
+  return `<details class="pre-confianca"><summary><span class="pre-info" aria-hidden="true">i</span>Como esta conta é feita</summary>
     <p>É uma estimativa. Ela supõe que os próximos clientes vão escolher de um jeito parecido com os ${dados.vendidos ? "desta temporada e os " : ""}dos anos anteriores${anos ? `: ${escapeHtml(anos)}` : ""}.</p>
     ${testes.map(t => `<p>Teste: prevendo ${escapeHtml(t.temporada)} só com os anos anteriores, a compra teria bastado para
       ${NIVEIS.map(n => `${Math.round(t.cobertura[n.id] * t.itens)} de ${escapeHtml(t.itens)} itens em “${n.nome}”`).join(", ")}.</p>`).join("")
@@ -89,16 +87,12 @@ function htmlPredicao(dados, meta, nivel) {
   }));
   const receitas = usadas(dados.receitas).map(l => ({ nome: l.nome, valor: numero(paraCima(l[nivel][i], 1)) }));
   return `
-    <dl class="con-numeros">
-      <div><dt>Já vendidos</dt><dd>${numero(dados.vendidos)}</dd></div>
-      <div><dt>Ainda por vender</dt><dd>${numero(total - dados.vendidos)}</dd></div>
-    </dl>
-    <div class="con-grade">
-      <section><h2>Comprar para ${ovos(total)}</h2>${htmlLista(ingredientes)}
-        <p class="con-dica">Total da temporada, arredondado para cima. Não desconta o que já foi comprado.</p></section>
-      <section><h2>Receitas a fazer</h2>${htmlLista(receitas)}
-        <p class="con-dica">Total da temporada, arredondado para cima. Não desconta o que já foi feito.</p></section>
-    </div>
+    ${htmlBloco(`Para vender ${ovos(total)}`, "Total da temporada, arredondado para cima. Não desconta o que já foi comprado ou feito.",
+      htmlCartaoGrafico("Vendas até agora", htmlRosca([
+        { nome: "Já vendidos", valor: dados.vendidos, cor: "concluido" }, { nome: "Ainda por vender", valor: total - dados.vendidos, cor: "neutra" },
+      ], numero(total), total === 1 ? "ovo" : "ovos", numero)) +
+      htmlCartaoGrafico("Receitas a fazer", htmlLista(receitas)) +
+      htmlCartaoGrafico("O que comprar", htmlIngredientes(ingredientes, htmlLista), "inteiro"), "duas")}
     ${htmlConfianca(dados)}`;
 }
 
@@ -175,13 +169,8 @@ function iniciar() {
   }
 
   el("menu").innerHTML = menu("predicao");
-  document.querySelector(".menu [aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
+  el("atualizar").innerHTML = icone("atualizar");
   el("niveis").innerHTML = htmlNiveis(nivel);
-  el("tema").addEventListener("click", () => {
-    const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", novo);
-    localStorage.setItem("theme", novo);
-  });
   el("atualizar").addEventListener("click", carregar);
   el("escolhas").addEventListener("submit", ev => ev.preventDefault());
   el("meta").addEventListener("input", () => {

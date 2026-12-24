@@ -63,7 +63,7 @@ export async function lerOpcoes(db, temporada) {
 
 const OPCOES_ITEM = [ // campo, lista do catálogo, mensagem se faltar (null = opcional)
   ["chocolate_id", "chocolates", "Escolha o chocolate."],
-  ["casca_id", "cascas", null],
+  ["casca_id", "cascas", "Escolha a casca."],
   ["recheio_id", "recheios", "Escolha o recheio."],
   ["recheio2_id", "recheios", null],
   ["docinho_id", "docinhos", null],
@@ -174,7 +174,7 @@ export function comandosLeitura(db, where, args) {
   const filhos = `pedido_id IN (SELECT p.id FROM pedidos p WHERE ${filtro})`;
   return [
     db.prepare(`
-      SELECT p.id, p.temporada, p.versao, p.cliente_id, c.nome, c.telefone, p.data_pedido, p.dia_entrega,
+      SELECT p.id, p.numero, p.temporada, p.versao, p.cliente_id, c.nome, c.telefone, p.data_pedido, p.dia_entrega,
              p.turno, p.modalidade, p.endereco_entrega, p.cidade, p.taxa_entrega_centavos, p.observacao,
              s.total_centavos, s.pago_centavos, s.faltante_centavos
         FROM pedidos p
@@ -205,9 +205,9 @@ export function montarPedidos(resultados) {
     return grupos;
   };
   const itensDe = agrupar(itens), pagamentosDe = agrupar(pagamentos);
-  return pedidos.map(({ id, temporada, versao, cliente_id, nome, telefone,
+  return pedidos.map(({ id, numero, temporada, versao, cliente_id, nome, telefone,
     total_centavos, pago_centavos, faltante_centavos, ...resto }) => ({
-    id, temporada, versao,
+    id, numero, temporada, versao,
     cliente: cliente_id === null ? null : { id: cliente_id, nome, telefone },
     ...resto,
     itens: itensDe.get(id) ?? [],

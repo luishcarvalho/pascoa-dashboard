@@ -9,7 +9,7 @@ import * as pagamento from "../functions/api/pagamentos/[id].js";
 import * as item from "../functions/api/itens/[id].js";
 
 const CHAVE = "11111111-2222-4333-8444-555555555555";
-const COLHER = { tipo_ovo: "Colher", chocolate_id: 1, recheio_id: 1 };
+const COLHER = { tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1 };
 const novo = (extra = {}) => ({ chave_envio: CHAVE, cliente_id: 1, modalidade: "retirada", itens: [COLHER], ...extra });
 
 const listar = (env, q = "") => chamar(env, lista, "GET", `/api/pedidos${q}`);
@@ -51,7 +51,7 @@ test("pedido vem no formato do contrato", async () => {
   const r = await ler(criarEnv(), 1);
   assert.equal(r.status, 200);
   assert.deepEqual(r.corpo.pedido, {
-    id: 1, temporada: 2027, versao: 1,
+    id: 1, numero: 1, temporada: 2027, versao: 1,
     cliente: { id: 1, nome: "Ana Exemplo", telefone: "37900000001" },
     data_pedido: "2027-02-15", dia_entrega: "2027-03-26", turno: "Tarde",
     modalidade: "entrega", endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste",
@@ -66,6 +66,20 @@ test("pedido vem no formato do contrato", async () => {
     total_centavos: 15500, pago_centavos: 5000, faltante_centavos: 10500,
     pendencias: [],
   });
+});
+
+test("número: começa em 1 em cada temporada, não muda na edição e não é reaproveitado", async () => {
+  const env = criarEnv();
+  const outra = () => ({ chave_envio: crypto.randomUUID() });
+  const numeros = async q => Object.fromEntries((await listar(env, q)).corpo.pedidos.map(p => [p.id, p.numero]));
+  assert.deepEqual(await numeros(""), { 1: 1, 2: 2, 3: 3, 4: 4, 7: 5 });
+  assert.deepEqual(await numeros("?temporada=2026"), { 5: 1 });
+  const { pedido } = (await criar(env, novo({ cliente_id: undefined, cliente: { nome: "Nova Fictícia" } }))).corpo;
+  assert.equal(pedido.numero, 6);
+  assert.equal(pedido.cliente.nome, "Nova Fictícia");
+  assert.equal((await alterar(env, pedido.id, { versao: 1, numero: 99, observacao: "x" })).corpo.pedido.numero, 6);
+  assert.equal((await excluir(env, pedido.id, 2)).status, 204);
+  assert.equal((await criar(env, novo(outra()))).corpo.pedido.numero, 7);
 });
 
 test("histórico anônimo tem cliente null; id inexistente ou inválido dá 404", async () => {
@@ -138,7 +152,7 @@ test("cria o pedido completo com cliente novo, itens e pagamentos", async () => 
   assert.equal(p.observacao, null);
   assert.equal(p.versao, 1);
   assert.deepEqual(p.itens.map(i => [i.tipo_ovo, i.casca_id, i.preco_centavos, i.status]),
-    [["Colher", null, 7500, "a_fazer"], ["Trufado", 2, 6000, "a_fazer"]]);
+    [["Colher", 1, 7500, "a_fazer"], ["Trufado", 2, 6000, "a_fazer"]]);
   assert.deepEqual(p.pagamentos.map(g => [g.valor_centavos, g.data, g.metodo]), [[3000, "2027-02-01", "Pix"], [1, null, null]]);
   assert.deepEqual([p.total_centavos, p.pago_centavos, p.faltante_centavos], [14300, 3001, 11299]);
   assert.deepEqual((await ler(env, p.id)).corpo.pedido, p);
@@ -206,7 +220,7 @@ test("validação na criação aponta o campo e não grava nada", async () => {
     [{ turno: "Madrugada" }, "turno"], [{ observacao: 5 }, "observacao"],
     [{ taxa_entrega_centavos: -1 }, "taxa_entrega_centavos"], [{ taxa_entrega_centavos: 1.5 }, "taxa_entrega_centavos"],
     [{ itens: undefined }, "itens"], [{ itens: [] }, "itens"], [{ itens: {} }, "itens"], [{ itens: [null] }, "itens.0"],
-    [{ itens: [COLHER, {}] }, ["itens.1.tipo_ovo", "itens.1.chocolate_id", "itens.1.recheio_id"]],
+    [{ itens: [COLHER, {}] }, ["itens.1.tipo_ovo", "itens.1.chocolate_id", "itens.1.casca_id", "itens.1.recheio_id"]],
     [{ itens: [{ ...COLHER, recheio_id: 9 }] }, "itens.0.recheio_id"],
     [{ itens: [{ ...COLHER, recheio2_id: 99 }] }, "itens.0.recheio2_id"],
     [{ itens: [{ ...COLHER, recheio_id: null, recheio2_id: 1 }] }, "itens.0.recheio_id"],
@@ -347,6 +361,15 @@ test("validação no PATCH, inclusive item de outro pedido, não grava nada", as
     [{ versao: undefined }, "versao"], [{ versao: "1" }, "versao"],
   ]) conferirErro(await alterar(env, 1, { versao: 1, observacao: "x", ...corpo }), campos, JSON.stringify(corpo));
   assert.deepEqual(foto(env), antes);
+});
+
+test("casca é obrigatória, mas ovo antigo sem casca continua podendo ser alterado", async () => {
+  const env = criarEnv();
+  conferirErro(await criar(env, novo({ itens: [{ ...COLHER, casca_id: null }] })), "itens.0.casca_id");
+  const { itens } = (await ler(env, 1)).corpo.pedido;
+  const r = await alterar(env, 1, { versao: 1, itens: [{ ...itens[0], observacao: "ok" }, { id: itens[1].id, casca_id: 2 }] });
+  assert.deepEqual(r.corpo.pedido.itens.map(i => i.casca_id), [null, 2]);
+  conferirErro(await alterar(env, 1, { versao: 2, itens: [{ id: itens[0].id }, { id: itens[1].id, casca_id: null }] }), "itens.1.casca_id");
 });
 
 test("item antigo mantém opção inativa; item novo não pode usá-la", async () => {

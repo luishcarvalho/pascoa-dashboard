@@ -54,10 +54,10 @@ test("dados de exemplo: todos os números conferidos à mão", async () => {
       { categoria: "Outros", total_centavos: 1000 },
     ],
     devedores: [
-      { pedido_id: 1, cliente: "Ana Exemplo", dia_entrega: "2027-03-26", faltante_centavos: 10500 },
-      { pedido_id: 4, cliente: "Cliente <b>HTML</b> & Cia", dia_entrega: "2027-03-28", faltante_centavos: 7500 },
-      { pedido_id: 7, cliente: "Márcia Amostra", dia_entrega: null, faltante_centavos: 7500 },
-      { pedido_id: 3, cliente: "Márcia Amostra", dia_entrega: "2027-03-27", faltante_centavos: 7000 },
+      { pedido_id: 1, numero: 1, cliente: "Ana Exemplo", dia_entrega: "2027-03-26", faltante_centavos: 10500 },
+      { pedido_id: 4, numero: 4, cliente: "Cliente <b>HTML</b> & Cia", dia_entrega: "2027-03-28", faltante_centavos: 7500 },
+      { pedido_id: 7, numero: 5, cliente: "Márcia Amostra", dia_entrega: null, faltante_centavos: 7500 },
+      { pedido_id: 3, numero: 3, cliente: "Márcia Amostra", dia_entrega: "2027-03-27", faltante_centavos: 7000 },
     ],
   });
   fechar(f, 500);
@@ -80,7 +80,7 @@ test("pago a mais não reduz a dívida dos outros; excluídos não contam", asyn
     [9300, 7000, 3000, 2500, 4500, 6800]);
   assert.deepEqual(f.por_dia, [
     { dia: "2027-03-26", pedidos: 2, ovos: 2, total_centavos: 9300, recebido_centavos: 7000, faltante_centavos: 3000 }]);
-  assert.deepEqual(f.devedores, [{ pedido_id: 2, cliente: null, dia_entrega: "2027-03-26", faltante_centavos: 3000 }]);
+  assert.deepEqual(f.devedores, [{ pedido_id: 2, numero: 2, cliente: null, dia_entrega: "2027-03-26", faltante_centavos: 3000 }]);
   assert.deepEqual(f.por_metodo, [{ metodo: "Pix", total_centavos: 6000 }, { metodo: null, total_centavos: 1000 }]);
   assert.deepEqual(f.por_cidade.map(c => c.cidade), ["Cidade Teste", null]);
   assert.deepEqual(f.gastos_por_categoria.map(c => c.categoria), ["Outros", null]);

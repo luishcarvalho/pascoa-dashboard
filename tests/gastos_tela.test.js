@@ -106,13 +106,14 @@ test("total sugerido não troca o digitado", async () => {
 test("lista: total, busca sem acento e filtro por categoria", async () => {
   const a = ambiente();
   await a.gas.carregarInicio();
-  assert.match(a.html(), /Total da temporada \(2\)<\/span><strong>R\$\s159,00/);
+  assert.match(a.html(), /Total da temporada<\/span><span>2 gastos<.*<strong>R\$\s159,00/s);
   a.e.busca = "mercado";
-  assert.match(a.html(), /Neste filtro \(1\)<\/span><strong>R\$\s9,00/);
+  assert.match(a.html(), /Total deste filtro<\/span><span>1 gasto<.*<strong>R\$\s9,00<.*de R\$\s159,00 na temporada/s);
   a.e.busca = "";
   a.e.categoria = "Embalagem";
   assert.ok(a.html().includes("Caixas") && !a.html().includes("Leite condensado"));
-  assert.match(a.html(), /href="\/gastos" aria-current="page"/);
+  assert.match(a.html(), /style="--cor:var\(--cat2\)" id="gasto-/, "cor da Embalagem, a mesma do Financeiro");
+  assert.match(a.html(), /data-menu="gastos"/);
 });
 
 test("lançar: corpo do POST com a data de hoje e volta à lista", async () => {
@@ -345,7 +346,7 @@ test("gastos em duas abas: a segunda a mexer é avisada e não grava por cima", 
   assert.equal(a.e.outraAba, "mudou");
   assert.match(a.html(), /data-acao="usarOutraAba"/);
   assert.equal(JSON.parse(a.guarda.gastos_rascunho).form.loja, "aba B");
-  a.gas.usarOutraAba();
+  await a.gas.usarOutraAba();
   assert.equal(a.e.form.loja, "aba B");
 });
 

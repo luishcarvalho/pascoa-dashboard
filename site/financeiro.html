@@ -15,16 +15,17 @@
   <link rel="stylesheet" href="/financeiro.css" />
 </head>
 <body>
-  <div class="con">
+  <header class="topo">
     <div id="menu"></div>
-    <header class="con-topo">
-      <h1>Financeiro <span id="temporada"></span></h1>
-      <button type="button" id="atualizar">Atualizar</button>
-      <button type="button" id="tema" class="icone" aria-label="Alternar tema claro ou escuro">◐</button>
-    </header>
-    <div class="con-filtros">
-      <label for="escolha-temporada">Temporada</label>
-      <select id="escolha-temporada" disabled></select>
+    <h1>Financeiro <span id="temporada"></span></h1>
+    <button type="button" id="atualizar" class="icone" aria-label="Atualizar"></button>
+  </header>
+  <div class="con corpo">
+    <div class="con-filtros um">
+      <div>
+        <label for="escolha-temporada">Temporada</label>
+        <select id="escolha-temporada" disabled></select>
+      </div>
     </div>
     <p id="situacao" class="con-situacao" role="status">Carregando…</p>
     <main id="conteudo"></main>

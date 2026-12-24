@@ -358,5 +358,5 @@ test("sem senha antiga, deploy ou dist/data; link do cadastro e menu", async () 
   assert.doesNotMatch(fonte("pedidos.html") + fonte("pedidos.js"), /auth\.js|dispatch|workers\.dev|data\/|Páscoa 20\d\d/i);
   const html = (await aberto([pedido(1)])).html();
   assert.match(html, /href="\/cadastro\?pedido=1"/);
-  assert.match(html, /href="\/pedidos" aria-current="page"/);
+  assert.match(html, /data-menu="pedidos"/);
 });

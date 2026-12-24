@@ -5,6 +5,7 @@
 
 const NOME_STATUS = { a_fazer: "A fazer", feito: "Feitos", entregue: "Entregues" };
 const LIMITE_MS = 20000;
+const EM_MIL = { g: "kg", ml: "litros" };
 const PLURAL_UNIDADE = { lata: "latas", caixa: "caixas", pacote: "pacotes", colher: "colheres" };
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
@@ -20,65 +21,73 @@ function paraCima(n) {
 }
 
 function umaCasa(n) {
-  return paraCima(n).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return paraCima(n).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 }
 
 function comUnidade(n, unidade) {
+  if (EM_MIL[unidade] && n >= 1000) return `${umaCasa(n / 1000)} ${EM_MIL[unidade]}`;
   return `${umaCasa(n)} ${paraCima(n) >= 2 ? PLURAL_UNIDADE[unidade] ?? unidade : unidade}`;
 }
 
 const plural = (n, um, varios) => `${contagem(n)} ${n === 1 ? um : varios}`;
 
-/** Lista com valor escrito. Barra só quando todas as linhas têm a mesma unidade. */
-function htmlLista(linhas, texto, { barra = true, maior = Math.max(...linhas.map(l => l.quantidade)) } = {}) {
+const CORES_STATUS = { a_fazer: "pendente", feito: "andando", entregue: "concluido" };
+const TIPOS = [["Colher", "colher"], ["Trufado", "trufado"]];
+const nomeOu = nome => escapeHtml(nome ?? "Não informado");
+
+/** Uma linha por nome, com a barra dividida entre ovo de colher e trufado. */
+function htmlPorTipo(titulo, linhas) {
   if (!linhas.length) return `<p class="con-dica">Nenhum.</p>`;
-  return `<ul class="con-lista">${linhas.map(l => `<li>
-    <div class="con-linha"><span>${escapeHtml(l.nome ?? "Não informado")}</span><strong>${escapeHtml(texto(l))}</strong></div>
-    ${barra ? `<div class="con-barra" aria-hidden="true"><span style="width:${(l.quantidade / maior * 100).toFixed(1)}%"></span></div>` : ""}
-  </li>`).join("")}</ul>`;
-}
-
-/** Uma lista para cada tipo de ovo, todas na mesma escala. */
-function htmlPorTipo(linhas) {
-  const maior = Math.max(...linhas.map(l => l.quantidade));
-  return ["Colher", "Trufado"].map(tipo => {
-    const doTipo = linhas.filter(l => l.tipo_ovo === tipo);
-    return doTipo.length ? `<h3>${tipo}</h3>${htmlLista(doTipo, l => contagem(l.quantidade), { maior })}` : "";
-  }).join("");
-}
-
-function htmlDias(dias, escolhido) {
-  const opcoes = dias.map(d => [d.dia ?? "sem", `${d.dia ? dataBr(d.dia) : "Sem dia combinado"} · ${plural(d.ovos, "ovo", "ovos")}`]);
-  // O dia escolhido pode ter ficado sem pedidos; continua na lista para o filtro não mudar sozinho.
-  if (escolhido && !opcoes.some(([v]) => v === escolhido)) {
-    opcoes.push([escolhido, `${escolhido === "sem" ? "Sem dia combinado" : dataBr(escolhido)} · 0 ovos`]);
+  const nomes = new Map();
+  for (const l of linhas) {
+    if (!nomes.has(l.nome)) nomes.set(l.nome, {});
+    nomes.get(l.nome)[l.tipo_ovo] = l.quantidade;
   }
-  return [["", "Todos os dias"], ...opcoes].map(([valor, nome]) =>
-    `<option value="${escapeHtml(valor)}"${valor === escolhido ? " selected" : ""}>${escapeHtml(nome)}</option>`).join("");
+  const total = q => TIPOS.reduce((s, [tipo]) => s + (q[tipo] ?? 0), 0);
+  const ordenadas = [...nomes].sort((a, b) => total(b[1]) - total(a[1]));
+  return htmlTabelaBarras(titulo, TIPOS.map(([tipo, cor]) => quadradinho(cor) + tipo), ordenadas.map(([nome, q]) => ({
+    nome: nomeOu(nome),
+    partes: TIPOS.map(([tipo, cor]) => ({ nome: tipo, valor: q[tipo] ?? 0, cor })),
+    celulas: TIPOS.map(([tipo]) => (q[tipo] ? contagem(q[tipo]) : '<span class="nada">–</span>')),
+  })), contagem);
 }
 
-function htmlMetricas(m) {
+/** Barras de uma cor só, para comparar itens da mesma lista. */
+function htmlSimples(titulo, linhas) {
+  if (!linhas.length) return `<p class="con-dica">Nenhum.</p>`;
+  return htmlTabelaBarras(titulo, ["Ovos"], linhas.map(l => ({
+    nome: nomeOu(l.nome), partes: [{ nome: l.nome ?? "Não informado", valor: l.quantidade, cor: "neutra" }], celulas: [contagem(l.quantidade)],
+  })), contagem);
+}
+
+function htmlLista(linhas, texto) {
+  if (!linhas.length) return `<p class="con-dica">Nada.</p>`;
+  return `<ul class="con-lista">${linhas.map(l => `<li><span>${nomeOu(l.nome)}</span><strong>${escapeHtml(texto(l))}</strong></li>`).join("")}</ul>`;
+}
+
+const htmlDias = (dias, escolhido) =>
+  htmlEscolhaDia({ dias: dias.map(d => ({ dia: d.dia, quantidade: d.ovos })), escolhido, unidade: ["ovo", "ovos"], todos: true });
+
+/** `filtro` ({ dia, status }) só destaca o dia escolhido: os números já vêm filtrados da API. */
+function htmlMetricas(m, filtro = {}) {
   if (!m.total_ovos) return `<p class="con-aviso">Nenhum ovo com estes filtros.</p>`;
-  const numero = (nome, valor) => `<div><dt>${escapeHtml(nome)}</dt><dd>${escapeHtml(valor)}</dd></div>`;
-  const quantidade = l => contagem(l.quantidade);
+  const receitas = categoria => m.receitas.filter(l => (l.categoria === "docinho") === (categoria === "docinho"));
+  const grupo = (titulo, linhas) => (linhas.length ? `<h4>${titulo}</h4>${htmlLista(linhas, l => umaCasa(l.quantidade))}` : "");
+  const status = m.status.map(s => ({ nome: NOME_STATUS[s.status], valor: s.quantidade, cor: CORES_STATUS[s.status] }));
+  const dias = m.dias.map(d => ({ nome: d.dia ? dataBr(d.dia) : "sem dia", valor: d.ovos, destaque: !filtro.dia || filtro.dia === (d.dia ?? "sem") }));
   return `
-    ${m.regras_assumidas > 0 ? `<p class="con-aviso"><strong>Confira antes de comprar:</strong> parte das contas usa receitas a confirmar (${plural(m.regras_assumidas, "regra", "regras")}).</p>` : ""}
-    <h2 class="con-dica">Resumo</h2>
-    <dl class="con-numeros">
-      ${numero("Ovos", contagem(m.total_ovos))}${numero("Pedidos", contagem(m.total_pedidos))}
-      ${m.tipos.map(t => numero(t.nome, contagem(t.quantidade))).join("")}
-      ${m.status.map(s => numero(NOME_STATUS[s.status], contagem(s.quantidade))).join("")}
-    </dl>
-    <div class="con-grade">
-      <section><h2>Recheios</h2>${htmlPorTipo(m.recheios)}
-        <p class="con-dica">No meio a meio, cada metade conta 0,5.</p></section>
-      <section><h2>Chocolates e cascas</h2>${htmlPorTipo(m.chocolates)}<h3>Cascas</h3>${htmlLista(m.cascas, quantidade)}</section>
-      <section><h2>Docinhos</h2>${htmlLista(m.docinhos, quantidade)}</section>
-      <section><h2>Receitas a fazer</h2>${htmlLista(m.receitas, l => umaCasa(l.quantidade))}
-        <p class="con-dica">Arredondado para cima.</p></section>
-      <section><h2>Ingredientes</h2>${htmlLista(m.ingredientes, l => comUnidade(l.quantidade, l.unidade), { barra: false })}
-        <p class="con-dica">Arredondado para cima. Não desconta o que já foi comprado.</p></section>
-    </div>`;
+    ${htmlBloco("Andamento", `${plural(m.total_ovos, "ovo", "ovos")} em ${plural(m.total_pedidos, "pedido", "pedidos")}.`,
+      htmlCartaoGrafico("Situação dos ovos", htmlRosca(status, contagem(m.total_ovos), m.total_ovos === 1 ? "ovo" : "ovos", contagem)) +
+      (dias.length ? htmlCartaoGrafico("Ovos por dia de entrega", `${htmlColunas(dias)}${filtro.status || filtro.dia ? '<p class="con-dica">Este gráfico mostra todos os ovos de cada dia, sem os filtros.</p>' : ""}`) : ""), "duas")}
+    ${htmlBloco("O que foi pedido", `${m.tipos.map(t => `${contagem(t.quantidade)} de ${escapeHtml(t.nome.toLowerCase())}`).join(" e ")}. Do mais pedido para o menos.`,
+      htmlCartaoGrafico("Recheios", `${htmlPorTipo("Recheio", m.recheios)}<p class="con-dica">No meio a meio, cada metade conta 0,5.</p>`) +
+      htmlCartaoGrafico("Docinhos", htmlSimples("Docinho", m.docinhos)) +
+      htmlCartaoGrafico("Chocolates", htmlPorTipo("Chocolate", m.chocolates)) +
+      htmlCartaoGrafico("Cascas", htmlSimples("Casca", m.cascas)), "duas")}
+    ${htmlBloco("O que fazer e comprar", "Para os ovos acima, sempre arredondado para cima. Não desconta o que já foi comprado.",
+      `${m.regras_assumidas > 0 ? `<p class="con-aviso inteiro"><strong>Confira antes de comprar:</strong> parte das contas usa receitas a confirmar (${plural(m.regras_assumidas, "regra", "regras")}). <a href="/parametros">Conferir em Parâmetros</a></p>` : ""}` +
+      htmlCartaoGrafico("Receitas a fazer", grupo("Recheios", receitas("recheio")) + grupo("Docinhos", receitas("docinho"))) +
+      htmlCartaoGrafico("Ingredientes", htmlIngredientes(m.ingredientes, linhas => htmlLista(linhas, l => comUnidade(l.quantidade, l.unidade)))), "um-dois")}`;
 }
 
 // ── 2. PÁGINA ────────────────────────────────────────────────────────────────
@@ -92,7 +101,14 @@ function iniciar() {
     status: url.get("status") in NOME_STATUS ? url.get("status") : "",
   };
   let ultima = 0;
+  let dias = null; // últimos dias recebidos; o botão mostra a escolha antes de a resposta chegar
   let mostrado = null; // { consulta, html, hora } dos números na tela
+
+  function desenharDia() {
+    const focado = document.activeElement?.id === "dia";
+    el("campo-dia").innerHTML = htmlDias(dias, filtro.dia);
+    if (focado) el("dia").focus({ preventScroll: true });
+  }
 
   async function carregar() {
     const esta = ++ultima;
@@ -100,14 +116,16 @@ function iniciar() {
     // O filtro fica no endereço para sobreviver ao recarregar e ao login.
     history.replaceState(null, "", location.pathname + (consulta && `?${consulta}`));
     for (const b of botoes) b.setAttribute("aria-pressed", String(b.dataset.status === filtro.status));
+    if (dias) desenharDia();
     el("situacao").textContent = "Carregando…";
     el("conteudo").setAttribute("aria-busy", "true");
     try {
       const m = await apiComPrazo(LIMITE_MS, "GET", `metricas${consulta && `?${consulta}`}`);
       if (esta !== ultima) return; // o filtro mudou enquanto a resposta vinha
       el("temporada").textContent = m.temporada;
-      el("dia").innerHTML = htmlDias(m.dias, filtro.dia);
-      mostrado = { consulta, html: htmlMetricas(m), hora: horaCurta() };
+      dias = m.dias;
+      desenharDia();
+      mostrado = { consulta, html: htmlMetricas(m, filtro), hora: horaCurta() };
       el("conteudo").innerHTML = mostrado.html;
       el("situacao").textContent = `${filtro.status === "a_fazer" ? "Só o que falta fazer" : filtro.status ? `Só os ${NOME_STATUS[filtro.status].toLowerCase()}` : "Todos os ovos"} · ${
         filtro.dia === "sem" ? "sem dia combinado" : filtro.dia ? dataBr(filtro.dia) : "todos os dias"} · atualizado às ${mostrado.hora}`;
@@ -123,14 +141,9 @@ function iniciar() {
   }
 
   el("menu").innerHTML = menu("metricas");
-  document.querySelector(".menu [aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
-  el("tema").addEventListener("click", () => {
-    const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", novo);
-    localStorage.setItem("theme", novo);
-  });
+  el("atualizar").innerHTML = icone("atualizar");
   el("atualizar").addEventListener("click", carregar);
-  el("dia").addEventListener("change", () => { filtro.dia = el("dia").value; carregar(); });
+  el("campo-dia").addEventListener("escolher-dia", ev => { filtro.dia = ev.detail; carregar(); });
   for (const b of botoes) b.addEventListener("click", () => { filtro.status = b.dataset.status; carregar(); });
   el("conteudo").addEventListener("click", ev => {
     const acao = ev.target.closest("[data-acao]")?.dataset.acao;

@@ -38,7 +38,7 @@ function agruparPorTurno(entregas) {
   const turnos = new Map();
   entregas.forEach((x, i) => {
     if (!turnos.has(x.turno)) turnos.set(x.turno, []);
-    turnos.get(x.turno).push({ ...x, numero: i + 1 });
+    turnos.get(x.turno).push({ ...x, parada: i + 1 });
   });
   return [...turnos].map(([turno, lista]) => ({ nome: turno ?? "Turno a combinar", entregas: lista }));
 }
@@ -63,7 +63,7 @@ function avisoDeEntrega(p) {
     p.faltante_centavos > 0 && `Falta receber ${reais(p.faltante_centavos)}.`,
     aFazer && `${plural(aFazer, "ovo ainda está", "ovos ainda estão")} como “a fazer”.`,
   ].filter(Boolean);
-  return linhas.length ? `${p.cliente?.nome ?? `Pedido ${p.id}`}\n${linhas.join("\n")}\n\nMarcar como entregue mesmo assim?` : null;
+  return linhas.length ? `${p.cliente?.nome ?? `Pedido ${p.numero}`}\n${linhas.join("\n")}\n\nMarcar como entregue mesmo assim?` : null;
 }
 
 // ── 2. ESTADO ────────────────────────────────────────────────────────────────
@@ -170,13 +170,13 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
       aplicar(pedido);
       const mudancas = pedido.itens.filter(i => i.status !== "entregue").map(i => ({ id: i.id, de: i.status, para: "entregue" }));
       const aviso = mudancas.length ? avisoDeEntrega(pedido) : null;
-      if (aviso && !confirmar(aviso)) return;
+      if (aviso && !await confirmar(aviso)) return;
       const feitas = [];
       try { await gravar(mudancas, feitas); }
       finally {
         if (feitas.length) {
           const parcial = feitas.length < mudancas.length ? ` (${feitas.length} de ${plural(mudancas.length, "ovo", "ovos")})` : "";
-          e.desfazer = { texto: `${pedido.cliente?.nome ?? `Pedido ${id}`}: entregue${parcial}`, pedido_id: id, itens: feitas };
+          e.desfazer = { texto: `${pedido.cliente?.nome ?? `Pedido ${pedido.numero}`}: entregue${parcial}`, pedido_id: id, itens: feitas };
         }
       }
     });
@@ -217,8 +217,8 @@ function htmlEntrega(e, x) {
   const gravando = e.gravando.has(x.pedido_id), falha = e.falhas.get(x.pedido_id);
   const mapa = linkMapa(x), whats = linkWhatsApp(x.telefone), pronto = x.prontos === x.ovos;
   return `<li class="ent-cartao${entregue(x) ? " entregue" : ""}" id="entrega-${x.pedido_id}">
-    <div class="ent-cliente"><span class="ent-numero">${x.numero}</span>
-      <a href="/cadastro?pedido=${x.pedido_id}">${escapeHtml(x.cliente ?? "Cliente não informado")}</a></div>
+    <div class="ent-cliente"><span class="ent-numero">${x.parada}</span>
+      <a href="/cadastro?pedido=${x.pedido_id}">${escapeHtml(x.cliente ?? "Cliente não informado")}</a>${etiquetaPedido(x.numero)}</div>
     <p class="ent-endereco">${escapeHtml(x.endereco_entrega ?? "Endereço a combinar")}</p>
     <p>${escapeHtml(x.cidade ?? "Cidade não informada")}</p>
     ${x.telefone ? `<a class="ent-telefone" href="tel:${escapeHtml(x.telefone)}">${escapeHtml(mostrarTelefone(x.telefone))}</a>` : '<p class="ent-menor">Sem telefone</p>'}
@@ -236,27 +236,24 @@ function htmlEntrega(e, x) {
   </li>`;
 }
 
+function htmlCabecalho(e) {
+  return `${menu("rotas")}<h1>Entregas</h1>
+    <button type="button" id="btn-atualizar" class="icone" data-acao="atualizar" aria-label="Atualizar"${e.carregando ? ' aria-disabled="true"' : ""}>${icone("atualizar")}</button>`;
+}
+
 function htmlTopo(e) {
-  let html = `${menu("rotas")}
-    <div class="ent-linha"><h1>Entregas</h1>
-      <button type="button" id="btn-tema" data-acao="tema" class="icone" aria-label="Trocar tema claro ou escuro">◐</button>
-      <button type="button" id="btn-atualizar" data-acao="atualizar"${e.carregando ? ' aria-disabled="true"' : ""}>Atualizar</button>
-    </div>${e.erro ? htmlErro(e.erro) : ""}`;
+  let html = e.erro ? htmlErro(e.erro) : "";
   if (!e.rota) return html + (e.carregando ? '<p class="ent-vazio" role="status">Carregando…</p>' : "");
 
   const { dia, entregas } = e.rota;
-  const dias = e.rota.dias.some(d => d.dia === dia) ? e.rota.dias : [...e.rota.dias, { dia, entregas: 0 }];
   const faltam = entregas.filter(x => !entregue(x)).length;
   const receber = entregas.reduce((s, x) => s + Math.max(0, x.faltante_centavos), 0);
-  html += `<select id="dia" aria-label="Dia">${dias.map(d =>
-      `<option value="${escapeHtml(d.dia ?? "sem")}"${d.dia === dia ? " selected" : ""}>${escapeHtml(nomeDoDia(d.dia))} (${plural(d.entregas, "entrega", "entregas")})</option>`).join("")}</select>
+  const noMapa = entregas.some(temPonto), semPonto = entregas.filter(x => !temPonto(x)).length;
+  html += `<div class="barra-filtros ent-filtros">${htmlEscolhaDia({ dias: e.rota.dias.map(d => ({ dia: d.dia, quantidade: d.entregas })), escolhido: dia ?? "sem", unidade: ["entrega", "entregas"] })}
+      ${noMapa ? `<button type="button" id="btn-mapa" data-acao="mapa" aria-expanded="${e.mapa.aberto}">${e.mapa.aberto ? "Fechar mapa" : "Ver todas no mapa"}</button>` : ""}</div>
     <p><strong>${faltam ? `${plural(faltam, "entrega", "entregas")} por fazer` : "Nenhuma entrega por fazer"}</strong> · a receber ${reais(receber)}</p>
-    <p class="ent-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>`;
-  if (entregas.some(temPonto)) {
-    const semPonto = entregas.filter(x => !temPonto(x)).length;
-    html += `<button type="button" id="btn-mapa" class="ent-largo" data-acao="mapa" aria-expanded="${e.mapa.aberto}">${e.mapa.aberto ? "Fechar mapa" : "Ver todas no mapa"}</button>
-      ${e.mapa.aberto && semPonto ? `<p class="ent-menor">${plural(semPonto, "entrega está", "entregas estão")} só na lista, sem posição no mapa.</p>` : ""}`;
-  }
+    <p class="ent-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
+    ${noMapa && e.mapa.aberto && semPonto ? `<p class="ent-menor">${plural(semPonto, "entrega está", "entregas estão")} só na lista, sem posição no mapa.</p>` : ""}`;
   if (e.mapa.erro) html += `<p class="ent-menor" role="status">${escapeHtml(e.mapa.erro)}</p>`;
   return html;
 }
@@ -271,7 +268,7 @@ function htmlLista(e) {
 
 function htmlBarra(e) {
   if (!e.aviso && !e.desfazer) return "";
-  return `<div class="ent-barra">${e.aviso ? htmlErro(e.aviso) : ""}${e.desfazer ? `<div class="ent-linha">
+  return `<div class="ent-barra">${e.aviso ? htmlErro(e.aviso) : ""}${e.desfazer ? `<div class="linha">
     <p role="status">${escapeHtml(e.desfazer.texto)}</p>
     <button type="button" id="btn-desfazer" data-acao="desfazer" class="principal">Desfazer</button>
     <button type="button" id="btn-fechar" data-acao="fechar" class="icone" aria-label="Fechar aviso">✕</button></div>` : ""}</div>`;
@@ -330,7 +327,7 @@ function iniciar() {
   const caixa = el("ent-mapa"), mapa = criarMapa(caixa);
   const pedido = new URLSearchParams(location.search).get("dia");
   const ent = criarEntregas({
-    aoMudar: desenhar, confirmar: m => window.confirm(m),
+    aoMudar: desenhar, confirmar: perguntar,
     dia: pedido === "sem" ? null : /^\d{4}-\d{2}-\d{2}$/.test(pedido ?? "") ? pedido : undefined,
   });
   const e = ent.estado, anterior = {};
@@ -339,13 +336,12 @@ function iniciar() {
     if (anterior[id] === html) return; // redesenhar sem precisar pode engolir um toque
     anterior[id] = html;
     const alvo = el(id), foco = alvo.contains(document.activeElement) ? document.activeElement.id : null;
-    const rolagem = alvo.querySelector(".menu")?.scrollLeft;
     alvo.innerHTML = html;
-    if (rolagem !== undefined) alvo.querySelector(".menu").scrollLeft = rolagem;
     if (foco) el(foco)?.focus({ preventScroll: true });
   }
 
   function desenhar() {
+    trocar("ent-cabecalho", htmlCabecalho(e));
     trocar("ent-topo", htmlTopo(e));
     trocar("ent-lista", htmlLista(e));
     trocar("ent-barra", htmlBarra(e));
@@ -367,11 +363,6 @@ function iniciar() {
   const acoes = {
     atualizar: () => { if (!e.carregando) ent.carregar(); },
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
-    tema() {
-      const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", novo);
-      localStorage.setItem("theme", novo);
-    },
     mapa: alternarMapa, desfazer: ent.desfazer, fechar: ent.fecharDesfazer,
     entregar: d => ent.entregar(Number(d.id)),
   };
@@ -379,11 +370,7 @@ function iniciar() {
     const b = ev.target.closest("[data-acao]");
     if (b && b.getAttribute("aria-disabled") !== "true") acoes[b.dataset.acao](b.dataset);
   });
-  document.addEventListener("change", async ev => {
-    if (ev.target.id !== "dia") return;
-    await ent.carregar(ev.target.value === "sem" ? null : ev.target.value);
-    if (e.rota) el("dia").value = e.rota.dia ?? "sem"; // se a troca falhou, volta para o dia mostrado
-  });
+  document.addEventListener("escolher-dia", ev => ent.carregar(ev.detail === "sem" ? null : ev.detail));
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !e.trocando) ent.carregar(); });
   window.addEventListener("pageshow", ev => { if (ev.persisted) ent.carregar(); });
   window.addEventListener("online", () => ent.carregar());

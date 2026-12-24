@@ -57,13 +57,13 @@ for (const [tela, numero] of [["financeiro", /93,00/], ["metricas", /93/], ["pre
 }
 
 test("financeiro e métricas: números de outro filtro não ficam na tela depois de uma falha", async () => {
-  for (const [tela, seletor] of [["financeiro", "escolha-temporada"], ["metricas", "dia"]]) {
+  for (const [tela, seletor] of [["financeiro", "escolha-temporada"], ["metricas", "campo-dia"]]) {
     let caiu = false;
     const p = abrirPagina(tela, url => { if (caiu) throw new TypeError("Failed to fetch"); return responder(url); });
     await p.pronto();
     caiu = true;
-    p.el(seletor).value = tela === "financeiro" ? "2026" : "2027-03-26";
-    p.el(seletor).disparar("change");
+    if (tela === "financeiro") { p.el(seletor).value = "2026"; p.el(seletor).disparar("change"); }
+    else p.el(seletor).disparar("escolher-dia", { detail: "2027-03-26" });
     await p.pronto();
     assert.doesNotMatch(p.el("conteudo").innerHTML, /93/);
     assert.equal(p.el("situacao").textContent, "");

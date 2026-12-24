@@ -50,7 +50,7 @@ function ambiente(resposta, pedidos = [], { antes = () => null, confirmar = () =
   ctx.opcoes = { limiteMs: 1000, confirmar: m => { perguntas.push(m); return confirmar(m); }, ...opcoes };
   const ent = vm.runInContext("criarEntregas(opcoes)", ctx);
   const e = ent.estado;
-  return { ctx, ent, e, chamadas, perguntas, html: () => ctx.htmlTopo(e) + ctx.htmlLista(e) + ctx.htmlBarra(e) };
+  return { ctx, ent, e, chamadas, perguntas, html: () => ctx.htmlCabecalho(e) + ctx.htmlTopo(e) + ctx.htmlLista(e) + ctx.htmlBarra(e) };
 }
 async function aberto(...args) {
   const a = ambiente(...args);
@@ -74,7 +74,7 @@ test("cartão com tudo o que a entrega precisa", async () => {
   const a = await aberto(rota([entrega(1), entrega(2, { turno: null, telefone: null, endereco_entrega: null, faltante_centavos: -100 })]));
   const html = a.html();
   for (const t of [/Rua Fictícia 10/, /Cidade Teste/, /\(37\) 90000-0001/, /1 de 2 ovos prontos/, /Falta R\$\s45,00/, /Abrir no mapa/, /wa\.me\/5537900000001/,
-    /Turno a combinar/, /Endereço a combinar/, /Sem telefone/, />Pago</, /href="\/cadastro\?pedido=1"/, /a receber R\$\s45,00/, /href="\/rotas" aria-current="page"/]) assert.match(html, t);
+    /Turno a combinar/, /Endereço a combinar/, /Sem telefone/, />Pago</, /href="\/cadastro\?pedido=1"/, /a receber R\$\s45,00/, /data-menu="rotas"/]) assert.match(html, t);
   assert.equal(html.match(/wa\.me/g).length, 1);
   assert.doesNotMatch(html, /Ver todas no mapa/);
 });
@@ -171,4 +171,12 @@ test("dados maliciosos são escapados e não mudam a estrutura", async () => {
   const nomes = html => html.match(/<\/?[a-z0-9]+/g);
   assert.deepEqual(nomes(hostil), nomes(normal));
   assert.doesNotMatch(hostil, /<img|&amp;lt;/);
+});
+
+test("cartão mostra a ordem da parada e, separado, o número do pedido", async () => {
+  const a = ambiente(rota([entrega(1, { numero: 37 }), entrega(2, { numero: 71 })]));
+  await a.ent.carregar();
+  const html = a.html();
+  assert.deepEqual([...html.matchAll(/ent-numero">(\d+)</g)].map(m => m[1]), ["1", "2"]);
+  assert.deepEqual([...html.matchAll(/numero-pedido"[^>]*>(\d+)</g)].map(m => m[1]), ["37", "71"]);
 });
