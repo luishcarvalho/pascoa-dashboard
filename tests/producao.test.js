@@ -329,6 +329,17 @@ test("hoje é o dia de São Paulo, não o do UTC", () => {
   assert.equal(ctx.hojeEmSaoPaulo(new Date("2031-04-02T03:00:00Z")), "2031-04-02");
 });
 
+test("cada ovo tem o código da etiqueta, que não muda quando o filtro esconde os outros", async () => {
+  const itens = [ovo(31, { status: "feito" }), ovo(32), ovo(33, { recheio_id: 5 })];
+  const a = await aberto([pedido(3, { numero: 12, itens }), pedido(4)]);
+  const codigos = () => [...a.html().matchAll(/class="prod-ovo-nome"><span class="numero-pedido">([^<]+)</g)].map(m => m[1]);
+  assert.deepEqual(codigos(), ["12-1", "12-2", "12-3"], "pedido sem número não ganha código");
+  a.prod.alternarFiltro();
+  assert.deepEqual(codigos(), ["12-2", "12-3"]);
+  assert.match(a.html(), /aria-label="Status do ovo 12-3"/);
+  assert.doesNotMatch(a.html(), /undefined/);
+});
+
 test("impressão: cada turno tem dia, cidade e o ano da temporada", async () => {
   const a = await aberto([pedido(1, { observacao: "Observação longa fictícia" }), pedido(2, { turno: "Noite" })]);
   const html = a.html();

@@ -178,7 +178,10 @@ test("texto e link do WhatsApp", () => {
   for (const trecho of ["Oi, Ana!", "meio Brigadeiro e meio Ninho com Nutella: R$ 70,00", "Dia: a combinar", "Turno: a combinar",
     "Entrega: Rua Fictícia 10, Cidade Teste", "Taxa de entrega: R$ 5,00", "Total: R$ 140,00", "Pago: R$ 50,00", "Falta: R$ 90,00",
     "Chave Pix: pix@exemplo.com", "Ainda falta combinar: dia, turno"]) assert.ok(t.includes(trecho), trecho);
-  assert.ok(!t.includes("nº"), "id interno não vai para o cliente");
+  const comNumero = ctx.textoWhatsApp({ ...p, id: 987, numero: 12 }, CATALOGO, null);
+  assert.match(comNumero, /pedido de Páscoa:\n\n🧾 Pedido 12\n🥚 1\. Ovo/);
+  assert.ok(!comNumero.includes("987"), "id interno não vai para o cliente");
+  assert.ok(!ctx.textoWhatsApp({ ...p, numero: null }, CATALOGO, null).includes("🧾"));
   assert.ok(!ctx.textoWhatsApp(p, CATALOGO, null).includes("Pix"));
   assert.ok(!ctx.textoWhatsApp({ ...p, observacao: "Anotação interna" }, CATALOGO, null).includes("Anotação interna"));
   p.faltante_centavos = 0;

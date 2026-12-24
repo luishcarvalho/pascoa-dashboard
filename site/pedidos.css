@@ -25,6 +25,7 @@
 .prod-cliente span { flex: none; }
 .prod-ovo { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
 .prod-ovo-nome { font-weight: 600; }
+.prod-ovo-nome .numero-pedido { margin-right: 4px; }
 .prod-falha { font-size: 14px; margin-top: 6px; }
 .prod-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
 .prod-status button { min-height: 48px; padding: 4px; font-size: 15px; }

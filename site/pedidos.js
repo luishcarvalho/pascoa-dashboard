@@ -272,14 +272,18 @@ function htmlErro(erro, acao = "atualizar") {
 /** Com "Só a fazer", aparecem os ovos a fazer e os que acabaram de ser tocados. */
 const aparece = (e, i) => !e.soAFazer || i.status === "a_fazer" || e.mantidos.has(i.id);
 
-function htmlOvo(e, i) {
+/** Código para a etiqueta da caixa: "12-2" é o segundo ovo do pedido 12, na mesma ordem do Cadastro e do WhatsApp. */
+const codigoDoOvo = (p, i) => (p.numero ? `${p.numero}-${p.itens.indexOf(i) + 1}` : "");
+
+function htmlOvo(e, p, i) {
+  const codigo = codigoDoOvo(p, i);
   const d = descreverOvo(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
   return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
-    <p class="prod-ovo-nome">${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}
+    <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}
       <span class="so-impressao">[${escapeHtml(nomeDoStatus(i.status))}] ${reais(i.preco_centavos)}</span></p>
     <p class="prod-menor">${escapeHtml(d.detalhes)}</p>
     ${i.observacao ? `<p class="prod-obs">${escapeHtml(i.observacao)}</p>` : ""}
-    <div class="prod-status" role="group" aria-label="Status do ovo" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>
+    <div class="prod-status" role="group" aria-label="Status do ovo${codigo ? ` ${escapeHtml(codigo)}` : ""}" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>
       `<button type="button" id="ovo-${i.id}-${s}" data-acao="status" data-id="${i.id}" data-valor="${s}" aria-pressed="${i.status === s}"${gravando ? ' aria-disabled="true"' : ""}>${nome}</button>`).join("")}</div>
     ${gravando ? '<p class="prod-menor sem-impressao">Gravando…</p>' : falha ? `<p class="prod-falha">${escapeHtml(falha)}</p>`
       : e.soAFazer && i.status !== "a_fazer" ? `<p class="prod-menor sem-impressao">✓ ${escapeHtml(nomeDoStatus(i.status))}. Sai desta lista ao atualizar.</p>` : ""}
@@ -295,7 +299,7 @@ function htmlPedido(e, p) {
     <div class="prod-cliente"><a href="/cadastro?pedido=${p.id}">${escapeHtml(p.cliente?.nome ?? "Cliente não informado")}</a>${etiquetaPedido(p.numero)}</div>
     ${p.modalidade === "entrega" ? `<p class="prod-menor">${escapeHtml(p.endereco_entrega ?? "Endereço a combinar")}</p>` : ""}
     ${p.observacao ? `<p class="prod-obs">${escapeHtml(p.observacao)}</p>` : ""}
-    <ul>${visiveis.map(i => htmlOvo(e, i)).join("")}</ul>
+    <ul>${visiveis.map(i => htmlOvo(e, p, i)).join("")}</ul>
     ${escondidos ? `<p class="prod-menor">Mais ${ovos(escondidos)} deste pedido, já ${escondidos === 1 ? "feito ou entregue" : "feitos ou entregues"}.</p>` : ""}
     <div class="prod-rodape">
       <p><span class="so-impressao">Total ${reais(p.total_centavos)} · Recebido ${reais(p.pago_centavos)} · </span>${
