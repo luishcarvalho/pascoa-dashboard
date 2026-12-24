@@ -29,7 +29,7 @@ function lerNumero(texto) {
 
 /** Resposta da API → { caminho: valor }. Os números ficam em texto, como são digitados. */
 function camposDosParametros(p) {
-  const campos = { taxa_entrega_centavos: p.taxa_entrega_centavos == null ? "" : textoCentavos(p.taxa_entrega_centavos), sinal_percentual: textoNumero(p.sinal_percentual) };
+  const campos = { taxa_entrega_centavos: p.taxa_entrega_centavos == null ? "" : textoCentavos(p.taxa_entrega_centavos), sinal_percentual: textoNumero(p.sinal_percentual), pix_chave: p.pix_chave ?? "" };
   for (const tipo of TIPOS_OVO) for (const [faixa] of FAIXAS_PRECO) campos[`precos.${tipo}.${faixa}`] = "";
   for (const x of p.precos) campos[`precos.${x.tipo_ovo}.${x.faixa}`] = textoCentavos(x.preco_centavos);
   for (const r of p.receitas) {
@@ -46,6 +46,7 @@ function camposDosParametros(p) {
 /** Valor de um campo como vai para a API. Ingrediente fora da receita é null. */
 function lerParametro(caminho, valor) {
   if (valor == null) return null;
+  if (caminho === "pix_chave") return valor.trim() || null;
   if (/^(precos|taxa)/.test(caminho)) return lerCentavos(valor);
   return /\.(ativo|faixa)$/.test(caminho) ? valor : lerNumero(valor);
 }
@@ -63,6 +64,8 @@ function validarParametros(campos, mudados) {
     const v = lerParametro(c, campos[c]);
     if (/^(precos|taxa)/.test(c)) {
       if (Number.isNaN(v) || (v === null && c.startsWith("precos"))) erros[c] = "Digite um valor, como 75 ou 75,50.";
+    } else if (c === "pix_chave") {
+      if (v?.length > 77) erros[c] = "Confira a chave: o limite é de 77 caracteres.";
     } else if (c === "sinal_percentual") {
       if (!(Number.isInteger(v) && v >= 1 && v <= 100)) erros[c] = "Digite de 1 a 100.";
     } else if (c.endsWith(".rendimento_unidades")) {
@@ -84,7 +87,7 @@ function corpoDosParametros(p, campos, mudados, conferidos) {
   };
   for (const c of [...mudados, ...conferidos]) {
     const [grupo, a, campo, b] = c.split(".");
-    if (grupo === "taxa_entrega_centavos" || grupo === "sinal_percentual") corpo[grupo] = valor(c);
+    if (["taxa_entrega_centavos", "sinal_percentual", "pix_chave"].includes(grupo)) corpo[grupo] = valor(c);
     else if (grupo === "precos") (corpo.precos ??= []).push({ tipo_ovo: a, faixa: campo, preco_centavos: valor(c) });
     else if (grupo === "consumo") item(grupo, Number(a)).quantidade = valor(c);
     else {
@@ -107,7 +110,7 @@ function ingredientesDaReceita(campos, receita) {
 function grupoDoCampo(caminho) {
   if (/^receitas/.test(caminho)) return "receitas";
   if (/^consumo/.test(caminho)) return "ovo";
-  return /^(precos|taxa|sinal)|\.faixa$/.test(caminho) ? "valores" : "cardapio";
+  return /^(precos|taxa|sinal|pix)|\.faixa$/.test(caminho) ? "valores" : "cardapio";
 }
 
 const listaDeNomes = nomes => (nomes.length > 1 ? `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}` : nomes[0] ?? "");
@@ -326,7 +329,9 @@ function htmlGrupoValores(e) {
     <section><h2>Faixa de cada sabor</h2><p class="cad-dica">No meio a meio, basta um sabor premium para valer o preço premium.</p><ul class="par-linhas">${faixas}</ul></section>
     <section><h2>Entrega e sinal</h2><p class="cad-dica">Já vêm preenchidos no cadastro, e dá para mudar em cada pedido.</p>
       <ul class="par-linhas">${htmlLinha("Taxa de entrega", reaisCampo("taxa_entrega_centavos", "Taxa de entrega"), htmlErro(e.erros, "taxa_entrega_centavos"))}
-        ${htmlLinha("Sinal", htmlNumero(e, "sinal_percentual", "Sinal, em % do total", "%", "numeric"), htmlErro(e.erros, "sinal_percentual"))}</ul></section></div>
+        ${htmlLinha("Sinal", htmlNumero(e, "sinal_percentual", "Sinal, em % do total", "%", "numeric"), htmlErro(e.erros, "sinal_percentual"))}</ul></section>
+    <section><h2><label for="campo-pix_chave">Chave Pix</label></h2><p class="cad-dica" id="dica-pix">Vai na mensagem do WhatsApp quando falta receber. Vazia, a mensagem sai sem a chave.</p>
+      <input class="par-texto" id="campo-pix_chave" data-campo="pix_chave" maxlength="77" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="dica-pix ${idErro("pix_chave")}"${e.erros.pix_chave ? ' aria-invalid="true"' : ""} value="${escapeHtml(e.campos.pix_chave)}">${htmlErro(e.erros, "pix_chave")}</section></div>
     <p class="cad-dica">Pedido já salvo continua com o preço que foi combinado.</p>`;
 }
 

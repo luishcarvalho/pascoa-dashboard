@@ -78,12 +78,21 @@ test("valores e cardápio chegam ao catálogo do cadastro", async () => {
   assert.equal((await mudar(env, { versao: 2, taxa_entrega_centavos: null })).corpo.taxa_entrega_centavos, null);
 });
 
+test("chave Pix: grava sem espaços nas pontas, vale para qualquer temporada e vazia vira null", async () => {
+  const env = criarEnv();
+  assert.equal((await ler(env)).pix_chave, null);
+  assert.equal((await mudar(env, { versao: 1, pix_chave: "  pix@exemplo.com " })).corpo.pix_chave, "pix@exemplo.com");
+  assert.equal((await ler(env, "2026")).pix_chave, "pix@exemplo.com");
+  assert.equal((await mudar(env, { versao: 2, sinal_percentual: 40 })).corpo.pix_chave, "pix@exemplo.com", "omitida, não muda");
+  assert.equal((await mudar(env, { versao: 3, pix_chave: " " })).corpo.pix_chave, null);
+});
+
 test("versão antiga dá 409 e não grava nada", async () => {
   const env = criarEnv();
   await mudar(env, { versao: 1, sinal_percentual: 30 });
   const antes = foto(env);
   const r = await mudar(env, {
-    versao: 1, sinal_percentual: 60, taxa_entrega_centavos: 1, precos: [{ tipo_ovo: "Colher", faixa: "normal", preco_centavos: 1 }],
+    versao: 1, sinal_percentual: 60, taxa_entrega_centavos: 1, pix_chave: "outra@exemplo.com", precos: [{ tipo_ovo: "Colher", faixa: "normal", preco_centavos: 1 }],
     recheios: [{ id: 1, ativo: 0, faixa: "premium" }], consumo: [{ id: 21, quantidade: 1 }],
     receitas: [{ id: 1, rende: { Colher: 9 }, ingredientes: [{ ingrediente_id: 1, quantidade: 9 }] }, { id: 5, rendimento_unidades: 9 }],
   });
@@ -96,6 +105,7 @@ test("valores ruins dão 400 no campo e não gravam nada", async () => {
   const ruins = [
     [{ versao: undefined }, "versao"], [{ taxa_entrega_centavos: -1 }, "taxa_entrega_centavos"],
     [{ sinal_percentual: 0 }, "sinal_percentual"], [{ sinal_percentual: null }, "sinal_percentual"],
+    [{ pix_chave: 123 }, "pix_chave"], [{ pix_chave: "x".repeat(78) }, "pix_chave"], [{ pix_chave: "a\nb" }, "pix_chave"],
     [{ precos: [{ tipo_ovo: "Colher", faixa: "normal" }] }, "precos.Colher.normal"],
     [{ precos: [{ tipo_ovo: "Colher", faixa: "x'; DROP TABLE precos;--", preco_centavos: 1 }] }, "precos.Colher.x'; DROP TABLE precos;--"],
     [{ precos: "x" }, "precos"], [{ receitas: [null] }, "receitas"], [{ receitas: [{ id: 99 }] }, "receitas.99"],
