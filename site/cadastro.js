@@ -405,6 +405,7 @@ function textoWhatsApp(p, catalogo, pixChave) {
   // Para o cliente, uma opção que saiu do catálogo aparece só pelo nome, e nunca como número.
   const nome = (grupo, id) => acharOpcao(catalogo, grupo, id)?.nome ?? nomeInativo(catalogo, grupo, id) ?? "já combinado";
   const linhas = [`Oi${p.cliente ? `, ${p.cliente.nome.split(/\s+/)[0]}` : ""}! 🐰 Este é o resumo do seu pedido de Páscoa:`, ""];
+  if (p.numero) linhas.push(`🧾 Pedido ${p.numero}`);
   p.itens.forEach((i, n) => {
     const partes = [`🥚 ${n + 1}. Ovo ${i.tipo_ovo}`];
     if (i.chocolate_id) partes.push(`chocolate ${nome("chocolates", i.chocolate_id)}`);
