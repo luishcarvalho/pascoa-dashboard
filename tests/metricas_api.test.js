@@ -51,11 +51,11 @@ test("meio a meio: 0,5 de cada recheio e consumo conferido à mão", async () =>
     "Margarina": 0.15 + 0.2,
     "Chocolate Blend": 175,
   });
-  assert.equal(m.regras_assumidas, 1); // Maracujá de colher (migração 0005)
+  assert.equal(m.regras_assumidas, 5); // os dois recheios, os dois docinhos e o chocolate (tudo a conferir desde a 0011)
 });
 
 test("dois ovos com Nutella e Morango: consumo somado e regras assumidas contadas uma vez", async () => {
-  // Trufado Ninho com Nutella + 2 Trufados Ninho com Morango (regra assumida), sem docinho.
+  // Trufado Ninho com Nutella + 2 Trufados Ninho com Morango, sem docinho.
   const m = await ler(vazio(`
     INSERT INTO pedidos (id, temporada) VALUES (1, 2027);
     INSERT INTO itens (pedido_id, tipo_ovo, chocolate_id, recheio_id)
@@ -65,7 +65,7 @@ test("dois ovos com Nutella e Morango: consumo somado e regras assumidas contada
     "Leite Condensado": 0.75, "Creme de Leite": 1.5, "Leite em Pó": 2.25, "Nutella": 60, "Chocolate Branco": 1200,
   });
   assert.deepEqual([m.docinhos, m.cascas], [[], []]);
-  assert.equal(m.regras_assumidas, 1);
+  assert.equal(m.regras_assumidas, 4); // massa e Nutella do primeiro, massa do segundo e o chocolate
 });
 
 test("dados de exemplo: formato do contrato e partes iguais ao total", async () => {

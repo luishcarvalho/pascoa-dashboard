@@ -32,7 +32,7 @@ async function ambiente({ env = criarEnv(), guarda = {}, confirmar = () => true,
 test("os quatro grupos mostram os valores do banco", async () => {
   const a = await ambiente();
   const receitas = a.html("receitas");
-  assert.match(receitas, /Recheio de Brigadeiro<\/h2><p class="cad-dica">Usada em Brigadeiro, Ferrero Rocher e Kids\./);
+  assert.match(receitas, />Recheio de Brigadeiro<svg.*?<\/h2>.*?<p class="cad-dica">Usada em Brigadeiro, Ferrero Rocher e Kids\./);
   assert.match(receitas, /data-campo="receitas\.1\.rende\.Trufado"[^>]*value="4"/s);
   assert.match(receitas, /data-campo="receitas\.5\.rendimento_unidades"[^>]*value="20"/s);
   assert.match(a.html("ovo"), /Nutella no Ferrero Rocher/);
@@ -107,15 +107,40 @@ test("chave Pix fica em Valores, escapada, e salva só ela", async () => {
   assert.deepEqual([a.e.campos.pix_chave, a.par.contar()], ["pix@exemplo.com", 0]);
 });
 
+test("alerta nas abas e título em vermelho só enquanto houver valor provisório", async () => {
+  const a = await ambiente(), titulo = nome => a.html().match(new RegExp(`<h2[^>]*>${nome}.*?</h2>`))[0];
+  const aba = id => a.html().match(new RegExp(`id="b-grupo-${id}".*?</button>`, "s"))[0];
+  assert.match(titulo("Recheio de Brigadeiro"), /par-provisorio.*<svg/);
+  assert.match(aba("receitas"), /há valores a conferir.*<svg/s);
+  assert.doesNotMatch(aba("valores"), /svg|conferir/);
+  a.par.conferir(["receitas.1"]);
+  assert.equal(titulo("Recheio de Brigadeiro"), "<h2>Recheio de Brigadeiro</h2>", "conferido, mesmo antes de salvar");
+  a.par.conferir(a.e.dados.receitas.map(r => `receitas.${r.id}`).concat(a.e.dados.consumo.map(c => `consumo.${c.id}`)));
+  await a.par.salvar();
+  assert.doesNotMatch(aba("receitas") + aba("ovo") + a.html("receitas") + a.html("ovo"), /há valores a conferir|par-provisorio/);
+  assert.equal(a.ctx.pendenciasDosParametros(a.e.dados).length, 0);
+});
+
+test("toda receita e todo cartão de Por ovo começam a conferir", async () => {
+  const a = await ambiente();
+  for (const grupo of ["receitas", "ovo"]) {
+    const html = a.html(grupo), cartoes = html.match(/<section>/g).length;
+    assert.ok(cartoes > 5);
+    assert.equal(html.match(/data-acao="conferir"/g).length, cartoes, grupo);
+    assert.equal(html.match(/par-provisorio/g).length, cartoes, grupo);
+  }
+});
+
 test("valor provisório: confirmar sem mudar tira o aviso", async () => {
   const a = await ambiente();
-  assert.match(a.html("receitas"), /Valor provisório/);
+  assert.match(a.html("receitas"), /data-acao="conferir" data-valor="receitas\.1"/);
   a.par.conferir(["receitas.1"]);
-  assert.match(a.html(), /Conferido\. Falta salvar/);
+  assert.match(a.html(), /Recheio de Brigadeiro<\/h2><span class="par-conferido">Conferido</);
+  assert.match(a.html(), /1 alteração sem salvar/);
   await a.par.salvar();
   assert.deepEqual(limpo(a.escritas[0]), { versao: 1, temporada: 2027, receitas: [{ id: 1 }] });
   assert.equal(a.e.dados.receitas[0].confirmado, 1);
-  const kids = a.e.dados.consumo.find(c => !c.confirmado && c.alvo_id === 7);
+  const kids = a.e.dados.consumo.find(c => c.alvo === "docinho" && c.alvo_id === 7 && c.receita_id);
   a.par.conferir([`consumo.${kids.id}`]);
   await a.par.salvar();
   assert.deepEqual(limpo(a.escritas[1].consumo), [{ id: kids.id, quantidade: 3 }]);

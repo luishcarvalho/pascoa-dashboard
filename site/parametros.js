@@ -240,11 +240,6 @@ function criarParametros({ guarda, aoMudar = () => {}, confirmar = () => true, l
   return { estado: e, contar, mudados, carregar, digitar, escolher, abrirGrupo, porIngrediente, tirarIngrediente, conferir, descartar, salvar, voltouAoApp };
 }
 
-/** Regras ainda provisórias: ["receitas.1", "consumo.23"]. */
-function caminhosAConferir(p) {
-  return [...p.receitas.filter(r => !r.confirmado).map(r => `receitas.${r.id}`), ...p.consumo.filter(c => !c.confirmado).map(c => `consumo.${c.id}`)];
-}
-
 // ── 3. HTML ──────────────────────────────────────────────────────────────────
 
 const nomePor = (lista, id) => lista.find(x => x.id === id)?.nome ?? "";
@@ -260,13 +255,14 @@ function htmlNumero(e, caminho, rotulo, unidade, teclado = "decimal") {
 
 const htmlLinha = (nome, controles, ...caminhosEErros) => `<li><span class="par-nome">${escapeHtml(nome)}</span>${controles}${caminhosEErros.join("")}</li>`;
 
-/** Aviso de regra provisória, com o botão que confirma sem mudar. */
-function htmlConferir(e, caminhos) {
-  const pendentes = caminhosAConferir(e.dados).filter(c => caminhos.includes(c));
-  if (!pendentes.length) return "";
-  const mudou = c => (c.startsWith("receitas") ? caminhosMudados(e.campos, e.salvos).some(m => m.startsWith(`${c}.`)) : caminhosMudados(e.campos, e.salvos).includes(c));
-  if (pendentes.every(c => e.conferidos.includes(c) || mudou(c))) return '<p class="par-conferir feito">Conferido. Falta salvar.</p>';
-  return `<div class="par-conferir"><span>Valor provisório: confira.</span>${htmlBotao("conferir", "Está certo", { valor: pendentes.join(" ") })}</div>`;
+/** Cabeça do cartão. Regra provisória: título em vermelho, com o alerta, e ao lado o botão que confirma sem mudar. */
+function htmlCabeca(e, titulo, dica, caminhos) {
+  const pendentes = caminhosAConferir(e.dados).filter(c => caminhos.includes(c)), mudados = caminhosMudados(e.campos, e.salvos);
+  const mudou = c => (c.startsWith("receitas") ? mudados.some(m => m.startsWith(`${c}.`)) : mudados.includes(c));
+  const provisorio = !pendentes.every(c => e.conferidos.includes(c) || mudou(c));
+  const lado = provisorio ? htmlBotao("conferir", "Conferir", { valor: pendentes.join(" "), rotulo: `Conferir ${titulo}: os valores estão certos` })
+    : pendentes.length ? '<span class="par-conferido">Conferido</span>' : "";
+  return `<div class="par-cabeca"><h2${provisorio ? ' class="par-provisorio"' : ""}>${escapeHtml(titulo)}${provisorio ? icone("alerta") : ""}</h2>${lado}</div>${dica ? `<p class="cad-dica">${escapeHtml(dica)}</p>` : ""}`;
 }
 
 function htmlReceita(e, r) {
@@ -284,7 +280,7 @@ function htmlReceita(e, r) {
   const nomes = r.categoria === "docinho"
     ? p.docinhos.filter(d => d.ativo && p.consumo.some(c => c.alvo === "docinho" && c.alvo_id === d.id && c.receita_id === r.id)).map(d => d.nome)
     : p.recheios.filter(x => x.ativo && r.recheios.includes(x.id)).map(x => x.nome);
-  return `<section><h2>${escapeHtml(r.nome)}</h2>${nomes.length ? `<p class="cad-dica">Usada em ${escapeHtml(listaDeNomes(nomes))}.</p>` : ""}${htmlConferir(e, [inicio])}
+  return `<section>${htmlCabeca(e, r.nome, nomes.length ? `Usada em ${listaDeNomes(nomes)}.` : "", [inicio])}
     <ul class="par-linhas">${linhas}</ul>${htmlErro(e.erros, `${inicio}.ingredientes`)}
     ${outros.length ? `<select class="par-por" id="por-${r.id}" data-por="${r.id}" aria-label="Pôr ingrediente em ${escapeHtml(r.nome)}"><option value="">+ Ingrediente</option>${outros.map(i => `<option value="${i.id}">${escapeHtml(i.nome)}</option>`).join("")}</select>` : ""}
     <div class="par-rende"><strong>1 receita faz</strong>${r.categoria === "docinho" ? htmlNumero(e, `${inicio}.rendimento_unidades`, "Docinhos por receita", "docinhos", "numeric")
@@ -303,7 +299,7 @@ function htmlGrupoOvo(e) {
   const unidade = c => (c.receita_id ? "un" : ingrediente(c)?.unidade ?? "");
   const linha = (c, rotulo, dono) => htmlLinha(rotulo, htmlNumero(e, `consumo.${c.id}`, `${dono}: ${rotulo}, por ovo`, unidade(c)), htmlErro(e.erros, `consumo.${c.id}`));
   const de = (alvo, id) => p.consumo.filter(c => c.alvo === alvo && c.alvo_id === id);
-  const cartao = (titulo, dica, linhas, regras) => `<section><h2>${escapeHtml(titulo)}</h2>${dica ? `<p class="cad-dica">${dica}</p>` : ""}${htmlConferir(e, regras.map(c => `consumo.${c.id}`))}<ul class="par-linhas">${linhas}</ul></section>`;
+  const cartao = (titulo, dica, linhas, regras) => `<section>${htmlCabeca(e, titulo, dica, regras.map(c => `consumo.${c.id}`))}<ul class="par-linhas">${linhas}</ul></section>`;
   const ativos = lista => p[lista].filter(o => o.ativo);
   const cascas = ativos("chocolates").map(o => {
     const regras = de("chocolate", o.id);
@@ -357,16 +353,10 @@ function htmlTelaParametros(e, n) {
     return `${topo}<main class="cad-corpo">${e.carregando ? '<p class="cad-vazio" role="status">Carregando…</p>'
       : `<div class="cad-aviso" role="alert">${escapeHtml(e.aviso?.mensagem ?? "Não deu para carregar.")}${e.aviso?.codigo === "nao_autenticado" ? htmlEntrar() : htmlBotao("atualizar", "Tentar de novo", { classe: "largo" })}</div>`}</main>`;
   }
-  const pendentes = new Set(caminhosAConferir(e.dados).filter(c => aparece(e.dados, c)).map(grupoDoCampo));
-  const abas = GRUPOS_PARAMETROS.map(([id, nome]) => htmlBotao("grupo", nome + (pendentes.has(id) ? " •" : ""), { valor: id, marcado: e.grupo === id, rotulo: pendentes.has(id) ? `${nome}, há valores a conferir` : undefined })).join("");
+  const pendentes = new Set(pendenciasDosParametros(e.dados).map(grupoDoCampo));
+  const abas = GRUPOS_PARAMETROS.map(([id, nome]) => htmlBotao("grupo", nome, { valor: id, marcado: e.grupo === id, desenhoDepois: pendentes.has(id) ? "alerta" : undefined, rotulo: pendentes.has(id) ? `${nome}, há valores a conferir` : undefined })).join("");
   const grupo = { receitas: htmlGrupoReceitas, ovo: htmlGrupoOvo, valores: htmlGrupoValores, cardapio: htmlGrupoCardapio }[e.grupo];
   return `${topo}<main class="cad-corpo"${e.enviando ? " inert" : ""}><div class="par-abas" role="group" aria-label="Grupos">${abas}</div>${grupo(e)}</main><div id="pe" class="par-pe-lugar">${htmlPeDosParametros(e, n)}</div>`;
-}
-
-/** Regra de opção fora do cardápio não aparece na tela, então não conta como pendência. */
-function aparece(p, caminho) {
-  const c = caminho.startsWith("consumo.") && p.consumo.find(x => `consumo.${x.id}` === caminho);
-  return !c || !!p[`${c.alvo}s`].find(o => o.id === c.alvo_id)?.ativo;
 }
 
 // ── 4. PÁGINA ────────────────────────────────────────────────────────────────

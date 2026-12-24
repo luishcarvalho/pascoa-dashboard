@@ -59,6 +59,16 @@ test("rendimento do docinho muda a fração, não as unidades por ovo; as duas m
   assert.ok(Math.abs(fracao() - 0.2) < 1e-12);
 });
 
+test("receita de docinho e quantidade por ovo são conferidas em separado", async () => {
+  const env = criarEnv(), antes = await ler(env), linha = antes.consumo.find(c => c.receita_id === 5);
+  assert.ok(antes.receitas.every(r => r.confirmado === 0) && antes.consumo.every(c => c.confirmado === 0), "tudo começa a conferir");
+  const so = (await mudar(env, { versao: 1, receitas: [{ id: 5 }] })).corpo;
+  assert.deepEqual(so.receitas.filter(r => r.confirmado).map(r => r.id), [5]);
+  assert.equal(so.consumo.find(c => c.id === linha.id).confirmado, 0);
+  const depois = (await mudar(env, { versao: 2, consumo: [{ id: linha.id, quantidade: linha.quantidade }] })).corpo;
+  assert.equal(depois.consumo.find(c => c.id === linha.id).confirmado, 1);
+});
+
 test("valores e cardápio chegam ao catálogo do cadastro", async () => {
   const env = criarEnv();
   const r = await mudar(env, {

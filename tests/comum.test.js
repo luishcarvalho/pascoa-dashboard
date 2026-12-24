@@ -54,6 +54,13 @@ test("a gaveta lista todas as telas do site e marca só a atual", () => {
   assert.match(menu("rotas"), /data-menu="rotas"[^>]*aria-label="Abrir menu"/);
 });
 
+test("pendências de Parâmetros: opção fora do cardápio não conta", () => {
+  const { pendenciasDosParametros } = vm.runInNewContext(`${FONTE}\n({ pendenciasDosParametros })`, {});
+  const p = { receitas: [{ id: 1, confirmado: 0 }, { id: 2, confirmado: 1 }], docinhos: [{ id: 1, ativo: 1 }, { id: 2, ativo: 0 }],
+    consumo: [{ id: 5, alvo: "docinho", alvo_id: 1, confirmado: 0 }, { id: 6, alvo: "docinho", alvo_id: 2, confirmado: 0 }] };
+  assert.deepEqual([...pendenciasDosParametros(p)], ["receitas.1", "consumo.5"]);
+});
+
 test("gráficos: tamanho proporcional ao valor e texto escapado", () => {
   const g = vm.runInNewContext(`${FONTE}\n({ htmlRosca, htmlColunas, htmlTabelaBarras })`, {});
   const mau = "<img src=x>";

@@ -55,6 +55,7 @@ const DESENHOS = {
   calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
   feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
   avancar: '<path d="M9 5l7 7-7 7"/>',
+  alerta: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l8 13.9a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM10.9 8.6v6h2.2v-6zM10.9 16.2v2.2h2.2v-2.2z"/>',
   tema: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
 };
 const desenho = traco => `<svg class="desenho" viewBox="0 0 24 24" aria-hidden="true">${traco}</svg>`;
@@ -65,13 +66,41 @@ function menu(atual) {
   return `<button type="button" id="btn-menu" class="icone" data-menu="${escapeHtml(atual)}" aria-haspopup="dialog" aria-label="Abrir menu">${icone("menu")}</button>`;
 }
 
+/** Regras ainda provisórias em Parâmetros: ["receitas.1", "consumo.23"]. */
+function caminhosAConferir(p) {
+  return [...p.receitas.filter(r => !r.confirmado).map(r => `receitas.${r.id}`), ...p.consumo.filter(c => !c.confirmado).map(c => `consumo.${c.id}`)];
+}
+
+/** Só as que aparecem na tela: regra de opção fora do cardápio não conta como pendência. */
+function pendenciasDosParametros(p) {
+  return caminhosAConferir(p).filter(caminho => {
+    const c = p.consumo.find(x => `consumo.${x.id}` === caminho);
+    return !c || !!p[`${c.alvo}s`].find(o => o.id === c.alvo_id)?.ativo;
+  });
+}
+
+let haPendencias = false; // última resposta, para o alerta não piscar ao abrir a gaveta de novo
+
+/** Alerta no link de Parâmetros enquanto houver valor provisório. Sem resposta, fica como estava. */
+async function conferirPendencias(gaveta) {
+  try { haPendencias = pendenciasDosParametros(await apiComPrazo(10000, "GET", "parametros")).length > 0; }
+  catch { return; }
+  marcarPendencias(gaveta);
+}
+function marcarPendencias(gaveta) {
+  const lugar = gaveta.querySelector(".gaveta-parametros"), link = lugar.querySelector("a");
+  lugar.classList.toggle("a-conferir", haPendencias);
+  if (haPendencias) link.setAttribute("aria-label", "Parâmetros, há valores a conferir");
+  else link.removeAttribute("aria-label");
+}
+
 /** Conteúdo da gaveta, com a tela atual marcada. */
 function htmlGaveta(atual) {
-  const link = ([url, nome, traco]) =>
-    `<a href="/${url}"${url === atual ? ' aria-current="page" autofocus' : ""}>${desenho(traco)}${nome}</a>`;
+  const link = ([url, nome, traco], depois = "") =>
+    `<a href="/${url}"${url === atual ? ' aria-current="page" autofocus' : ""}>${desenho(traco)}${nome}${depois}</a>`;
   return `<div class="gaveta-topo"><button type="button" class="icone" data-gaveta="fechar" aria-label="Fechar menu">${icone("fechar")}</button><strong>Páscoa</strong></div>
-    <nav aria-label="Telas">${TELAS.map(([grupo, telas]) => `<h2>${grupo}</h2>${telas.map(link).join("")}`).join("")}</nav>
-    <div class="gaveta-parametros">${link(TELA_PARAMETROS)}</div>
+    <nav aria-label="Telas">${TELAS.map(([grupo, telas]) => `<h2>${grupo}</h2>${telas.map(t => link(t)).join("")}`).join("")}</nav>
+    <div class="gaveta-parametros">${link(TELA_PARAMETROS, icone("alerta"))}</div>
     <div class="gaveta-pe"><button type="button" class="gaveta-tema" data-gaveta="tema">${icone("tema")}Tema claro ou escuro</button></div>`;
 }
 
@@ -187,7 +216,9 @@ function abrirGaveta(atual) {
     document.body.append(gaveta);
   }
   gaveta.innerHTML = htmlGaveta(atual);
+  marcarPendencias(gaveta);
   gaveta.showModal();
+  conferirPendencias(gaveta);
 }
 
 // ── Escolha do dia: um botão que abre um calendário com a quantidade de cada dia ──

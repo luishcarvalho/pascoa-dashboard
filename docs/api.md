@@ -203,7 +203,7 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
   "regras_assumidas": 2
 }
 ```
-`dias` em ordem de data, com `null` no fim. `status` sempre traz os três, nesta ordem: `a_fazer`, `feito`, `entregue`. `regras_assumidas` conta as linhas de `consumo` com `confirmado = 0` usadas pelos ovos do filtro. Quantidades não são arredondadas pela API.
+`dias` em ordem de data, com `null` no fim. `status` sempre traz os três, nesta ordem: `a_fazer`, `feito`, `entregue`. `regras_assumidas` conta as linhas de `consumo` usadas pelos ovos do filtro em que a quantidade ou a receita ainda está com `confirmado = 0`. Quantidades não são arredondadas pela API.
 
 ### `GET /api/financeiro?temporada=`
 ```json

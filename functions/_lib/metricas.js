@@ -77,7 +77,7 @@ export async function calcularMetricas(db, parametros) {
           SELECT DISTINCT v.alvo, v.alvo_id, v.receita_id, v.ingrediente_id, o.tipo_ovo
             FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id)
         SELECT COUNT(*) AS n FROM consumo c
-         WHERE c.confirmado = 0 AND EXISTS (
+         WHERE (c.confirmado = 0 OR EXISTS (SELECT 1 FROM receitas r WHERE r.id = c.receita_id AND r.confirmado = 0)) AND EXISTS (
            SELECT 1 FROM usados u
             WHERE u.alvo = c.alvo AND u.alvo_id = c.alvo_id
               AND u.receita_id IS c.receita_id AND u.ingrediente_id IS c.ingrediente_id
