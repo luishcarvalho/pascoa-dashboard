@@ -1,5 +1,12 @@
 /* Tela de parâmetros. A base (cad-*) vem de cadastro.css. */
-.par-abas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: var(--vao); }
+/* Abas presas logo abaixo da barra do topo. A sombra sem desfoque estende o fundo até as bordas da tela. */
+.par-abas {
+  position: sticky; top: calc(var(--topo) + env(safe-area-inset-top)); z-index: 9;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  margin-top: calc(-1 * var(--vao)); padding-block: var(--vao);
+  background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax);
+}
+html:has(.par-abas) { scroll-padding-top: calc(var(--topo) + env(safe-area-inset-top) + 96px); } /* campo com erro não para atrás das abas */
 .par-abas button { padding-inline: 4px; font-size: 15px; }
 @media (max-width: 479px) { .par-abas button { font-size: 14px; } }
 .par-titulo { margin: 20px 0 10px; font-size: 17px; }
@@ -22,6 +29,7 @@
 .par-linhas .par-numero:not(.reais) > input + span { width: 20px; }
 .par-linhas li:has(.par-tirar) .par-numero > input + span { width: 58px; }
 .par-numero.reais input { width: 92px; }
+.par-texto { width: 100%; margin-top: 10px; }
 .icone.par-tirar { width: 44px; margin: 0 -10px 0 -8px; border-color: transparent; background: transparent; color: var(--text3); }
 .par-tirar .desenho { width: 18px; height: 18px; }
 .par-por { width: 100%; margin-top: 6px; color: var(--text2); }

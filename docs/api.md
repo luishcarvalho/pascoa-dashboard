@@ -28,7 +28,7 @@ Clientes, pedidos, gastos e parâmetros têm `versao`. Quem altera ou exclui man
 
 ## Sessão e catálogo (prontos)
 
-`GET /api/sessao` → `{ "email": "...", "pix_chave": "..." | null }`
+`GET /api/sessao` → `{ "email": "...", "pix_chave": "..." | null }`. A chave é a da tela Parâmetros.
 
 `GET /api/catalogo?temporada=2027`
 ```json
@@ -52,7 +52,7 @@ Essas listas trazem só opções ativas, em ordem de exibição. `inativos` traz
 ```json
 {
   "temporada": 2027, "versao": 1, "alterado_em": null,
-  "taxa_entrega_centavos": null, "sinal_percentual": 50,
+  "taxa_entrega_centavos": null, "sinal_percentual": 50, "pix_chave": null,
   "precos": [{ "tipo_ovo": "Colher", "faixa": "normal", "preco_centavos": 7500 }],
   "ingredientes": [{ "id": 1, "nome": "Leite Condensado", "unidade": "lata" }],
   "receitas": [{
@@ -66,7 +66,7 @@ Essas listas trazem só opções ativas, em ordem de exibição. `inativos` traz
 }
 ```
 - `rende` é quantos ovos uma receita faz. Docinho tem `rendimento_unidades` no lugar. `consumo` é a quantidade em **um** ovo; se vier de receita de docinho, em unidades.
-- **PATCH:** `versao` obrigatória e só o que muda: `taxa_entrega_centavos`, `sinal_percentual` (1 a 100), `precos`, `recheios` (`ativo`, `faixa`), `chocolates`, `cascas` e `docinhos` (`ativo`), `receitas` (`rende`, `rendimento_unidades` e `ingredientes`, este sempre a lista completa) e `consumo` (`quantidade`). `temporada` vale para preços, taxa e sinal; o resto é comum a todos os anos.
+- **PATCH:** `versao` obrigatória e só o que muda: `taxa_entrega_centavos`, `sinal_percentual` (1 a 100), `pix_chave` (até 77 caracteres; vazia vira `null`), `precos`, `recheios` (`ativo`, `faixa`), `chocolates`, `cascas` e `docinhos` (`ativo`), `receitas` (`rende`, `rendimento_unidades` e `ingredientes`, este sempre a lista completa) e `consumo` (`quantidade`). `temporada` vale para preços, taxa e sinal; o resto é comum a todos os anos.
 - `confirmado: 0` é valor provisório. Receita ou consumo enviado, mesmo igual, passa a confirmado.
 - Precisa sobrar ao menos um recheio, um chocolate e uma casca com `ativo: 1`.
 - A `versao` é uma só para tudo. Os erros usam caminhos com o id: `receitas.1.rende.Colher`, `precos.Colher.normal`, `consumo.21`.

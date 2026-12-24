@@ -1,6 +1,6 @@
 // Parâmetros do negócio: receitas, quantidade por ovo, valores e cardápio. Contrato em docs/api.md.
 import { desatualizado, lerTemporada } from "./http.js";
-import { AGORA, aplicarRegras, centavos, ehObjeto, lerCampos, numero, obrigatorio, recusarSeHouver, versao } from "./validacao.js";
+import { AGORA, aplicarRegras, CampoInvalido, centavos, ehObjeto, lerCampos, numero, obrigatorio, recusarSeHouver, texto, versao } from "./validacao.js";
 
 const TIPOS = ["Colher", "Trufado"];
 const FAIXAS = ["normal", "premium"];
@@ -10,12 +10,18 @@ const OBRIGATORIAS = ["recheios", "chocolates", "cascas"]; // todo ovo tem um de
 
 const quantidade = obrigatorio(numero(v => Number.isFinite(v) && v > 0 && v <= 100000, "Digite um número maior que zero."), "Digite a quantidade.");
 const inteiro = obrigatorio(numero(v => Number.isSafeInteger(v) && v > 0 && v <= 1000, "Digite um número inteiro maior que zero."), "Digite a quantidade.");
+/** Texto livre de uma linha: a chave pode ser e-mail, telefone, CPF, CNPJ ou aleatória. O Pix aceita até 77 caracteres. */
+function pixChave(valor) {
+  const lido = texto(valor);
+  if (lido !== null && (lido.length > 77 || /\p{Cc}/u.test(lido))) throw new CampoInvalido("Confira a chave: o limite é de 77 caracteres.");
+  return lido;
+}
 const arredondar = n => Math.round(n * 1000) / 1000;
 
 export async function lerParametros(db, temporada) {
   const { ano } = await lerTemporada(db, temporada);
   const [[controle], [padroes], precos, ingredientes, receitas, partes, consumo, ...listas] = (await db.batch([
-    db.prepare("SELECT versao, alterado_em FROM parametros WHERE id = 1"),
+    db.prepare("SELECT versao, alterado_em, pix_chave FROM parametros WHERE id = 1"),
     db.prepare("SELECT taxa_entrega_centavos, sinal_percentual FROM temporadas WHERE ano = ?").bind(ano),
     db.prepare("SELECT tipo_ovo, faixa, preco_centavos FROM precos WHERE temporada = ? ORDER BY tipo_ovo, faixa").bind(ano),
     db.prepare("SELECT id, nome, unidade FROM ingredientes WHERE ativo = 1 ORDER BY nome"),
@@ -82,6 +88,9 @@ export async function alterarParametros(db, corpo, email) {
   for (const [coluna, valor] of Object.entries(padroes)) {
     gravar(`UPDATE temporadas SET ${coluna} = ? WHERE ano = ? AND`, valor, atual.temporada);
   }
+
+  const { pix_chave } = aplicarRegras(corpo, { pix_chave: pixChave }, erros, { parcial: true });
+  if (pix_chave !== undefined) gravar("UPDATE parametros SET pix_chave = ? WHERE id = 1 AND", pix_chave);
 
   lerLista(corpo, "precos", p => `${p.tipo_ovo}.${p.faixa}`, erros, p => {
     const caminho = `precos.${p.tipo_ovo}.${p.faixa}`;

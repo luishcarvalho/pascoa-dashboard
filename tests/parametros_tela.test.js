@@ -90,6 +90,23 @@ test("erro em outro grupo leva até ele, e nada é enviado", async () => {
   assert.equal(a.escritas.length, 0);
 });
 
+test("chave Pix fica em Valores, escapada, e salva só ela", async () => {
+  const a = await ambiente();
+  a.par.digitar("pix_chave", "  ");
+  assert.equal(a.par.contar(), 0, "só espaços é o mesmo que vazia");
+  a.par.digitar("pix_chave", '"><b>x');
+  assert.match(a.html("valores"), /data-campo="pix_chave"[^>]*value="&quot;&gt;&lt;b&gt;x"/s);
+  a.par.digitar("pix_chave", "x".repeat(78));
+  a.par.abrirGrupo("receitas");
+  await a.par.salvar();
+  assert.deepEqual([a.e.grupo, a.escritas.length], ["valores", 0]);
+  assert.match(a.html(), /data-erro="pix_chave">Confira a chave/);
+  a.par.digitar("pix_chave", " pix@exemplo.com ");
+  await a.par.salvar();
+  assert.deepEqual(limpo(a.escritas[0]), { versao: 1, temporada: 2027, pix_chave: "pix@exemplo.com" });
+  assert.deepEqual([a.e.campos.pix_chave, a.par.contar()], ["pix@exemplo.com", 0]);
+});
+
 test("valor provisório: confirmar sem mudar tira o aviso", async () => {
   const a = await ambiente();
   assert.match(a.html("receitas"), /Valor provisório/);

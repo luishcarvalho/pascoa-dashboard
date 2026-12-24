@@ -12,6 +12,13 @@ test("sessão devolve o e-mail do login", async () => {
   assert.equal(r.headers.get("Cache-Control"), "no-store");
 });
 
+test("a chave Pix da sessão vem do banco, não do ambiente", async () => {
+  const env = criarEnv({ PIX_CHAVE: "antiga@exemplo.com" });
+  assert.equal((await chamar(env, sessao, "GET", "/api/sessao")).corpo.pix_chave, null);
+  env.DB.sqlite.exec("UPDATE parametros SET pix_chave = 'pix@exemplo.com'");
+  assert.equal((await chamar(env, sessao, "GET", "/api/sessao")).corpo.pix_chave, "pix@exemplo.com");
+});
+
 test("catálogo traz só opções ativas e os preços da temporada", async () => {
   const { status, corpo } = await chamar(criarEnv(), catalogo, "GET", "/api/catalogo");
   assert.equal(status, 200);
