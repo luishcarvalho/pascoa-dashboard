@@ -12,13 +12,14 @@ Produzir ovos de Páscoa exige comprar ingredientes antes de saber a demanda. Co
 
 | Tela | O que faz |
 |---|---|
-| **Cadastro** | Pedido novo em poucos toques, preço sugerido, pagamentos e confirmação pronta para o WhatsApp |
+| **Pedidos** | Lista com filtro por dia, busca e totais. Pedido novo em poucos toques, preço sugerido, pagamentos e confirmação pronta para o WhatsApp |
 | **Produção** | Ovos do dia por cidade e turno, com status de cada um e impressão para a cozinha |
 | **Entregas** | Entregas do dia por turno, com mapa, contato e aviso de valor a receber |
 | **Métricas** | Recheios, chocolates, docinhos, receitas e ingredientes dos pedidos feitos |
 | **Financeiro** | Receita, recebido, a receber, gastos, caixa e quem deve |
 | **Gastos** | Lançamento e correção de compras |
 | **Predição** | Quanto comprar para uma meta de ovos, com a margem de segurança escolhida |
+| **Parâmetros** | Receitas e rendimento, quantidade por ovo, preços, taxa de entrega, sinal e cardápio |
 
 ## Arquitetura
 

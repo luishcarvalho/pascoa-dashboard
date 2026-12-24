@@ -9,6 +9,8 @@
 | `migrations/0005_precos_e_consumo_2027.sql` | Preços e consumo provisórios de 2027, a revisar |
 | `migrations/0006_chave_envio_gastos.sql` | A mesma proteção da 0003, para gastos |
 | `migrations/0007_chave_envio_pagamentos.sql` | A mesma proteção, para pagamentos, e registro de quem removeu um pagamento |
+| `migrations/0008_numero_pedido.sql` | Número do pedido, a partir de 1 em cada temporada |
+| `migrations/0009_parametros.sql` | Taxa de entrega e sinal padrão, e a versão dos parâmetros |
 | `seed_dev.sql` | Dados fictícios (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
 | `predicao_entrada.sql` | Contagens anônimas que a predição lê do banco |
 | `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
@@ -36,6 +38,6 @@ wrangler d1 execute pascoa --local --file _import/carga.sql
 python db/validar.py            # ou --remote
 ```
 
-Para mudar o catálogo, crie uma migração nova (`0005_...sql`); as já aplicadas não devem ser editadas.
+Preços, receitas e cardápio se mudam na tela Parâmetros. Opção ou ingrediente novo ainda exige uma migração nova; as já aplicadas não devem ser editadas.
 
 > `_import/` e `_backup_2026/` contêm dados pessoais de clientes e estão no `.gitignore`.

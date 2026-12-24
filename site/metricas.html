@@ -14,22 +14,26 @@
   <link rel="stylesheet" href="/metricas.css" />
 </head>
 <body>
-  <div class="con">
+  <header class="topo">
     <div id="menu"></div>
-    <header class="con-topo">
-      <h1>Métricas <span id="temporada"></span></h1>
-      <button type="button" id="atualizar">Atualizar</button>
-      <button type="button" id="tema" class="icone" aria-label="Alternar tema claro ou escuro">◐</button>
-    </header>
-    <div class="con-filtros">
-      <div class="con-status" role="group" aria-label="Situação dos ovos">
-        <button type="button" class="destaque" data-status="a_fazer" aria-pressed="false">Só o que falta fazer</button>
-        <button type="button" data-status="" aria-pressed="true">Todos</button>
-        <button type="button" data-status="feito" aria-pressed="false">Feitos</button>
-        <button type="button" data-status="entregue" aria-pressed="false">Entregues</button>
+    <h1>Métricas <span id="temporada"></span></h1>
+    <button type="button" id="atualizar" class="icone" aria-label="Atualizar"></button>
+  </header>
+  <div class="con corpo">
+    <div class="con-filtros lado-a-lado">
+      <div role="group" aria-labelledby="rotulo-status">
+        <span class="con-rotulo" id="rotulo-status">Situação dos ovos</span>
+        <div class="con-status">
+          <button type="button" data-status="" aria-pressed="true">Todos</button>
+          <button type="button" data-status="a_fazer" aria-pressed="false">A fazer</button>
+          <button type="button" data-status="feito" aria-pressed="false">Feitos</button>
+          <button type="button" data-status="entregue" aria-pressed="false">Entregues</button>
+        </div>
       </div>
-      <label for="dia">Dia da entrega</label>
-      <select id="dia"><option value="">Todos os dias</option></select>
+      <div>
+        <span class="con-rotulo">Dia da entrega</span>
+        <div id="campo-dia"><button type="button" id="dia" class="escolha-dia" disabled>Todos os dias</button></div>
+      </div>
     </div>
     <p id="situacao" class="con-situacao" role="status">Carregando…</p>
     <main id="conteudo"></main>

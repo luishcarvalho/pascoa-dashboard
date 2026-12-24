@@ -26,7 +26,7 @@ test("mostra o valor pago a mais, o caixa negativo e os nomes que faltam", () =>
   assert.match(t, /Não informado/);
   assert.match(t, /Sem dia combinado/);
   assert.match(t, /2 pedidos, média de R\$ 46,50/);
-  assert.match(t, /Caixa é o dinheiro que já entrou/);
+  assert.match(t, /Gastos -R\$ 80,00 — Sobra -R\$ 10,00 R\$ 13,00 Margem de lucro — 14%/);
   assert.ok(!html.includes("<b>Ana") && html.includes("&lt;b&gt;Ana&lt;/b&gt; &amp; Cia"));
 });
 

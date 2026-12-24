@@ -94,7 +94,7 @@ function avisoDeEntrega(p) {
     p.faltante_centavos > 0 && `Falta receber ${reais(p.faltante_centavos)}.`,
     aFazer && `${ovos(aFazer)} ainda ${aFazer === 1 ? "está" : "estão"} como “a fazer”.`,
   ].filter(Boolean);
-  return linhas.length ? `${p.cliente?.nome ?? `Pedido ${p.id}`}\n${linhas.join("\n")}\n\nMarcar tudo como entregue mesmo assim?` : null;
+  return linhas.length ? `${p.cliente?.nome ?? `Pedido ${p.numero}`}\n${linhas.join("\n")}\n\nMarcar tudo como entregue mesmo assim?` : null;
 }
 
 // ── 2. ESTADO ────────────────────────────────────────────────────────────────
@@ -210,7 +210,7 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
     const feitas = [];
     await reservar(p, [id], async () => {
       await gravar([{ id, de: item.status, para }], feitas);
-      e.desfazer = { texto: `${p.cliente?.nome ?? `Pedido ${p.id}`}: ${nomeDoStatus(para).toLowerCase()}`, pedido_id: p.id, itens: feitas };
+      e.desfazer = { texto: `${p.cliente?.nome ?? `Pedido ${p.numero}`}: ${nomeDoStatus(para).toLowerCase()}`, pedido_id: p.id, itens: feitas };
     });
   }
 
@@ -229,10 +229,10 @@ function criarProducao({ aoMudar = () => {}, confirmar = () => true, hoje = hoje
       const atual = await lerDeNovo(id);
       const mudancas = atual.itens.filter(i => i.status !== "entregue").map(i => ({ id: i.id, de: i.status, para: "entregue" }));
       const aviso = mudancas.length ? avisoDeEntrega(atual) : null;
-      if (aviso && !confirmar(aviso)) return;
+      if (aviso && !await confirmar(aviso)) return;
       try { await gravar(mudancas, feitas); }
       finally {
-        if (feitas.length) e.desfazer = { texto: `${atual.cliente?.nome ?? `Pedido ${id}`}: ${ovos(feitas.length)} entregue${feitas.length === 1 ? "" : "s"}`, pedido_id: id, itens: feitas };
+        if (feitas.length) e.desfazer = { texto: `${atual.cliente?.nome ?? `Pedido ${atual.numero}`}: ${ovos(feitas.length)} entregue${feitas.length === 1 ? "" : "s"}`, pedido_id: id, itens: feitas };
       }
     });
   }
@@ -292,7 +292,7 @@ function htmlPedido(e, p) {
   const ocupado = p.itens.some(i => e.gravando.has(i.id));
   const falta = p.faltante_centavos > 0;
   return `<article class="prod-pedido">
-    <div class="prod-cliente"><a href="/cadastro?pedido=${p.id}">${escapeHtml(p.cliente?.nome ?? "Cliente não informado")}</a><span class="prod-menor">nº ${p.id}</span></div>
+    <div class="prod-cliente"><a href="/cadastro?pedido=${p.id}">${escapeHtml(p.cliente?.nome ?? "Cliente não informado")}</a>${etiquetaPedido(p.numero)}</div>
     ${p.modalidade === "entrega" ? `<p class="prod-menor">${escapeHtml(p.endereco_entrega ?? "Endereço a combinar")}</p>` : ""}
     ${p.observacao ? `<p class="prod-obs">${escapeHtml(p.observacao)}</p>` : ""}
     <ul>${visiveis.map(i => htmlOvo(e, i)).join("")}</ul>
@@ -327,38 +327,36 @@ function htmlLista(e) {
   </section>`).join("");
 }
 
+const COR_STATUS = { a_fazer: "pendente", feito: "andando", entregue: "concluido" };
+
 function htmlResumo(e) {
   const doDia = e.pedidos.filter(p => p.dia_entrega === e.dia);
   const total = contarStatus(doDia);
   const entregas = doDia.filter(p => p.modalidade === "entrega").length;
   const receber = doDia.reduce((s, p) => s + Math.max(0, p.faltante_centavos), 0);
-  return `<dl class="prod-contas">${STATUS.map(([s, nome]) => `<div data-status="${s}"><dt>${nome}</dt><dd>${total[s]}</dd></div>`).join("")}</dl>
+  return `<dl class="prod-contas">${STATUS.map(([s, nome]) => `<div data-status="${s}"><dt>${quadradinho(COR_STATUS[s])}${nome}</dt><dd>${total[s]}</dd></div>`).join("")}</dl>
     <p class="prod-menor">${plural(entregas, "entrega", "entregas")} · ${plural(doDia.length - entregas, "retirada", "retiradas")} · a receber ${reais(receber)}</p>`;
 }
 
 function htmlTela(e) {
-  let html = `<div class="prod-topo">${menu("pedidos")}
-    <div class="prod-linha"><h1>Produção</h1>
-      <button type="button" id="btn-tema" data-acao="tema" class="icone" aria-label="Trocar tema claro ou escuro">◐</button>
-      ${e.pedidos ? '<button type="button" id="btn-imprimir" data-acao="imprimir">Imprimir</button>' : ""}
-      <button type="button" id="btn-atualizar" data-acao="atualizar"${e.carregando ? ' aria-disabled="true"' : ""}>Atualizar</button>
-    </div>`;
+  let html = `<header class="topo">${menu("pedidos")}<h1>Produção</h1>
+      ${e.pedidos ? `<button type="button" id="btn-imprimir" class="icone" data-acao="imprimir" aria-label="Imprimir">${icone("imprimir")}</button>` : ""}
+      <button type="button" id="btn-atualizar" class="icone" data-acao="atualizar" aria-label="Atualizar"${e.carregando ? ' aria-disabled="true"' : ""}>${icone("atualizar")}</button></header>
+    <main class="corpo com-barra"><div class="prod-topo">`;
   if (e.erro) html += htmlErro(e.erro);
-  if (!e.pedidos) return `${html}</div>${e.carregando ? '<p class="prod-vazio" role="status">Carregando…</p>' : ""}`;
+  if (!e.pedidos) return `${html}</div>${e.carregando ? '<p class="prod-vazio" role="status">Carregando…</p>' : ""}</main>`;
 
   const dias = listarDias(e.pedidos);
-  if (!dias.some(d => d.dia === e.dia)) dias.push({ dia: e.dia, ovos: 0 });
-  html += `<div class="prod-linha">
-      <select id="dia" aria-label="Dia">${dias.map(d =>
-        `<option value="${escapeHtml(d.dia ?? "sem")}"${d.dia === e.dia ? " selected" : ""}>${escapeHtml(nomeDoDia(d.dia))} (${ovos(d.ovos)})</option>`).join("")}</select>
+  html += `<div class="barra-filtros prod-filtros">
+      ${htmlEscolhaDia({ dias: dias.map(d => ({ dia: d.dia, quantidade: d.ovos })), escolhido: e.dia ?? "sem", unidade: ["ovo", "ovos"] })}
       <button type="button" id="btn-filtro" data-acao="filtro" aria-pressed="${e.soAFazer}">Só a fazer</button>
     </div>
     ${htmlResumo(e)}
     <p class="prod-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
   </div>
-  ${htmlLista(e)}`;
+  ${htmlLista(e)}</main>`;
   if (e.aviso || e.desfazer) {
-    html += `<div class="prod-barra">${e.aviso ? htmlErro(e.aviso) : ""}${e.desfazer ? `<div class="prod-linha">
+    html += `<div class="prod-barra">${e.aviso ? htmlErro(e.aviso) : ""}${e.desfazer ? `<div class="linha">
       <p role="status">${escapeHtml(e.desfazer.texto)}</p>
       <button type="button" id="btn-desfazer" data-acao="desfazer" class="principal">Desfazer</button>
       <button type="button" id="btn-fechar" data-acao="fechar" class="icone" aria-label="Fechar aviso">✕</button></div>` : ""}</div>`;
@@ -373,7 +371,7 @@ function iniciar() {
   const url = new URLSearchParams(location.search);
   const pedido = url.get("dia");
   const prod = criarProducao({
-    aoMudar: desenhar, confirmar: m => window.confirm(m),
+    aoMudar: desenhar, confirmar: perguntar,
     dia: pedido === "sem" ? null : /^\d{4}-\d{2}-\d{2}$/.test(pedido ?? "") ? pedido : undefined,
     soAFazer: url.get("filtro") === "a_fazer",
   });
@@ -385,10 +383,7 @@ function iniciar() {
     if (html === anterior) return; // redesenhar sem precisar pode engolir um toque
     anterior = html;
     const foco = document.activeElement?.id;
-    const rolagem = raiz.querySelector(".menu")?.scrollLeft;
     raiz.innerHTML = html;
-    const novoMenu = raiz.querySelector(".menu");
-    if (rolagem !== undefined) novoMenu.scrollLeft = rolagem;
     if (foco) document.getElementById(foco)?.focus({ preventScroll: true });
     // O dia fica no endereço: voltar do cadastro abre no mesmo lugar.
     if (e.dia !== undefined) history.replaceState(history.state, "", `?dia=${e.dia ?? "sem"}${e.soAFazer ? "&filtro=a_fazer" : ""}`);
@@ -397,11 +392,6 @@ function iniciar() {
   const acoes = {
     atualizar: () => { if (!e.carregando) prod.carregar(); },
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
-    tema() {
-      const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", novo);
-      localStorage.setItem("theme", novo);
-    },
     imprimir: () => window.print(),
     filtro: prod.alternarFiltro, desfazer: prod.desfazer, fechar: prod.fecharDesfazer,
     status: d => prod.mudarStatus(Number(d.id), d.valor),
@@ -411,9 +401,7 @@ function iniciar() {
     const b = ev.target.closest("[data-acao]");
     if (b && b.getAttribute("aria-disabled") !== "true") acoes[b.dataset.acao](b.dataset);
   });
-  raiz.addEventListener("change", ev => {
-    if (ev.target.id === "dia") { prod.escolherDia(ev.target.value === "sem" ? null : ev.target.value); window.scrollTo(0, 0); }
-  });
+  raiz.addEventListener("escolher-dia", ev => { prod.escolherDia(ev.detail === "sem" ? null : ev.detail); window.scrollTo(0, 0); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") prod.carregar(); });
   window.addEventListener("pageshow", ev => { if (ev.persisted) prod.carregar(); });
   window.addEventListener("online", () => prod.carregar());

@@ -44,3 +44,74 @@ test("passado o limite, o envio é cancelado de verdade e conta como sem conexã
   await new Promise(r => setTimeout(r, 20));
   assert.equal(sinal.aborted, false);
 });
+
+test("a gaveta lista todas as telas do site e marca só a atual", () => {
+  const { htmlGaveta, menu } = vm.runInNewContext(`${FONTE}\n({ htmlGaveta, menu })`, {});
+  const html = htmlGaveta("rotas");
+  const paginas = fs.readdirSync(path.join(__dirname, "..", "site")).filter(n => n.endsWith(".html") && n !== "index.html").map(n => n.slice(0, -5));
+  assert.deepEqual([...html.matchAll(/href="\/(\w+)"/g)].map(m => m[1]).sort(), paginas.sort());
+  assert.deepEqual(html.match(/href="\/\w+" aria-current="page"/g), ['href="/rotas" aria-current="page"']);
+  assert.match(menu("rotas"), /data-menu="rotas"[^>]*aria-label="Abrir menu"/);
+});
+
+test("gráficos: tamanho proporcional ao valor e texto escapado", () => {
+  const g = vm.runInNewContext(`${FONTE}\n({ htmlRosca, htmlColunas, htmlTabelaBarras })`, {});
+  const mau = "<img src=x>";
+  assert.deepEqual(g.htmlColunas([{ nome: "a", valor: 37 }, { nome: mau, valor: 47 }]).match(/--parte:[\d.]+/g), ["--parte:0.787", "--parte:1.000"]);
+  const rosca = g.htmlRosca([{ nome: mau, valor: 3, cor: "cat1" }, { nome: "b", valor: 1, cor: "cat2" }, { nome: "c", valor: 0, cor: "cat3" }], "4", "ovos", String);
+  assert.equal(rosca.match(/<title>/g).length, 2); // a fatia zerada só aparece na legenda
+  assert.deepEqual(rosca.match(/\d+%/g).filter(p => p !== "0%"), ["75%", "25%", "75%", "25%"]);
+  assert.doesNotMatch(rosca + g.htmlColunas([{ nome: mau, valor: 1 }]), /<img/);
+  assert.doesNotMatch(g.htmlRosca([{ nome: "a", valor: 0, cor: "cat1" }], "0", "", String) + g.htmlColunas([{ nome: "a", valor: 0 }]), /NaN|Infinity/);
+});
+
+test("calendário: quantidade por dia, só dias com pedido tocáveis e escolha vazia mantida", () => {
+  const c = vm.runInNewContext(`${FONTE}\n({ htmlEscolhaDia, htmlCalendario, mesInicial })`, {});
+  const dias = [{ dia: "2027-03-26", quantidade: 3 }, { dia: "2027-04-02", quantidade: 1 }, { dia: null, quantidade: 2 }];
+  const ler = opcoes => {
+    const html = c.htmlEscolhaDia({ dias, unidade: ["ovo", "ovos"], ...opcoes });
+    return [html, JSON.parse(html.match(/data-calendario="([^"]*)"/)[1].replaceAll("&quot;", '"'))];
+  };
+  const [botao, dados] = ler({ escolhido: "2027-03-27" });
+  assert.match(botao, /aria-label="Dia da entrega: sáb 27\/03, 0 ovos"/);
+  const marco = c.htmlCalendario(dados, "2027-03", "2027-03-01");
+  assert.deepEqual([...marco.matchAll(/data-dia="([^"]*)"/g)].map(m => m[1]), ["2027-03-26", "2027-03-27", "sem"]);
+  assert.match(marco, /--vazios:2/); // 1º de março de 2027 é segunda
+  assert.match(marco, /data-dia="2027-03-27" aria-current="date"/);
+  assert.match(marco, /aria-label="sex 26\/03, 3 ovos">26<b>3<\/b>/);
+  assert.match(marco, /data-mes="2027-02"[^>]* disabled/);
+  assert.match(marco, /data-mes="2027-04" aria-label="Próximo mês">/);
+
+  const [todos, geral] = ler({ escolhido: "", todos: true });
+  assert.match(todos, /Todos os dias<\/strong><span>6 ovos/);
+  assert.match(c.htmlCalendario(geral, "2027-04", "2027-03-01"), /data-dia="" aria-current="date" autofocus>Todos os dias<b>6/);
+  assert.deepEqual([c.mesInicial(geral, "2027-03-28"), c.mesInicial(geral, "2027-05-01"), c.mesInicial(dados, "2027-05-01")], ["2027-04", "2027-04", "2027-03"]);
+  assert.equal(c.mesInicial({ lista: [["sem", 2]], escolhido: "sem" }, "2027-03-01"), null);
+  assert.match(c.htmlCalendario({ ...dados, lista: [["sem", 2]], escolhido: "sem" }, null, "2027-03-01"), /Nenhum pedido com dia marcado/);
+});
+
+test("calendário para marcar o dia de um pedido: qualquer dia, semana da Páscoa em destaque e a combinar", () => {
+  const c = vm.runInNewContext(`${FONTE}\n({ htmlEscolhaDia, htmlCalendario, mesInicial })`, {});
+  const html = c.htmlEscolhaDia({ dias: [{ dia: "2027-03-26", quantidade: 3 }], escolhido: undefined, unidade: ["pedido", "pedidos"], livre: { titulo: "Dia da entrega", mes: "2027-03", destaque: ["2027-03-26"] } });
+  assert.match(html, /<strong>Escolher o dia<\/strong>/);
+  const dados = JSON.parse(html.match(/data-calendario="([^"]*)"/)[1].replaceAll("&quot;", '"'));
+  assert.equal(c.mesInicial(dados, "2026-12-23"), "2027-03");
+  assert.equal(c.mesInicial({ ...dados, escolhido: "2027-04-02" }, "2026-12-23"), "2027-04");
+  const mes = c.htmlCalendario(dados, "2027-03", "2026-12-23");
+  assert.equal(mes.match(/data-dia="2027-03-/g).length, 31);
+  assert.match(mes, /class="destaque" data-dia="2027-03-26" aria-label="sex 26\/03, 3 pedidos">26<b>3<\/b>/);
+  assert.match(mes, /data-dia="sem">A combinar</);
+  assert.doesNotMatch(mes, /aria-current| disabled/);
+});
+
+test("calendário de data passada: até hoje, com atalhos, sem quantidade nem a combinar", () => {
+  const c = vm.runInNewContext(`${FONTE}\n({ htmlEscolhaDia, htmlCalendario })`, {});
+  const html = c.htmlEscolhaDia({ id: "data-pagamento", escolhido: "2027-03-01", unidade: ["pagamento", "pagamentos"], livre: { titulo: "Data do pagamento", mes: "2027-03", destaque: [], ate: "2027-03-01" } });
+  assert.match(html, /id="data-pagamento"[^>]*aria-label="Data do pagamento: Hoje, seg 01\/03"/);
+  const dados = JSON.parse(html.match(/data-calendario="([^"]*)"/)[1].replaceAll("&quot;", '"'));
+  const mes = c.htmlCalendario(dados, "2027-03", "2027-03-01");
+  assert.equal(mes.match(/ disabled data-dia=/g).length, 30);
+  assert.match(mes, /data-mes="2027-04"[^>]* disabled/);
+  assert.match(mes, /data-dia="2027-02-28">Ontem<.*data-dia="2027-03-01">Hoje</);
+  assert.doesNotMatch(mes, /A combinar|quantidade/);
+});

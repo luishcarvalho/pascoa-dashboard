@@ -64,7 +64,7 @@ export async function calcularFinanceiro(db, temporada) {
         SELECT categoria, SUM(valor_total_centavos) AS total_centavos
           FROM gastos WHERE temporada = ? AND excluido_em IS NULL GROUP BY categoria`),
       consulta(`
-        SELECT s.pedido_id, c.nome AS cliente, p.dia_entrega, s.faltante_centavos
+        SELECT s.pedido_id, p.numero, c.nome AS cliente, p.dia_entrega, s.faltante_centavos
           FROM v_pedidos_saldo s JOIN pedidos p ON p.id = s.pedido_id LEFT JOIN clientes c ON c.id = p.cliente_id
          WHERE s.temporada = ? AND s.faltante_centavos > 0 ORDER BY s.pedido_id`),
     ])).map(r => r.results);

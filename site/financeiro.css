@@ -1,6 +1,18 @@
 /* Complemento de metricas.css para a tela do financeiro. */
-.con-numeros dd.negativo { color: var(--red); }
-.fin-explica { font-size: 14px; color: var(--text2); margin-bottom: 12px; }
-.fin-largo { grid-column: 1 / -1; }
-.fin-devedores strong { color: var(--red); }
-.fin-devedores .con-linha a { color: inherit; display: inline-flex; align-items: center; min-height: 44px; }
+.negativo { color: var(--red); }
+.fin-conta thead th:not(:first-child) { white-space: normal; width: 36%; }
+.fin-conta tbody td { width: 36%; }
+.fin-conta tr:not(.fin-sobra) td { font-weight: 400; color: var(--text); }
+.fin-conta .fin-sobra > * { border-top: 2px solid var(--border2); font-weight: 600; font-size: 19px; }
+/* No celular a palavra sai para a linha não quebrar */
+@media (max-width: 479px) {
+  .fin-largo { display: none; }
+  .fin-conta tbody th { white-space: nowrap; }
+  .fin-conta .fin-sobra > * { font-size: 17px; }
+}
+.fin-conta .fin-margem > * { border-top: 0; }
+.fin-conta tr.fin-margem td { font-weight: 600; }
+.fin-devedores li { gap: 12px; padding: 12px 0; }
+.fin-devedores div { flex: 1; min-width: 0; }
+.fin-devedores small { margin-top: 8px; }
+.fin-devedores .botao { border-color: var(--border); background: transparent; color: var(--text2); }

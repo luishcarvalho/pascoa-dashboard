@@ -93,8 +93,10 @@ async function preparado(rotas, opcoes) {
   a.cad.novo();
   await a.cad.buscarClientes("ana");
   a.cad.escolherCliente(1);
-  for (const [c, v] of [["tipo_ovo", "Colher"], ["chocolate_id", 1], ["recheio_id", 1]]) a.cad.mudarItem(1, c, v);
+  for (const [c, v] of [["infantil", 0], ["tipo_ovo", "Colher"], ["chocolate_id", 1], ["casca_id", 1], ["recheio_id", 1], ["docinho_id", null]]) a.cad.mudarItem(1, c, v);
   a.cad.escolher("modalidade", "entrega");
+  for (const c of ["dia_entrega", "turno"]) a.cad.escolher(c, null);
+  a.cad.escolherPagamento("tipo", null);
   return a;
 }
 
@@ -136,6 +138,25 @@ test("telefone segue a regra da API", () => {
   assert.equal(ctx.termoDeBusca(" José "), "José");
 });
 
+test("máscara do telefone: 8 ou 9 dígitos com DDD, digitado ou colado", () => {
+  const { ctx } = ambiente();
+  const digitar = texto => [...texto].reduce((campo, letra) => ctx.mascaraTelefone(campo + letra, campo), "");
+  assert.equal(digitar("37"), "(37");
+  assert.equal(digitar("3790000001"), "(37) 9000-0001");
+  assert.equal(digitar("37900000001"), "(37) 90000-0001");
+  assert.equal(digitar("379000000019"), "(37) 90000-0001", "o 12º dígito não entra");
+  assert.equal(digitar("559000000019"), "(55) 90000-0001", "nem quando o DDD é 55");
+  assert.equal(digitar("+5537900000001"), "(37) 90000-0001");
+  assert.equal(digitar("37abc9"), "(37) 9");
+  assert.equal(ctx.mascaraTelefone("+55 37 90000-0001"), "(37) 90000-0001");
+  assert.equal(ctx.mascaraTelefone("5537900000001"), "(37) 90000-0001");
+  assert.equal(ctx.mascaraTelefone("(37) 9000-", "(37) 9000-0"), "(37) 9000", "apagar não trava no hífen");
+  assert.equal(ctx.mascaraTelefone(""), "");
+  const dois = "37 90000-0001 / 37 90000-0002";
+  assert.equal(ctx.mascaraTelefone(dois), dois, "colar dois números não corta em silêncio");
+  assert.equal(ctx.telefoneValido(dois), false);
+});
+
 test("preço sugerido: tabela, meio a meio premium e recheio fora do catálogo", () => {
   const { ctx } = ambiente();
   const s = (tipo_ovo, recheio_id, recheio2_id = null) => ctx.sugerirPreco({ tipo_ovo, recheio_id, recheio2_id }, CATALOGO);
@@ -163,6 +184,8 @@ test("texto e link do WhatsApp", () => {
   p.faltante_centavos = 0;
   assert.ok(!ctx.textoWhatsApp(p, CATALOGO, "pix@exemplo.com").includes("Chave Pix"));
   assert.equal(ctx.linkWhatsApp("37900000001", "a & b\nç"), "https://wa.me/5537900000001?text=a%20%26%20b%0A%C3%A7");
+  const emojis = ctx.linkWhatsApp("37900000001", ctx.textoWhatsApp(p, CATALOGO, null));
+  assert.ok(decodeURIComponent(emojis).includes("🥚 1. Ovo"), "o emoji chega inteiro ao link");
   assert.equal(ctx.linkWhatsApp(null, "x"), null);
 });
 
@@ -171,6 +194,9 @@ test("filtro da lista ignora acento e aceita pedido sem cliente", () => {
   const lista = [pedidoSalvo({ cliente: { nome: "José Teste" } }), pedidoSalvo({ cliente: null, pendencias: ["turno"] })];
   assert.equal(ctx.filtrarPedidos(lista, "jose", false).length, 1);
   assert.equal(ctx.filtrarPedidos(lista, "", true).length, 1);
+  const numerados = [{ numero: 1, pendencias: [] }, { numero: 12, pendencias: [] }];
+  for (const busca of ["12", "nº 12", "Nº12", "#12", " n 12 "]) assert.equal(ctx.filtrarPedidos(numerados, busca, false)[0]?.numero, 12, busca);
+  assert.equal(ctx.filtrarPedidos(numerados, "1", false).length, 1);
   assert.equal(ctx.filtrarPedidos(lista, "jose", true).length, 0);
 });
 
@@ -180,14 +206,14 @@ test("cliente conhecido: corpo do POST e limpeza do rascunho", async () => {
   const a = await preparado({ "POST pedidos": c => ok({ pedido: gravado(c) }, 201) });
   a.cad.escolher("dia_entrega", "2027-03-26");
   a.cad.escolher("turno", "Manhã");
-  a.cad.escolherPagamento("tipo", "sinal");
+  a.cad.escolherPagamento("tipo", "sinal"); a.cad.escolherPagamento("metodo", "Pix");
   a.cad.digitar("pagamento.valor", "35");
   assert.ok(a.guarda.cadastro_rascunho.includes("chave-1"));
   await a.cad.salvar();
   assert.deepEqual(a.escritas()[0].corpo, {
     chave_envio: "chave-1", temporada: 2027, cliente_id: 1, dia_entrega: "2027-03-26", turno: "Manhã", modalidade: "entrega",
     endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste", taxa_entrega_centavos: 0, observacao: null,
-    itens: [{ tipo_ovo: "Colher", chocolate_id: 1, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null, infantil: 0, preco_centavos: 7000, observacao: null }],
+    itens: [{ tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1, recheio2_id: null, docinho_id: null, infantil: 0, preco_centavos: 7000, observacao: null }],
     pagamentos: [{ valor_centavos: 3500, data: "2027-02-20", metodo: "Pix", observacao: null }],
   });
   assert.equal(a.e.tela, "salvo");
@@ -232,9 +258,13 @@ test("validação local marca os campos e não chama a API", async () => {
   a.cad.novo();
   a.cad.mudarItem(1, "meio", true);
   await a.cad.salvar();
-  assert.deepEqual(Object.keys(a.e.campos).sort(), ["cliente_id", "itens.0.chocolate_id", "itens.0.preco_centavos", "itens.0.recheio2_id", "itens.0.recheio_id", "itens.0.tipo_ovo", "modalidade"]);
+  assert.deepEqual(Object.keys(a.e.campos).sort(), ["cliente_id", "dia_entrega", "itens.0.casca_id", "itens.0.chocolate_id", "itens.0.docinho_id", "itens.0.infantil", "itens.0.preco_centavos", "itens.0.recheio_id", "itens.0.tipo_ovo", "modalidade", "pagamento", "turno"]);
   assert.equal(a.escritas().length, 0);
-  assert.match(a.html(), /data-erro="itens\.0\.recheio_id">Escolha o recheio\./);
+  assert.match(a.html(), /data-erro="itens\.0\.recheio_id">Escolha 2 recheios\./);
+  assert.match(a.html(), /data-erro="itens\.0\.casca_id">Escolha a casca\./);
+  assert.match(a.html(), />Chocolate<.*>Casca<.*>0 de 2 recheios<.*role="switch".*>Brigadeiro</s);
+  assert.doesNotMatch(a.html(), /Nenhuma</);
+  assert.match(a.html(), /role="switch" aria-checked="true"[^>]*><i><\/i>Meio a meio/);
 });
 
 test("busca de cliente: só a última resposta vale e exige 2 caracteres", async () => {
@@ -267,8 +297,78 @@ test("preço automático acompanha o recheio até ser editado; apagar volta à t
   assert.equal(i().recheio2_id, null);
   a.cad.digitar("itens.1.preco", "");
   assert.equal(i().preco, "70,00");
-  a.cad.mudarItem(1, "recheio_id", 7);
-  assert.equal(i().infantil, 1);
+});
+
+test("pedido novo não traz nenhum botão marcado; pedido salvo mostra o que foi gravado", async () => {
+  const a = ambiente();
+  await a.cad.carregarInicio();
+  a.cad.novo();
+  assert.doesNotMatch(a.html(), /aria-pressed="true"/);
+  a.cad.escolherPagamento("tipo", "sinal");
+  assert.equal(a.html().match(/aria-pressed="true"/g).length, 1, "nem o método");
+  a.cad.escolherPagamento("tipo", null);
+  assert.match(a.html(), /<strong>Escolher o dia<\/strong>/);
+  await a.cad.salvar();
+  assert.match(a.html(), /data-erro="dia_entrega">Escolha o dia/);
+  assert.match(a.html(), /data-erro="turno">Escolha o turno/);
+  assert.match(a.html(), /data-erro="itens\.0\.docinho_id">Escolha o docinho/);
+  assert.equal(a.e.campos.pagamento, undefined, "Ainda não também é resposta");
+  // O que falta escolher continua faltando depois de recarregar a aba.
+  a.cad.digitar("observacao", "x");
+  const b = ambiente({}, { guarda: a.guarda });
+  await b.cad.carregarInicio();
+  await b.cad.salvar();
+  assert.ok(b.e.campos.turno && b.e.campos["itens.0.docinho_id"]);
+
+  const salvo = await editando({ "GET pedidos/10": ok({ pedido: pedidoSalvo({ dia_entrega: null, turno: null }) }) });
+  assert.equal(salvo.html().match(/aria-pressed="true"[^>]*>A combinar/g).length, 1);
+  assert.match(salvo.html(), /<strong>A combinar<\/strong>/);
+  await salvo.cad.salvar();
+  assert.equal(salvo.e.tela, "salvo", "editar não obriga a escolher pagamento");
+});
+
+test("embalagem: começa vazia, é obrigatória e não muda com o recheio", async () => {
+  const a = ambiente();
+  await a.cad.carregarInicio();
+  a.cad.novo();
+  const marcada = () => a.html().match(/data-valor="(\d)" data-campo="infantil"[^>]*aria-pressed="true"/)?.[1];
+  assert.match(a.html(), />Embalagem<.*>Infantil<.*>Normal<.*>Tipo</s);
+  a.cad.mudarRecheio(1, 7);
+  assert.equal(marcada(), undefined, "nem o Kids escolhe sozinho");
+  await a.cad.salvar();
+  assert.match(a.html(), /data-erro="itens\.0\.infantil">Escolha a embalagem\./);
+  assert.equal(a.escritas().length, 0);
+  a.cad.mudarItem(1, "infantil", 0);
+  assert.equal(marcada(), "0");
+  assert.equal(a.e.campos["itens.0.infantil"], undefined);
+  a.cad.mudarItem(1, "infantil", 1);
+  a.cad.mudarRecheio(1, 1);
+  assert.equal(marcada(), "1");
+});
+
+test("meio a meio: a mesma lista marca até dois recheios", async () => {
+  const a = await preparado();
+  const i = () => a.e.form.itens[0], par = () => [i().recheio_id, i().recheio2_id].join();
+  const marcados = () => [...a.html().matchAll(/data-acao="mudarRecheio" data-valor="(\d+)"[^>]*aria-pressed="true"/g)].map(m => m[1]).join();
+  a.cad.mudarRecheio(1, 3);
+  assert.equal(par(), "3,", "sem meio a meio, troca");
+  a.cad.mudarRecheio(1, 1);
+  a.cad.mudarItem(1, "meio", true);
+  await a.cad.salvar();
+  assert.match(a.html(), /1 de 2 recheios/);
+  assert.match(a.html(), /data-erro="itens\.0\.recheio2_id">Escolha mais um recheio\./);
+  a.cad.mudarRecheio(1, 3);
+  assert.deepEqual([par(), marcados(), i().preco, a.e.campos["itens.0.recheio2_id"]], ["1,3", "1,3", "75,00", undefined]);
+  a.cad.mudarRecheio(1, 7);
+  assert.equal(par(), "1,7", "o terceiro troca o segundo");
+  a.cad.mudarRecheio(1, 1);
+  assert.equal(par(), "7,", "desmarcar o primeiro promove o segundo");
+  a.cad.mudarRecheio(1, 7);
+  assert.equal(par(), ",");
+  a.cad.mudarRecheio(1, 3);
+  a.cad.mudarRecheio(1, 1);
+  a.cad.mudarItem(1, "meio", false);
+  assert.equal(par(), "3,", "desligar fica com o primeiro");
 });
 
 test("duplicar e remover ovo", async () => {
@@ -276,8 +376,8 @@ test("duplicar e remover ovo", async () => {
   a.cad.digitar("itens.1.preco", "65");
   a.cad.duplicarItem(1);
   assert.deepEqual(a.e.form.itens.map(i => [i.uid, i.recheio_id, i.preco]).join("|"), "1,1,65|2,1,65");
-  a.cad.removerItem(1);
-  a.cad.removerItem(2);
+  await a.cad.removerItem(1);
+  await a.cad.removerItem(2);
   assert.deepEqual(limpo(a.e.form.itens.map(i => i.uid)), [2], "o último ovo não sai");
 });
 
@@ -328,7 +428,7 @@ test("reenvio com mudanças depois de queda: vira edição e manda só a diferen
   a.cad.escolher("turno", "Noite");
   a.cad.mudarItem(1, "recheio_id", 3);
   a.cad.duplicarItem(1);
-  a.cad.escolherPagamento("tipo", "sinal");
+  a.cad.escolherPagamento("tipo", "sinal"); a.cad.escolherPagamento("metodo", "Pix");
   a.cad.digitar("pagamento.valor", "20");
   await a.cad.salvar();
   assert.equal(a.e.tela, "form", "não aparece como salvo");
@@ -354,7 +454,7 @@ test("reenvio igual não acusa diferença por normalização da API", async () =
   a.cad.digitar("cliente_novo.nome", "  Bia Fictícia ");
   a.cad.digitar("cliente_novo.telefone", "+55 (37) 90000-0009");
   a.cad.digitar("observacao", " com espaço  ");
-  a.cad.escolherPagamento("tipo", "total");
+  a.cad.escolherPagamento("tipo", "total"); a.cad.escolherPagamento("metodo", "Pix");
   await a.cad.salvar();
   await a.cad.salvar();
   assert.equal(a.e.tela, "salvo");
@@ -494,7 +594,7 @@ test("pagamentos na edição: adiciona, remove e não toca na versão nem nas mu
   const com = pedidoSalvo({ versao: 9, pagamentos: [...pedidoSalvo().pagamentos, novo] });
   const a = await editando({ "POST pedidos/10/pagamentos": ok({ pedido: com }, 201), "DELETE pagamentos/50": ok({ pedido: pedidoSalvo({ pagamentos: [novo] }) }) });
   a.cad.digitar("observacao", "Não salva ainda");
-  a.cad.escolherPagamento("tipo", "sinal");
+  a.cad.escolherPagamento("tipo", "sinal"); a.cad.escolherPagamento("metodo", "Pix");
   a.cad.escolherPagamento("metodo", "Dinheiro");
   a.cad.digitar("pagamento.valor", "35,50");
   await a.cad.salvar();
@@ -548,7 +648,7 @@ function servidor(perder = []) {
 /** Edição do pedido 10 com 35 reais preenchidos em "Outro valor". */
 async function pagando(s, opcoes) {
   const a = await editando(s.rotas, opcoes);
-  a.cad.escolherPagamento("tipo", "sinal");
+  a.cad.escolherPagamento("tipo", "sinal"); a.cad.escolherPagamento("metodo", "Pix");
   a.cad.digitar("pagamento.valor", "35");
   return a;
 }
@@ -558,7 +658,7 @@ test("pagamento com resposta perdida não é lançado duas vezes, com ou sem out
     () => {},
     a => a.cad.removerPagamento(50), // atualiza a lista, já com o pagamento que se perdeu
     a => a.cad.excluirPedido(), // idem; ela desiste de excluir
-    a => { a.cad.escolherPagamento("tipo", null); a.cad.escolherPagamento("tipo", "sinal"); },
+    a => { a.cad.escolherPagamento("tipo", null); a.cad.escolherPagamento("tipo", "sinal"); a.cad.escolherPagamento("metodo", "Pix"); },
   ]) {
     const s = servidor(["resposta"]);
     const a = await pagando(s, { confirmar: m => !m.startsWith("Excluir") });
@@ -567,7 +667,7 @@ test("pagamento com resposta perdida não é lançado duas vezes, com ou sem out
     await meio(a);
     if (a.e.form.pagamento.tipo) await a.cad.adicionarPagamento();
     assert.equal(s.pedido.pagamentos.filter(p => p.valor_centavos === 3500).length, 1, String(meio));
-    assert.equal(a.e.form.pagamento.tipo, null);
+    assert.equal(a.e.form.pagamento.tipo, undefined);
     assert.equal(a.e.form.pagamento.incerto, false);
     assert.equal(a.e.original.pago_centavos, s.pedido.pago_centavos);
   }
@@ -585,7 +685,7 @@ test("pagamento: a chave fica no rascunho, serve ao reenvio e troca depois do su
   await b.cad.adicionarPagamento();
   assert.equal(b.escritas()[0].corpo.chave_envio, chave);
   assert.equal(b.e.form.pagamento.chave, null);
-  b.cad.escolherPagamento("tipo", "sinal");
+  b.cad.escolherPagamento("tipo", "sinal"); b.cad.escolherPagamento("metodo", "Pix");
   assert.ok(b.e.form.pagamento.chave);
   b.cad.digitar("pagamento.valor", "35");
   b.e.form.pagamento.chave = "outra-chave"; // o gerador simulado de `b` recomeça do 1
@@ -602,7 +702,7 @@ test("pagamento mudado depois da resposta perdida: mostra o que foi gravado e n�
   assert.deepEqual(s.pedido.pagamentos.map(p => p.valor_centavos), [5000, 3500]);
   assert.equal(a.e.aviso.codigo, "pagamento_ja_gravado");
   assert.match(a.e.aviso.mensagem, /R\$\s35,00/);
-  assert.equal(a.e.form.pagamento.tipo, null);
+  assert.equal(a.e.form.pagamento.tipo, undefined);
 });
 
 test("pagamento removido depois da resposta perdida: só um novo toque lança outro", async () => {
@@ -631,7 +731,7 @@ test("tudo que falta: usa o pedido relido e pede confirmação se o valor mudou"
   let aceita = false;
   const a = await editando(s.rotas, { confirmar: m => { perguntas.push(m); return aceita; } });
   s.pagar(3000);
-  a.cad.escolherPagamento("tipo", "total");
+  a.cad.escolherPagamento("tipo", "total"); a.cad.escolherPagamento("metodo", "Pix");
   await a.cad.adicionarPagamento();
   assert.equal(a.escritas().length, 0);
   assert.match(perguntas[0], /Pago agora: R\$\s80,00\nFalta agora: R\$\s60,00/);
@@ -649,15 +749,15 @@ test("tudo que falta: pedido já pago em outro aparelho não é cobrado de novo;
   let perguntas = 0;
   const a = await editando(s.rotas, { confirmar: () => { perguntas++; return true; } });
   s.pagar(9000);
-  a.cad.escolherPagamento("tipo", "total");
+  a.cad.escolherPagamento("tipo", "total"); a.cad.escolherPagamento("metodo", "Pix");
   await a.cad.adicionarPagamento();
   assert.equal(a.escritas().length, 0);
   assert.match(a.e.aviso.mensagem, /já está todo pago/);
-  assert.equal(a.e.form.pagamento.tipo, null);
+  assert.equal(a.e.form.pagamento.tipo, undefined);
 
   const t = servidor(["resposta"]);
   const b = await editando(t.rotas, { confirmar: () => { perguntas++; return true; } });
-  b.cad.escolherPagamento("tipo", "total");
+  b.cad.escolherPagamento("tipo", "total"); b.cad.escolherPagamento("metodo", "Pix");
   await b.cad.adicionarPagamento();
   await b.cad.adicionarPagamento();
   assert.equal(b.escritas().length, 1, "o próprio pagamento, relido, conta como lançado");
@@ -670,11 +770,11 @@ test("tudo que falta não cobra ovo que ainda não foi salvo", async () => {
   const s = servidor();
   const a = await editando(s.rotas);
   a.cad.duplicarItem(1);
-  a.cad.escolherPagamento("tipo", "total");
+  a.cad.escolherPagamento("tipo", "total"); a.cad.escolherPagamento("metodo", "Pix");
   await a.cad.adicionarPagamento();
   assert.equal(a.escritas().length, 0);
   assert.match(a.html(), /data-erro="pagamentos\.0\.valor_centavos">[^<]*salve o pedido/);
-  a.cad.removerItem(a.e.form.itens[1].uid);
+  await a.cad.removerItem(a.e.form.itens[1].uid);
   a.cad.digitar("observacao", "não altera o total");
   await a.cad.adicionarPagamento();
   assert.equal(a.escritas()[0].corpo.valor_centavos, 9000);
@@ -685,8 +785,9 @@ test("edição com resposta perdida: reconhece a própria alteração e grava s�
   const a = await editando(s.rotas);
   a.cad.escolher("turno", "Noite");
   a.cad.duplicarItem(1); // entra no meio da lista; na API, vai para o fim
-  await a.cad.salvar();
   const novo = a.e.form.itens[1].uid;
+  a.cad.mudarItem(novo, "casca_id", 1); // o ovo antigo não tinha casca; o novo precisa ter
+  await a.cad.salvar();
   a.cad.digitar("observacao", "Entregar no portão");
   a.cad.mudarItem(novo, "docinho_id", 2);
   // A aba recarrega no meio: o que foi enviado está no rascunho.
@@ -736,17 +837,13 @@ test("retirada e volta para entrega não perde a taxa", async () => {
   assert.equal(a.escritas().length, 0, "nada mudou");
 });
 
-test("outra data: o dia só muda quando ela escolher outro", async () => {
+test("dia: qualquer data do calendário, ou a combinar", async () => {
   const s = servidor();
   const a = await editando(s.rotas);
-  a.cad.outraData();
-  assert.match(a.html(), /type="date"[^>]*value="2027-03-26"/);
-  a.cad.digitar("dia_entrega", ""); // data digitada pela metade chega vazia
-  await a.cad.salvar();
-  assert.equal(a.escritas().length, 0);
-  await a.cad.abrir(10);
-  a.cad.outraData();
-  a.cad.digitar("dia_entrega", "2027-03-20");
+  assert.match(a.html(), /id="dia"[^>]*aria-label="Dia da entrega: sex 26\/03"/);
+  a.cad.escolher("dia_entrega", null);
+  assert.match(a.html(), /<strong>A combinar<\/strong>/);
+  a.cad.escolher("dia_entrega", "2027-03-20");
   await a.cad.salvar();
   assert.deepEqual(a.escritas()[0].corpo, { versao: 3, dia_entrega: "2027-03-20" });
 });
@@ -758,17 +855,17 @@ test("pedido de outra temporada usa o catálogo, os preços e os dias dela, tamb
     "PATCH pedidos/10": ok({ pedido: pedidoSalvo({ temporada: 2026 }) }),
   };
   const a = await editando(rotas);
-  assert.equal(a.e.form.outra_data, false);
-  assert.match(a.html(), /aria-pressed="true">sex 03\/04/);
+  assert.match(a.html(), /<strong>sex 03\/04<\/strong>/);
+  assert.match(a.html(), /&quot;mes&quot;:&quot;2026-04&quot;/, "o calendário abre no mês da Páscoa dela");
   a.cad.adicionarItem();
-  for (const [c, v] of [["tipo_ovo", "Colher"], ["chocolate_id", 1], ["recheio_id", 1]]) a.cad.mudarItem(3, c, v);
+  for (const [c, v] of [["infantil", 0], ["tipo_ovo", "Colher"], ["chocolate_id", 1], ["casca_id", 1], ["recheio_id", 1], ["docinho_id", null]]) a.cad.mudarItem(3, c, v);
   assert.equal(a.e.form.itens[2].preco, "60,00");
   const b = ambiente(rotas, { guarda: a.guarda });
   await b.cad.carregarInicio();
   assert.equal(b.e.catalogo.temporada, 2026);
   b.cad.voltar();
   assert.match(b.html(), /<h1>Pedidos 2027/);
-  b.cad.descartar();
+  await b.cad.descartar();
   b.cad.novo();
   assert.equal(b.e.catalogo.temporada, 2027);
 });
@@ -776,10 +873,10 @@ test("pedido de outra temporada usa o catálogo, os preços e os dias dela, tamb
 test("data do pagamento é a do dia em que ela escolhe o tipo; a digitada fica", async () => {
   const a = await preparado();
   a.relogio.hoje = "2027-02-23";
-  a.cad.escolherPagamento("tipo", "total");
+  a.cad.escolherPagamento("tipo", "total"); a.cad.escolherPagamento("metodo", "Pix");
   assert.equal(a.e.form.pagamento.data, "2027-02-23");
   a.cad.digitar("pagamento.data", "2027-02-01");
-  a.cad.escolherPagamento("tipo", "sinal");
+  a.cad.escolherPagamento("tipo", "sinal"); a.cad.escolherPagamento("metodo", "Pix");
   assert.equal(a.e.form.pagamento.data, "2027-02-01");
 });
 
@@ -848,19 +945,19 @@ test("duas abas com o mesmo rascunho: a segunda a mexer é avisada e não grava 
   a.cad.digitar("observacao", "da aba A");
   assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.observacao, "da aba B");
   assert.equal(a.e.form.observacao, "da aba A", "o que ela digitou continua na tela");
-  a.cad.descartar();
+  await a.cad.descartar();
   assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.observacao, "da aba B", "descartar aqui não apaga o da outra");
 
   a.cad.novo();
   a.cad.digitar("observacao", "outro pedido");
   assert.equal(a.e.outraAba, "mudou");
-  a.cad.usarOutraAba();
+  await a.cad.usarOutraAba();
   assert.equal(a.e.form.observacao, "da aba B");
   assert.equal(a.e.outraAba, null);
   a.cad.digitar("observacao", "assumido pela A");
   b.cad.conferirAba();
   assert.equal(b.e.outraAba, "mudou");
-  b.cad.ficarComEste();
+  await b.cad.ficarComEste();
   assert.equal(JSON.parse(a.guarda.cadastro_rascunho).form.observacao, "da aba B");
 });
 
@@ -872,7 +969,7 @@ test("rascunho salvo em outra aba: esta avisa e não o ressuscita sozinha", asyn
   a.cad.digitar("observacao", "aba esquecida");
   assert.equal(a.e.outraAba, "sumiu");
   assert.equal(a.guarda.cadastro_rascunho, undefined);
-  a.cad.usarOutraAba();
+  await a.cad.usarOutraAba();
   assert.equal(a.e.form, null);
   assert.equal(a.e.tela, "lista");
 });
@@ -1108,9 +1205,9 @@ test("opção inativa aparece pelo nome, e sem a marca no texto do WhatsApp", as
 test("menu só na lista", async () => {
   const a = ambiente();
   await a.cad.carregarInicio();
-  assert.match(a.html(), /href="\/cadastro" aria-current="page"/);
+  assert.match(a.html(), /data-menu="cadastro"/);
   a.cad.novo();
-  assert.ok(!a.html().includes('class="menu"'));
+  assert.ok(!a.html().includes('data-menu'));
 });
 
 test("link direto abre o pedido; com rascunho, pergunta e respeita a recusa", async () => {
@@ -1145,4 +1242,63 @@ test("link direto sem conexão: guarda o destino para tentar de novo; pedido exc
   await b.cad.carregarInicio(10);
   assert.ok(b.html().includes("não existe ou foi excluído"));
   assert.equal(b.guarda.cadastro_abrir, undefined);
+});
+
+test("botão 50%: metade do total, sem passar do que falta, e avisa quando não há total", async () => {
+  const a = await preparado();
+  const { total } = a.ctx.totaisDoForm(a.e.form, null);
+  a.cad.escolherPagamento("tipo", "sinal");
+  assert.match(a.html(), /data-acao="pagarSinal"[^>]*>50%</);
+  a.cad.pagarSinal();
+  assert.equal(a.ctx.lerCentavos(a.e.form.pagamento.valor), Math.ceil(total / 2));
+
+  const vazio = ambiente();
+  await vazio.cad.carregarInicio();
+  vazio.cad.novo();
+  vazio.cad.escolherPagamento("tipo", "sinal");
+  vazio.cad.pagarSinal();
+  assert.equal(vazio.e.form.pagamento.valor, "");
+  assert.match(vazio.html(), /data-erro="pagamentos\.0\.valor_centavos">Escolha os ovos antes/);
+
+  const salvo = await editando({});
+  salvo.e.original.pago_centavos = salvo.ctx.totaisDoForm(salvo.e.form, salvo.e.original).total - 1000;
+  salvo.cad.escolherPagamento("tipo", "sinal");
+  salvo.cad.pagarSinal();
+  assert.equal(salvo.e.form.pagamento.valor, "10,00");
+});
+
+test("taxa de entrega e sinal vêm dos parâmetros, e dá para mudar no pedido", async () => {
+  const a = ambiente({ "GET catalogo": ok({ ...CATALOGO, taxa_entrega_centavos: 800, sinal_percentual: 40 }) });
+  await a.cad.carregarInicio();
+  a.cad.novo();
+  a.cad.escolher("modalidade", "entrega");
+  assert.equal(a.e.form.taxa, "8,00");
+  a.cad.digitar("taxa", "5");
+  a.cad.escolher("modalidade", "retirada");
+  assert.equal(a.e.form.taxa, "");
+  a.cad.escolher("modalidade", "entrega");
+  assert.equal(a.e.form.taxa, "5", "a digitada volta");
+  a.cad.digitar("itens.1.preco", "95");
+  a.cad.escolherPagamento("tipo", "sinal");
+  assert.match(a.html(), />40%</);
+  a.cad.pagarSinal();
+  assert.equal(a.e.form.pagamento.valor, "40,00");
+});
+
+test("lista: filtro por dia e números acompanham o que está à vista; depois de salvar, volta a mostrar todos", async () => {
+  const p = (id, dia, ovos, total, falta) => ({ ...pedidoSalvo({ id, numero: id, dia_entrega: dia, pendencias: dia ? [] : ["dia_entrega"] }), itens: Array(ovos).fill({}), total_centavos: total, faltante_centavos: falta });
+  const pedidos = [p(1, "2027-03-26", 2, 15000, 5000), p(2, "2027-03-26", 1, 8000, -500), p(3, null, 1, 7000, 7000)];
+  const a = ambiente({ "GET pedidos?temporada=2027": ok({ pedidos }) });
+  await a.cad.carregarInicio();
+  const numeros = () => [...a.ctx.htmlNumeros(a.e).matchAll(/<dd[^>]*>([^<]*)</g)].map(m => m[1].replace(/\s/g, " "));
+  assert.deepEqual(numeros(), ["3", "4", "R$ 300,00", "R$ 120,00"], "pago a mais não abate a dívida dos outros");
+  assert.match(a.html(), /Todos os dias<\/strong><span>3 pedidos/);
+  a.e.dia = "2027-03-26";
+  assert.deepEqual(numeros(), ["2", "3", "R$ 230,00", "R$ 50,00"]);
+  assert.match(a.html(), /sex 26\/03<\/strong><span>2 pedidos/);
+  a.e.dia = "sem";
+  assert.deepEqual([numeros()[0], (a.html().match(/class="cad-cartao"/g) ?? []).length], ["1", 1]);
+  Object.assign(a.e, { tela: "salvo", salvo: pedidos[0] });
+  a.cad.voltar();
+  assert.equal(a.e.dia, "");
 });

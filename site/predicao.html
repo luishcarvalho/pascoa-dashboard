@@ -15,25 +15,26 @@
   <link rel="stylesheet" href="/predicao.css" />
 </head>
 <body>
-  <div class="con">
+  <header class="topo">
     <div id="menu"></div>
-    <header class="con-topo">
-      <h1>Predição <span id="temporada"></span></h1>
-      <button type="button" id="atualizar">Atualizar</button>
-      <button type="button" id="tema" class="icone" aria-label="Alternar tema claro ou escuro">◐</button>
-    </header>
+    <h1>Predição <span id="temporada"></span></h1>
+    <button type="button" id="atualizar" class="icone" aria-label="Atualizar"></button>
+  </header>
+  <div class="con corpo">
     <p id="situacao" class="con-situacao" role="status">Carregando…</p>
     <div id="avisos"></div>
-    <form id="escolhas" class="con-filtros" hidden>
-      <label for="meta">Quantos ovos você espera vender no total?</label>
-      <div class="pre-meta">
-        <button type="button" data-passo="-10" aria-label="Diminuir 10 ovos">−</button>
-        <input id="meta" type="text" inputmode="numeric" autocomplete="off" maxlength="4" aria-describedby="nota-meta" />
-        <button type="button" data-passo="10" aria-label="Aumentar 10 ovos">+</button>
+    <form id="escolhas" class="con-filtros pre-escolhas" hidden>
+      <div>
+        <label for="meta">Quantos ovos você espera vender no total?</label>
+        <div class="pre-meta">
+          <button type="button" data-passo="-10" aria-label="Diminuir 10 ovos">−</button>
+          <input id="meta" type="text" inputmode="numeric" autocomplete="off" maxlength="4" aria-describedby="nota-meta" />
+          <button type="button" data-passo="10" aria-label="Aumentar 10 ovos">+</button>
+        </div>
+        <p id="nota-meta" class="con-dica" role="status"></p>
       </div>
-      <p id="nota-meta" class="con-dica" role="status"></p>
       <fieldset class="pre-seguranca">
-        <legend>Quanta segurança na compra?</legend>
+        <legend class="con-rotulo">Quanta segurança na compra?</legend>
         <div id="niveis"></div>
       </fieldset>
     </form>

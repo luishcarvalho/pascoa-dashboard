@@ -6,7 +6,6 @@
 //   3. html*(): estado → HTML; todo dado passa por escapeHtml()
 //   4. iniciarGastos(): liga o estado à página
 
-const CATEGORIAS_GASTO = ["Matéria Prima", "Embalagem", "Utensílios", "Custo Operacional", "Marketing", "Outros"];
 const SEM_CATEGORIA = "sem"; // só em gasto importado
 const DETALHES_GASTO = ["quantidade", "unitario", "volume", "parcelas", "banco", "desconto", "observacao"];
 /** Campo da tela → campo da API, quando o nome muda. */
@@ -123,7 +122,7 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
     return Object.keys(diferenca(camposDoGasto(f), camposDoGasto(gastoVazio(f.data)))).length > 0;
   }
 
-  const podeTrocar = () => !temMudanca() || confirmar("Há um gasto que não foi salvo. Descartar e continuar?");
+  const recusouTrocar = async () => !await confirmar("Há um gasto que não foi salvo. Descartar e continuar?");
 
   function mostrarErro(erro) {
     const conhecido = erro instanceof ErroDaApi;
@@ -185,14 +184,14 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
     aoMudar("aba");
   }
 
-  function usarOutraAba() {
-    if (e.enviando || !confirmar("Usar o que está na outra aba? O que está nesta tela será perdido.")) return;
+  async function usarOutraAba() {
+    if (e.enviando || !await confirmar("Usar o que está na outra aba? O que está nesta tela será perdido.")) return;
     if (!restaurar()) Object.assign(e, { tela: "lista", form: null, original: null, aviso: null, campos: {} });
     mudou();
   }
 
-  function ficarComEste() {
-    if (e.outraAba === "mudou" && !confirmar("Guardar o que está nesta tela? O rascunho da outra aba será apagado.")) return;
+  async function ficarComEste() {
+    if (e.outraAba === "mudou" && !await confirmar("Guardar o que está nesta tela? O rascunho da outra aba será apagado.")) return;
     rascunho.assumir();
     mudou();
   }
@@ -209,15 +208,15 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
     mudou();
   }
 
-  function novo() {
-    if (!e.enviando && podeTrocar()) abrirForm(gastoVazio(hoje(), chave()), null);
+  async function novo() {
+    if (!e.enviando && !(temMudanca() && await recusouTrocar())) abrirForm(gastoVazio(hoje(), chave()), null);
   }
 
-  function abrir(id) {
+  async function abrir(id) {
     if (e.enviando) return;
     if (e.form?.id === id) return continuar();
     const g = e.gastos.find(x => x.id === id);
-    if (g && podeTrocar()) abrirForm(formDoGasto(g), g);
+    if (g && !(temMudanca() && await recusouTrocar())) abrirForm(formDoGasto(g), g);
   }
 
   function continuar() { Object.assign(e, { tela: "form", aviso: null }); aoMudar("tudo"); }
@@ -231,15 +230,15 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
     return true;
   }
 
-  function descartar() {
-    if (e.enviando || !confirmar("Descartar o que não foi salvo?")) return;
+  async function descartar() {
+    if (e.enviando || !await confirmar("Descartar o que não foi salvo?")) return;
     Object.assign(e, { form: null, original: null });
     mudou();
     return carregar(); // um envio sem resposta pode ter entrado
   }
 
   async function recarregar() {
-    if (e.enviando || !confirmar("Recarregar o gasto? O que você mudou aqui será perdido.")) return;
+    if (e.enviando || !await confirmar("Recarregar o gasto? O que você mudou aqui será perdido.")) return;
     Object.assign(e, { enviando: true, aviso: null });
     mudou();
     try {
@@ -388,7 +387,7 @@ function criarGastos({ guarda, aoMudar = () => {}, confirmar = () => true, chave
   async function excluir() {
     const f = e.form, o = e.original;
     if (!f?.id || e.enviando) return;
-    if (!confirmar(`Excluir o gasto ${nomeDoGasto(o)}, de ${reais(o.valor_total_centavos)}?`)) return;
+    if (!await confirmar(`Excluir o gasto ${nomeDoGasto(o)}, de ${reais(o.valor_total_centavos)}?`)) return;
     Object.assign(e, { enviando: true, aviso: null, campos: {} });
     mudou();
     const sair = mensagem => {
@@ -433,9 +432,22 @@ function htmlAvisoGasto(e) {
 
 function htmlCartaoGasto(g) {
   const quando = [g.data ? dataBr(g.data) : "Sem data", g.loja, g.metodo].filter(Boolean).join(" · ");
-  return `<button type="button" class="cad-cartao" id="gasto-${Number(g.id)}" data-acao="abrir" data-valor="${Number(g.id)}">
-    <span><strong>${escapeHtml(nomeDoGasto(g))}</strong><strong class="valor">${escapeHtml(reais(g.valor_total_centavos))}</strong></span>
-    <span class="menor">${escapeHtml(quando)}</span>${g.produto ? `<span class="menor">${escapeHtml(g.categoria ?? "Sem categoria")}</span>` : ""}</button>`;
+  const cor = corDaCategoria(g.categoria);
+  return `<button type="button" class="cad-cartao gas-cartao" style="--cor:var(--${cor})" id="gasto-${Number(g.id)}" data-acao="abrir" data-valor="${Number(g.id)}">
+    <span><strong>${g.produto ? "" : quadradinho(cor)}${escapeHtml(nomeDoGasto(g))}</strong><strong class="valor">${escapeHtml(reais(g.valor_total_centavos))}</strong></span>
+    <span class="menor">${escapeHtml(quando)}</span>${g.produto ? `<span class="menor gas-categoria">${quadradinho(cor)}${escapeHtml(g.categoria ?? "Sem categoria")}</span>` : ""}</button>`;
+}
+
+/** Total em destaque e uma barra com a parte de cada categoria. Com filtro, a barra é a parte dele na temporada. */
+function htmlResumoDosGastos(todos, lista, filtrando) {
+  const total = somarGastos(todos);
+  const partes = [...CATEGORIAS_GASTO, null].map(c => ({
+    nome: c ?? "Sem categoria", cor: corDaCategoria(c),
+    valor: somarGastos(lista.filter(g => (CATEGORIAS_GASTO.includes(g.categoria) ? g.categoria : null) === c)),
+  }));
+  return `<div class="gas-resumo"><p><span>${filtrando ? "Total deste filtro" : "Total da temporada"}</span><span>${lista.length} ${lista.length === 1 ? "gasto" : "gastos"}</span></p>
+    <strong>${escapeHtml(reais(somarGastos(lista)))}</strong>${total > 0 ? htmlBarra(partes, total, reais) : ""}
+    ${filtrando ? `<small>de ${escapeHtml(reais(total))} na temporada</small>` : ""}</div>`;
 }
 
 function htmlListaDeGastos(e) {
@@ -445,8 +457,7 @@ function htmlListaDeGastos(e) {
   }
   if (!e.gastos) return html + (e.carregando ? '<p class="cad-vazio" role="status">Carregando gastos…</p>' : "");
   const lista = filtrarGastos(e.gastos, e.busca, e.categoria);
-  const total = (rotulo, gastos) => `<p class="gas-total"><span>${rotulo} (${gastos.length})</span><strong>${escapeHtml(reais(somarGastos(gastos)))}</strong></p>`;
-  return html + total("Total da temporada", e.gastos) + (e.categoria || semAcento(e.busca) ? total("Neste filtro", lista) : "") +
+  return html + (e.gastos.length ? htmlResumoDosGastos(e.gastos, lista, !!(e.categoria || semAcento(e.busca))) : "") +
     (lista.map(htmlCartaoGasto).join("") || `<p class="cad-vazio">${e.gastos.length ? "Nenhum gasto encontrado." : "Nenhum gasto nesta temporada ainda."}</p>`);
 }
 
@@ -454,13 +465,12 @@ function htmlTelaLista(e) {
   const f = e.form;
   const opcao = (valor, nome) => `<option value="${escapeHtml(valor)}"${(e.categoria ?? "") === valor ? " selected" : ""}>${escapeHtml(nome)}</option>`;
   const semCategoria = e.categoria === SEM_CATEGORIA || e.gastos?.some(g => !g.categoria);
-  return `${menu("gastos")}<header class="cad-topo"><h1>Gastos ${escapeHtml(e.temporada ?? "")}</h1>
-      ${htmlBotao("tema", "◐", { classe: "icone", rotulo: "Alternar tema claro e escuro" })}
-      ${htmlBotao("atualizar", "↻", { classe: "icone", rotulo: "Atualizar lista" })}</header>
+  return `<header class="topo">${menu("gastos")}<h1>Gastos ${escapeHtml(e.temporada ?? "")}</h1>
+      ${htmlBotaoTopo("atualizar", "atualizar", "Atualizar lista")}</header>
     <main class="cad-corpo">${htmlLugarOutraAba(e)}${htmlAvisoGasto(e)}
       ${f ? `<section><h2>Não salvo: ${escapeHtml(textoOuNull(f.produto) ?? f.categoria ?? "gasto")}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
-      ${htmlBotao("novo", "+ Novo gasto", { classe: f ? "largo" : "principal" })}
-      <div class="gas-filtros"><input type="search" id="busca-gasto" aria-label="Buscar por produto, loja ou observação" placeholder="Buscar produto ou loja" autocomplete="off" value="${escapeHtml(e.busca)}">
+      <div class="cad-filtros gas-filtros">${htmlBotao("novo", "+ Novo gasto", { classe: f ? "largo" : "principal" })}
+      <input type="search" id="busca-gasto" aria-label="Buscar por produto, loja ou observação" placeholder="Buscar produto ou loja" autocomplete="off" value="${escapeHtml(e.busca)}">
       <select id="filtro-categoria" aria-label="Filtrar por categoria">${opcao("", "Todas as categorias")}${CATEGORIAS_GASTO.map(c => opcao(c, c)).join("")}${semCategoria ? opcao(SEM_CATEGORIA, "Sem categoria") : ""}</select></div>
       <div id="lista-gastos">${htmlListaDeGastos(e)}</div></main>`;
 }
@@ -490,8 +500,8 @@ function htmlFormGasto(e) {
     ${f.id ? htmlBotao("excluir", "Excluir gasto", { classe: "largo perigo" }) : ""}`;
   // Erro da API em campo que não está na tela ainda precisa ser lido.
   const soltos = Object.entries(e.campos).filter(([c]) => !corpo.includes(`data-erro="${escapeHtml(c)}"`));
-  return `<header class="cad-topo">${htmlBotao("voltar", "‹", { classe: "icone", rotulo: "Voltar para a lista", desligado: e.enviando })}<h1>${f.id ? "Corrigir gasto" : "Novo gasto"}</h1></header>
-    <main class="cad-corpo"${e.enviando ? " inert" : ""}>${corpo}</main>
+  return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", "Voltar para a lista", e.enviando)}<h1>${f.id ? "Corrigir gasto" : "Novo gasto"}</h1></header>
+    <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}>${corpo}</main>
     <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAvisoGasto(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
       ${htmlBotao("salvar", e.enviando ? "Enviando…" : e.aviso?.codigo === "sem_conexao" ? "Tentar salvar de novo" : "Salvar gasto", { classe: "principal", desligado: e.enviando })}</footer>`;
 }
@@ -505,7 +515,7 @@ function htmlTelaGastos(e) {
 function iniciarGastos() {
   const raiz = document.getElementById("gastos");
   const el = id => document.getElementById(id);
-  const gas = criarGastos({ guarda: localStorage, aoMudar: desenhar, confirmar: m => window.confirm(m) });
+  const gas = criarGastos({ guarda: localStorage, aoMudar: desenhar, confirmar: perguntar });
   const e = gas.estado;
   let telaAnterior, avisoAnterior;
 
@@ -521,9 +531,6 @@ function iniciarGastos() {
     }
     const foco = document.activeElement?.id;
     raiz.innerHTML = htmlTelaGastos(e);
-    // O menu rola de lado: a tela atual precisa aparecer.
-    const atual = raiz.querySelector(".menu [aria-current]");
-    if (atual) atual.parentElement.scrollLeft = atual.offsetLeft - (atual.parentElement.clientWidth - atual.offsetWidth) / 2;
     if (e.tela !== telaAnterior) {
       telaAnterior = e.tela;
       window.scrollTo(0, 0);
@@ -540,7 +547,6 @@ function iniciarGastos() {
     if (e.tela === "lista" && history.state?.gastos) history.back();
   };
   const acoes = {
-    tema: alternarTema,
     entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica no aparelho
     atualizar: gas.carregar, novo: gas.novo, continuar: gas.continuar, descartar: gas.descartar, recarregar: gas.recarregar,
     alternarDetalhes: gas.alternarDetalhes, usarTotal: gas.usarTotal,

@@ -19,57 +19,79 @@ function htmlTemporadas(recente, escolhida) {
   return opcoes;
 }
 
-/** linhas: [{ nome, valor, detalhe, pedido }], com o valor em centavos. Com `pedido`, o nome abre o cadastro. */
-function htmlLista(linhas, { barra = true, vazio = "Nada lançado." } = {}) {
-  if (!linhas.length) return `<p class="con-dica">${escapeHtml(vazio)}</p>`;
-  const maior = Math.max(...linhas.map(l => l.valor), 1);
-  return `<ul class="con-lista">${linhas.map(l => `<li>
-    <div class="con-linha">${l.pedido ? `<a href="/cadastro?pedido=${Number(l.pedido)}">${escapeHtml(l.nome)}</a>` : `<span>${escapeHtml(l.nome ?? "Não informado")}</span>`}<strong>${escapeHtml(reais(l.valor))}</strong></div>
-    ${l.detalhe ? `<small>${escapeHtml(l.detalhe)}</small>` : ""}
-    ${barra ? `<div class="con-barra" aria-hidden="true"><span style="width:${(l.valor / maior * 100).toFixed(1)}%"></span></div>` : ""}
-  </li>`).join("")}</ul>`;
+const LINHAS_A_VISTA = 6;
+const nomeDoDia = d => (d ? dataBr(d) : "Sem dia combinado");
+
+/** As maiores à vista e o resto recolhido, para a lista não tomar a tela. */
+function htmlComResto(linhas, montar) {
+  if (linhas.length <= LINHAS_A_VISTA + 1) return montar(linhas);
+  const resto = linhas.slice(LINHAS_A_VISTA);
+  return `${montar(linhas.slice(0, LINHAS_A_VISTA))}<details class="con-mais"><summary>Ver mais ${resto.length}</summary>${montar(resto)}</details>`;
+}
+
+/** Barras de uma cor só: [{ nome, valor, detalhe }], valor em centavos. */
+function htmlSimples(titulo, linhas, vazio) {
+  if (!linhas.length) return `<p class="con-dica">${vazio}</p>`;
+  return htmlTabelaBarras(titulo, ["Valor"], linhas.map(l => ({
+    nome: `${escapeHtml(l.nome ?? "Não informado")}${l.detalhe ? ` <small>${escapeHtml(l.detalhe)}</small>` : ""}`,
+    partes: [{ nome: l.nome ?? "Não informado", valor: l.valor, cor: "neutra" }], celulas: [escapeHtml(reais(l.valor))],
+  })), reais);
+}
+
+function htmlDevedores(devedores) {
+  if (!devedores.length) return `<p class="con-dica">Ninguém deve nada.</p>`;
+  return htmlComResto(devedores, linhas => `<ul class="con-lista fin-devedores">${linhas.map(d => `<li>
+    <div><span>${escapeHtml(d.cliente ?? "Cliente não informado")}</span>
+      <small>${etiquetaPedido(d.numero)} ${d.dia_entrega ? `<span class="fin-largo">Entrega </span>${nomeDoDia(d.dia_entrega)}` : nomeDoDia(null)}</small></div>
+    <strong>${escapeHtml(reais(d.faltante_centavos))}</strong>
+    <a class="botao icone" href="/cadastro?pedido=${Number(d.pedido_id)}" aria-label="${escapeHtml(`Abrir pedido de ${d.cliente ?? "cliente não informado"}`)}">${icone("avancar")}</a></li>`).join("")}</ul>`);
+}
+
+function htmlPorDia(dias) {
+  if (!dias.length) return `<p class="con-dica">Nenhum pedido.</p>`;
+  return htmlTabelaBarras("Dia", [`${quadradinho("concluido")}Recebido`, `${quadradinho("falta")}Falta`], dias.map(d => ({
+    nome: `${escapeHtml(nomeDoDia(d.dia))} <small>${plural(d.ovos, "ovo", "ovos")}</small>`,
+    partes: [{ nome: "Recebido", valor: d.recebido_centavos, cor: "concluido" }, { nome: "Falta", valor: d.faltante_centavos, cor: "falta" }],
+    celulas: [d.recebido_centavos, d.faltante_centavos].map(v => (v ? escapeHtml(reais(v)) : '<span class="nada">–</span>')),
+  })), reais);
+}
+
+/** A conta em duas colunas: o que já aconteceu e como fica quando todos pagarem. */
+function htmlConta(f) {
+  const celula = v => `<td${v < 0 ? ' class="negativo"' : ""}>${escapeHtml(reais(v))}</td>`;
+  const nada = '<td><span class="nada">—</span></td>';
+  const margem = f.receita_centavos > 0 ? porcento(f.lucro_previsto_centavos / f.receita_centavos) : "";
+  return `<table class="tabela fin-conta"><thead><tr><th></th><th scope="col">Hoje</th><th scope="col">Quando todos pagarem</th></tr></thead><tbody>
+      <tr><th scope="row">Entrou</th>${celula(f.recebido_centavos)}${celula(f.receita_centavos)}</tr>
+      <tr><th scope="row">Gastos</th>${celula(-f.gastos_centavos)}${nada}</tr>
+      <tr class="fin-sobra"><th scope="row">Sobra</th>${celula(f.caixa_centavos)}${celula(f.lucro_previsto_centavos)}</tr>
+      ${margem ? `<tr class="fin-margem"><th scope="row">Margem<span class="fin-largo"> de lucro</span></th>${nada}<td${f.lucro_previsto_centavos < 0 ? ' class="negativo"' : ""}>${margem}</td></tr>` : ""}</tbody></table>
+    <p class="con-dica">Sobra é o que entrou menos os gastos. ${margem ? "A margem é a parte das vendas que vira lucro." : ""}</p>`;
 }
 
 function htmlFinanceiro(f) {
-  const numero = (nome, valor, dica = "") => `<div><dt>${escapeHtml(nome)}</dt>
-    <dd${valor < 0 ? ' class="negativo"' : ""}>${escapeHtml(reais(valor))}</dd>${dica && `<dd class="dica">${escapeHtml(dica)}</dd>`}</div>`;
   const pedidos = f.por_dia.reduce((s, d) => s + d.pedidos, 0);
   const aMais = f.recebido_centavos + f.a_receber_centavos - f.receita_centavos;
-  const dia = d => (d ? dataBr(d) : "Sem dia combinado");
+  const gastos = [...CATEGORIAS_GASTO, ...f.gastos_por_categoria.map(g => g.categoria).filter(c => !CATEGORIAS_GASTO.includes(c))]
+    .map(nome => ({ nome: nome ?? "Não informado", cor: corDaCategoria(nome), valor: f.gastos_por_categoria.find(g => g.categoria === nome)?.total_centavos ?? 0 }))
+    .filter(g => g.valor);
   return `
-    ${pedidos && !f.gastos_centavos ? `<p class="con-aviso">Nenhum gasto lançado em ${escapeHtml(f.temporada)}: caixa e lucro aparecem maiores do que são.</p>` : ""}
-    <dl class="con-numeros">
-      ${numero("Receita", f.receita_centavos, pedidos ? `${plural(pedidos, "pedido", "pedidos")}, média de ${reais(Math.round(f.receita_centavos / pedidos))}` : "")}
-      ${numero("Recebido", f.recebido_centavos, aMais > 0 ? `inclui ${reais(aMais)} pagos a mais` : "")}
-      ${numero("A receber", f.a_receber_centavos)}
-      ${numero("Gastos", f.gastos_centavos)}
-      ${numero("Caixa", f.caixa_centavos, "recebido − gastos")}
-      ${numero("Lucro previsto", f.lucro_previsto_centavos, f.receita_centavos > 0 ? `${porcento(f.lucro_previsto_centavos / f.receita_centavos)} da receita` : "")}
-    </dl>
-    <p class="fin-explica">Caixa é o dinheiro que já entrou menos os gastos; lucro previsto é o que sobra quando todos pagarem.</p>
-    <div class="con-grade">
-      <section class="fin-largo fin-devedores"><h2>Quem deve (${f.devedores.length})</h2>${htmlLista(
-        f.devedores.map(d => ({
-          pedido: d.pedido_id, nome: d.cliente ?? `Pedido ${d.pedido_id}`, valor: d.faltante_centavos,
-          detalhe: d.dia_entrega ? `Entrega ${dia(d.dia_entrega)}` : dia(null),
-        })), { barra: false, vazio: "Ninguém deve nada." })}</section>
-      <section><h2>Por dia de entrega</h2>${htmlLista(f.por_dia.map(d => ({
-        nome: dia(d.dia), valor: d.total_centavos,
-        detalhe: `${plural(d.pedidos, "pedido", "pedidos")}, ${plural(d.ovos, "ovo", "ovos")} · recebido ${reais(d.recebido_centavos)} · falta ${reais(d.faltante_centavos)}`,
-      })), { vazio: "Nenhum pedido." })}</section>
-      <section><h2>Por recheio</h2>${htmlLista(f.por_recheio.map(r => ({
-        nome: r.nome, valor: r.total_centavos, detalhe: plural(r.ovos, "ovo", "ovos"),
-      })), { vazio: "Nenhum pedido." })}<p class="con-dica">Sem a taxa de entrega. No meio a meio, metade para cada recheio.</p></section>
-      <section><h2>Por cidade</h2>${htmlLista(f.por_cidade.map(c => ({
-        nome: c.cidade, valor: c.total_centavos, detalhe: plural(c.pedidos, "pedido", "pedidos"),
-      })), { vazio: "Nenhum pedido." })}</section>
-      <section><h2>Recebido por método</h2>${htmlLista(f.por_metodo.map(m => ({
-        nome: m.metodo, valor: m.total_centavos })), { vazio: "Nenhum pagamento." })}</section>
-      <section><h2>Gastos por categoria</h2>${htmlLista(f.gastos_por_categoria.map(g => ({
-        nome: g.categoria, valor: g.total_centavos,
-        detalhe: f.gastos_centavos ? `${porcento(g.total_centavos / f.gastos_centavos)} dos gastos` : "",
-      })), { vazio: "Nenhum gasto." })}</section>
-    </div>`;
+    ${pedidos && !f.gastos_centavos ? `<p class="con-aviso">Nenhum gasto lançado em ${escapeHtml(f.temporada)}: a sobra e a margem aparecem maiores do que são.</p>` : ""}
+    ${htmlBloco("Resumo", pedidos ? `${plural(pedidos, "pedido", "pedidos")}, média de ${reais(Math.round(f.receita_centavos / pedidos))}.` : "Nenhum pedido ainda.",
+      htmlCartaoGrafico("Vendas", htmlRosca([
+        { nome: "Recebido", valor: f.recebido_centavos, cor: "concluido" }, { nome: "A receber", valor: f.a_receber_centavos, cor: "falta" },
+      ], reaisRedondos(f.receita_centavos), "vendidos", reais) + (aMais > 0 ? `<p class="con-dica">Recebido inclui ${reais(aMais)} pagos a mais.</p>` : "")) +
+      htmlCartaoGrafico("Gastos", gastos.length ? htmlRosca(gastos, reaisRedondos(f.gastos_centavos), "gastos", reais) : `<p class="con-dica">Nenhum gasto.</p>`) +
+      htmlCartaoGrafico("Quanto sobra", htmlConta(f), "inteiro"), "duas")}
+    ${htmlBloco("A receber", f.a_receber_centavos ? `Faltam ${escapeHtml(reais(f.a_receber_centavos))}. Toque na seta para abrir o pedido.` : "Tudo pago.",
+      htmlCartaoGrafico(`Quem deve (${f.devedores.length})`, htmlDevedores(f.devedores)) +
+      htmlCartaoGrafico("Por dia de entrega", htmlPorDia(f.por_dia)), "duas")}
+    ${htmlBloco("De onde vêm as vendas", "Do maior valor para o menor.",
+      htmlCartaoGrafico("Por recheio", `${htmlComResto(f.por_recheio, l => htmlSimples("Recheio", l.map(r => ({
+        nome: r.nome, valor: r.total_centavos, detalhe: plural(r.ovos, "ovo", "ovos") })), "Nenhum pedido."))}<p class="con-dica">Sem a taxa de entrega. No meio a meio, metade para cada recheio.</p>`) +
+      `<div class="pilha">${htmlCartaoGrafico("Por cidade", htmlComResto(f.por_cidade, l => htmlSimples("Cidade", l.map(c => ({
+        nome: c.cidade, valor: c.total_centavos, detalhe: plural(c.pedidos, "pedido", "pedidos") })), "Nenhum pedido."))) +
+        htmlCartaoGrafico("Como os clientes pagam", htmlSimples("Método", f.por_metodo.map(m => ({ nome: m.metodo, valor: m.total_centavos })), "Nenhum pagamento."))}</div>`, "duas")}`;
 }
 
 // ── 2. PÁGINA ────────────────────────────────────────────────────────────────
@@ -106,12 +128,7 @@ function iniciar() {
   }
 
   el("menu").innerHTML = menu("financeiro");
-  document.querySelector(".menu [aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
-  el("tema").addEventListener("click", () => {
-    const novo = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", novo);
-    localStorage.setItem("theme", novo);
-  });
+  el("atualizar").innerHTML = icone("atualizar");
   el("atualizar").addEventListener("click", carregar);
   seletor.addEventListener("change", carregar);
   el("conteudo").addEventListener("click", ev => {
