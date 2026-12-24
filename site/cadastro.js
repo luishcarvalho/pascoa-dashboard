@@ -1332,11 +1332,11 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
 // ── 3. HTML ──────────────────────────────────────────────────────────────────
 
 /** Botão com id estável, para o foco voltar a ele depois de redesenhar. */
-function htmlBotao(acao, texto, { valor, campo, uid, marcado, classe = "", rotulo, desligado } = {}) {
+function htmlBotao(acao, texto, { valor, campo, uid, marcado, classe = "", rotulo, desligado, desenhoDepois } = {}) {
   const id = ["b", acao, uid, campo, valor].filter(v => v !== undefined).join("-").replace(/[^\w-]/g, "_");
   const dado = (nome, v) => (v === undefined ? "" : ` data-${nome}="${escapeHtml(v)}"`);
   return `<button type="button" id="${id}" class="${classe}" data-acao="${acao}"${dado("valor", valor)}${dado("campo", campo)}${dado("uid", uid)}` +
-    `${marcado === undefined ? "" : ` aria-pressed="${!!marcado}"`}${rotulo ? ` aria-label="${escapeHtml(rotulo)}"` : ""}${desligado ? " disabled" : ""}>${escapeHtml(texto)}</button>`;
+    `${marcado === undefined ? "" : ` aria-pressed="${!!marcado}"`}${rotulo ? ` aria-label="${escapeHtml(rotulo)}"` : ""}${desligado ? " disabled" : ""}>${escapeHtml(texto)}${desenhoDepois ? icone(desenhoDepois) : ""}</button>`;
 }
 
 /** Chave de liga e desliga. */

@@ -168,6 +168,8 @@ select {
 .gaveta a[aria-current] .desenho { color: inherit; }
 @media (hover: hover) { .gaveta a:not([aria-current]):hover { background: var(--surface2); } }
 .gaveta-parametros { padding: 0 8px 8px; }
+.gaveta-parametros a .desenho:last-child { display: none; margin-left: auto; color: var(--red); }
+.gaveta-parametros.a-conferir a .desenho:last-child { display: block; }
 .gaveta-pe { padding: 8px; border-top: 1px solid var(--border); }
 
 /* ── ESCOLHA DO DIA: botão e calendário ───────────────────────────────── */

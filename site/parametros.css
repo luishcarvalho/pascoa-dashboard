@@ -7,14 +7,24 @@
   background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax);
 }
 html:has(.par-abas) { scroll-padding-top: calc(var(--topo) + env(safe-area-inset-top) + 96px); } /* campo com erro não para atrás das abas */
-.par-abas button { padding-inline: 4px; font-size: 15px; }
-@media (max-width: 479px) { .par-abas button { font-size: 14px; } }
+.par-abas button { position: relative; gap: 6px; padding-inline: 4px; font-size: 15px; white-space: nowrap; }
+.par-abas .desenho { width: 18px; height: 18px; color: var(--red); }
+/* A aba aberta tem o fundo invertido: o vermelho também se inverte para continuar legível */
+[data-theme="dark"] .par-abas [aria-pressed="true"] .desenho { color: #c81e1e; }
+[data-theme="light"] .par-abas [aria-pressed="true"] .desenho { color: #f87171; }
+@media (max-width: 479px) {
+  .par-abas button { gap: 3px; padding-inline: 1px; font-size: 14px; }
+  .par-abas .desenho { width: 15px; height: 15px; }
+}
+@media (max-width: 379px) { .par-abas { gap: 4px; } .par-abas button { font-size: 13px; } }
+@media (max-width: 349px) { .par-abas .desenho { position: absolute; top: 2px; right: 2px; width: 13px; height: 13px; } } /* não cabe ao lado */
 .par-titulo { margin: 20px 0 10px; font-size: 17px; }
 .par-abas + .par-titulo { margin-top: 4px; }
 .par-intro { margin: 0 0 var(--vao); }
 .par-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--vao); align-items: start; }
 .cad .par-cartoes section { margin: 0; }
 .cad .par-cartoes h2 { margin-bottom: 0; }
+.cad .par-cartoes .par-provisorio { color: var(--red); }
 .cad .par-cartoes .cad-dica { margin-top: 2px; }
 
 /* Linha: nome à esquerda, número e unidade à direita */
@@ -46,8 +56,11 @@ html:has(.par-abas) { scroll-padding-top: calc(var(--topo) + env(safe-area-inset
   .par-rende .par-numero input { width: 48px; padding-inline: 4px; }
 }
 
-.par-conferir { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 8px; font-size: 14px; font-weight: 500; color: var(--ambar); }
-.par-conferir.feito { color: var(--green); }
+.par-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.par-cabeca h2 { flex: 1; min-width: 0; }
+.par-cabeca h2 .desenho { width: 17px; height: 17px; margin-left: 6px; vertical-align: -2px; }
+.par-cabeca button { flex: none; padding-inline: 14px; }
+.par-conferido { flex: none; line-height: 44px; font-size: 14px; font-weight: 500; color: var(--green); }
 .par-faixas { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .par-faixas button { padding-inline: 10px; font-size: 14px; }
 .par-chave { flex: 1; flex-direction: row-reverse; justify-content: space-between; padding: 0; font-weight: 400; text-align: left; }

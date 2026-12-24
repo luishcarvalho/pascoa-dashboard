@@ -25,7 +25,7 @@ export async function lerParametros(db, temporada) {
     db.prepare("SELECT taxa_entrega_centavos, sinal_percentual FROM temporadas WHERE ano = ?").bind(ano),
     db.prepare("SELECT tipo_ovo, faixa, preco_centavos FROM precos WHERE temporada = ? ORDER BY tipo_ovo, faixa").bind(ano),
     db.prepare("SELECT id, nome, unidade FROM ingredientes WHERE ativo = 1 ORDER BY nome"),
-    db.prepare("SELECT id, nome, categoria, rendimento_unidades FROM receitas ORDER BY id"),
+    db.prepare("SELECT id, nome, categoria, rendimento_unidades, confirmado FROM receitas ORDER BY id"),
     db.prepare("SELECT receita_id, ingrediente_id, quantidade FROM receita_ingredientes ORDER BY receita_id, ingrediente_id"),
     db.prepare("SELECT id, alvo, alvo_id, tipo_ovo, receita_id, ingrediente_id, quantidade, confirmado FROM consumo ORDER BY id"),
     ...LISTAS.map(l => db.prepare(`SELECT id, nome, ativo${l === "recheios" ? ", faixa" : ""} FROM ${l} ORDER BY ordem`)),
@@ -46,7 +46,7 @@ export async function lerParametros(db, temporada) {
           return uso ? [[t, arredondar(1 / uso.quantidade)]] : [];
         })),
         recheios: [...new Set(usos.map(c => c.alvo_id))],
-        confirmado: usos.every(c => c.confirmado) ? 1 : 0,
+        confirmado: r.confirmado && usos.every(c => c.confirmado) ? 1 : 0,
       };
     }),
     // Docinho feito de receita: a tela mostra unidades por ovo, e não a fração.
@@ -148,6 +148,7 @@ export async function alterarParametros(db, corpo, email) {
         gravar("UPDATE receitas SET rendimento_unidades = ? WHERE id = ? AND", novo, r.id);
       }
     }
+    gravar("UPDATE receitas SET confirmado = 1 WHERE id = ? AND", r.id);
     gravar("UPDATE consumo SET confirmado = 1 WHERE alvo = 'recheio' AND receita_id = ? AND", r.id);
   });
 
