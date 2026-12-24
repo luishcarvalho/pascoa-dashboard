@@ -37,6 +37,13 @@ test("avisa sobre receitas a confirmar só quando há", () => {
   assert.match(tela.htmlMetricas({ ...BASE, total_ovos: 0 }), /Nenhum ovo/);
 });
 
+test("temporada passada não fala em comprar nem em conferir receitas", () => {
+  const html = tela.htmlMetricas({ ...BASE, regras_assumidas: 2 }, { temporada: "2026", dia: "", status: "" });
+  assert.match(html, /Receitas e ingredientes.*com as receitas de hoje/s);
+  assert.doesNotMatch(html, /comprar|a fazer</);
+  assert.match(tela.htmlMetricas(BASE, { temporada: "", dia: "", status: "" }), /O que fazer e comprar/);
+});
+
 test("nomes são escapados e o dia escolhido não some da lista", () => {
   const mau = "<img src=x onerror=alert(1)>";
   const html = tela.htmlMetricas({ ...BASE,

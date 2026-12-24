@@ -115,3 +115,13 @@ test("calendário de data passada: até hoje, com atalhos, sem quantidade nem a 
   assert.match(mes, /data-dia="2027-02-28">Ontem<.*data-dia="2027-03-01">Hoje</);
   assert.doesNotMatch(mes, /A combinar|quantidade/);
 });
+
+test("faixa de teste só em localhost, nunca no site publicado", () => {
+  const abrirEm = hostname => {
+    const classes = [], document = { title: "Páscoa · Pedidos", documentElement: { classList: { add: c => classes.push(c) } }, addEventListener() {} };
+    vm.runInNewContext(FONTE, { location: { hostname }, document, window: { addEventListener() {} } });
+    return [classes.join(), document.title];
+  };
+  for (const h of ["localhost", "127.0.0.1"]) assert.deepEqual(abrirEm(h), ["teste", "TESTE · Páscoa · Pedidos"]);
+  for (const h of ["pascoa-dashboard.pages.dev", "localhost.exemplo.com"]) assert.deepEqual(abrirEm(h), ["", "Páscoa · Pedidos"]);
+});

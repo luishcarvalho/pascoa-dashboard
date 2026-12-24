@@ -5,6 +5,7 @@
 .con-status button { min-height: 48px; padding-inline: 2px; font-size: 15px; }
 @media (max-width: 400px) { .con-status button { font-size: 14px; } }
 @media (min-width: 760px) { .con-filtros.lado-a-lado { grid-template-columns: minmax(0, 1fr) 300px; align-items: end; } }
+@media (min-width: 760px) { .con-filtros.com-ano { grid-template-columns: 130px minmax(0, 1fr) 300px; } }
 @media (min-width: 760px) { .con-filtros.um { grid-template-columns: 300px; } }
 
 .con-situacao { font-size: 14px; color: var(--text2); min-height: 20px; margin-bottom: var(--vao); }

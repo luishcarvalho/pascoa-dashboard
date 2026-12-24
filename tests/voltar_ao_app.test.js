@@ -70,6 +70,22 @@ test("financeiro e métricas: números de outro filtro não ficam na tela depois
   }
 });
 
+test("métricas: trocar de temporada limpa o dia, mantém a situação e volta para a atual", async () => {
+  const p = abrirPagina("metricas", url => ({ ...METRICAS, temporada: Number(url.match(/temporada=(\d+)/)?.[1] ?? 2027) }));
+  await p.pronto();
+  assert.match(p.el("escolha-temporada").innerHTML, /2027" selected.*2026.*2025.*2024/);
+  assert.equal(p.el("escolha-temporada").disabled, false);
+  p.el("campo-dia").disparar("escolher-dia", { detail: "2027-03-26" });
+  await p.pronto();
+  assert.equal(p.chamadas.at(-1), "metricas?dia=2027-03-26");
+  for (const [ano, chamada] of [["2026", "metricas?temporada=2026"], ["2027", "metricas"]]) {
+    p.el("escolha-temporada").value = ano;
+    p.el("escolha-temporada").disparar("change");
+    await p.pronto();
+    assert.deepEqual([p.chamadas.at(-1), p.el("temporada").textContent], [chamada, Number(ano)]);
+  }
+});
+
 test("predição: voltar ao app não apaga a meta que está sendo digitada", async () => {
   const p = abrirPagina("predicao", responder);
   await p.pronto();

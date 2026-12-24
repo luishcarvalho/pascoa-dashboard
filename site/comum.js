@@ -1,5 +1,12 @@
 // Funções comuns das telas. Carregar antes do script da página.
 
+// No computador, os dados são inventados e a tela é igual à publicada: a faixa no topo evita cadastrar no lugar errado.
+const ehSiteDeTeste = endereco => ["localhost", "127.0.0.1"].includes(endereco);
+if (typeof location !== "undefined" && ehSiteDeTeste(location.hostname)) {
+  document.documentElement.classList.add("teste");
+  document.title = `TESTE · ${document.title}`;
+}
+
 /** Escapa texto para innerHTML e atributos entre aspas. */
 function escapeHtml(val) {
   return String(val ?? "")
@@ -136,6 +143,17 @@ function htmlIngredientes(linhas, htmlLinhas) {
   const cheios = grupos.filter(([, doGrupo]) => doGrupo.length);
   if (!cheios.length) return htmlLinhas([]);
   return `<div class="ingredientes">${cheios.map(([titulo, doGrupo]) => `<section><h4>${titulo}</h4>${htmlLinhas(doGrupo)}</section>`).join("")}</div>`;
+}
+
+const PRIMEIRA_TEMPORADA = 2024; // a mais antiga do histórico importado
+
+/** Opções da escolha de temporada, da mais recente à mais antiga. */
+function htmlTemporadas(recente, escolhida) {
+  let opcoes = "";
+  for (let ano = recente; ano >= PRIMEIRA_TEMPORADA; ano--) {
+    opcoes += `<option value="${ano}"${ano === escolhida ? " selected" : ""}>${ano}</option>`;
+  }
+  return opcoes;
 }
 
 /** Bloco da página: título, uma frase e os cartões. */
