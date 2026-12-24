@@ -10,7 +10,7 @@ Gestão de encomendas de ovos de Páscoa. Está migrando de planilha + GitHub Pa
 | `functions/_lib/` | Código comum da API |
 | `site/` | Telas em HTML, CSS e JS sem framework nem build. `comum.js` tem `api()`, `escapeHtml()`, `reais()` e `dataBr()` |
 | `db/` | Migrações, importação e dados fictícios (`seed_dev.sql`) |
-| `scripts/` | Predição em Python (`npm run predicao`, no banco fictício) |
+| `scripts/` | Modelo da predição em Python, para conferir o da tela (`site/predicao_calculo.js`) |
 | `tests/` | `*.test.js` (Node) e `test_*.py` (unittest) |
 
 ## Comandos

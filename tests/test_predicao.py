@@ -1,8 +1,9 @@
-"""Testes de scripts/predicao.py e db/predicao_entrada.sql. Dados fictícios e data/historico (público)."""
+"""Testes do modelo da predição, em Python e em JavaScript, e da consulta da API. Dados fictícios e data/historico (público)."""
 
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 import unittest
 from collections import defaultdict
@@ -17,7 +18,8 @@ sys.path[:0] = [str(RAIZ / "scripts"), str(RAIZ / "db")]
 import importar  # noqa: E402
 import predicao  # noqa: E402
 
-ENTRADA_SQL = (RAIZ / "db" / "predicao_entrada.sql").read_text(encoding="utf-8")
+# A mesma consulta que a API usa.
+ENTRADA_SQL = re.search(r"SQL_ENTRADA = `(.*?)`", (RAIZ / "functions/_lib/predicao.js").read_text(encoding="utf-8"), re.S)[1]
 
 
 def criar_banco(sql="", seed=False):
@@ -33,6 +35,20 @@ def criar_banco(sql="", seed=False):
 def extrair(banco):
     with closing(banco):
         return json.loads(banco.execute(ENTRADA_SQL).fetchone()[0])
+
+
+def calcular_na_tela(dados):
+    """O cálculo de site/predicao_calculo.js, rodado no Node."""
+    r = subprocess.run(["node", str(RAIZ / "tests/apoio/calcular_predicao.mjs")], input=json.dumps(dados).encode(),
+                       capture_output=True, check=True)
+    return json.loads(r.stdout)
+
+
+def historico_publico():
+    sql = []
+    for ano in (2024, 2025):
+        importar.importar_anonimo(ano, importar.ler_csv(str(RAIZ / f"data/historico/pascoa_{ano}.csv")), sql, defaultdict(int))
+    return "\n".join(sql)
 
 
 def inserir(ano, *ovos):
@@ -117,17 +133,8 @@ class CalculoTest(unittest.TestCase):
             self.assertTrue((np.diff(tabela, axis=0) >= 0).all(), linha["nome"])
             self.assertTrue((np.diff(tabela, axis=1) >= 0).all(), linha["nome"])
 
-    def test_reproduzivel_e_cabe_no_d1(self):
-        sql = predicao.comando_sql(2027, self.resultado)
-        self.assertEqual(sql, predicao.comando_sql(2027, predicao.calcular(self.dados)))
-        with closing(criar_banco(sql)) as banco:
-            temporada, payload = banco.execute("SELECT temporada, payload FROM predicoes").fetchone()
-        self.assertEqual((temporada, json.loads(payload)), (2027, self.resultado))
-
-    def test_aspas_no_nome_nao_quebram_o_sql(self):
-        r = {"nome": "D'água'); DROP TABLE predicoes; --"}
-        with closing(criar_banco(predicao.comando_sql(2027, r))) as banco:
-            self.assertEqual(json.loads(banco.execute("SELECT payload FROM predicoes").fetchone()[0]), r)
+    def test_reproduzivel(self):
+        self.assertEqual(self.resultado, predicao.calcular(self.dados))
 
     def test_sem_vendas_e_sem_nenhum_ovo(self):
         r = predicao.calcular(extrair(criar_banco(HISTORICO)))
@@ -187,10 +194,7 @@ class SorteioTest(unittest.TestCase):
 class BacktestTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sql = []
-        for ano in (2024, 2025):
-            importar.importar_anonimo(ano, importar.ler_csv(str(RAIZ / f"data/historico/pascoa_{ano}.csv")), sql, defaultdict(int))
-        cls.resultado = predicao.calcular(extrair(criar_banco("\n".join(sql))))
+        cls.resultado = predicao.calcular(extrair(criar_banco(historico_publico())))
 
     def test_historico_publico(self):
         r = self.resultado
@@ -221,9 +225,40 @@ class BacktestTest(unittest.TestCase):
         self.assertEqual((r["backtest"], r["peso_ano"]), ([], predicao.PESO_PADRAO))
 
 
+class TelaTest(unittest.TestCase):
+    """O cálculo da tela (JavaScript) contra o de referência (Python). Os sorteios são outros; o resultado, não."""
+
+    def comparar(self, sql):
+        dados = extrair(criar_banco(sql))
+        tela, referencia = calcular_na_tela(dados), predicao.calcular(dados)
+        for campo in ("vendidos", "metas", "historico", "peso_ano"):
+            self.assertEqual(tela[campo], referencia[campo], campo)
+        self.assertEqual(len(tela["backtest"]), len(referencia["backtest"]))
+        for a, b in zip(tela["backtest"], referencia["backtest"]):
+            self.assertEqual([a[c] for c in ("peso_ano", "temporada", "ovos", "itens")], [b[c] for c in ("peso_ano", "temporada", "ovos", "itens")])
+            self.assertAlmostEqual(a["erro"], b["erro"], delta=0.03)
+        diferencas = []
+        for lista, campos in (("ingredientes", ("nome", "unidade", "vendido")), ("receitas", ("nome", "categoria", "vendido"))):
+            self.assertEqual([[l[c] for c in campos] for l in tela[lista]], [[l[c] for c in campos] for l in referencia[lista]])
+            for a, b in zip(tela[lista], referencia[lista]):
+                ta, tb = (np.array([l[f"p{p}"] for p in predicao.PERCENTIS]) for l in (a, b))
+                self.assertTrue((np.diff(ta, axis=0) >= 0).all() and (np.diff(ta, axis=1) >= 0).all(), a["nome"])
+                diferencas.append(np.abs(ta - tb) / tb.max())
+        # Python contra Python, com outra semente: até 0,03 em média e 0,21 no pior ponto (itens raros, contados de um em um).
+        self.assertLess(np.mean(diferencas), 0.03)
+        self.assertLess(np.max(diferencas), 0.22)
+
+    def test_historico_publico_com_vendidos(self):
+        self.comparar(historico_publico() + VENDIDOS)
+
+    def test_opcao_inativa(self):
+        # Preto (3) e docinho Morangos (9) estão inativos no catálogo.
+        self.comparar(HISTORICO + VENDIDOS + inserir(2025, *[("Colher", 3, 1, 3, 9)] * 30, *[("Colher", 1, 1, None, None)] * 10))
+
+
 class CodigoTest(unittest.TestCase):
-    def test_nenhuma_receita_no_python(self):
-        codigo = (RAIZ / "scripts" / "predicao.py").read_text(encoding="utf-8")
+    def test_nenhuma_receita_no_codigo(self):
+        codigo = "".join((RAIZ / a).read_text(encoding="utf-8") for a in ("scripts/predicao.py", "site/predicao_calculo.js"))
         with closing(criar_banco()) as banco:
             nomes = [n for t in ("recheios", "docinhos", "ingredientes") for n, in banco.execute(f"SELECT nome FROM {t}")]
         self.assertEqual([n for n in nomes if re.search(rf"\b{re.escape(n)}\b", codigo)], [])

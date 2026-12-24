@@ -12,7 +12,6 @@
 | `migrations/0008_numero_pedido.sql` | Número do pedido, a partir de 1 em cada temporada |
 | `migrations/0009_parametros.sql` | Taxa de entrega e sinal padrão, e a versão dos parâmetros |
 | `seed_dev.sql` | Dados fictícios (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
-| `predicao_entrada.sql` | Contagens anônimas que a predição lê do banco |
 | `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
 | `validar.py` | Confere totais, paridade com o dashboard antigo e integridade do catálogo |
 

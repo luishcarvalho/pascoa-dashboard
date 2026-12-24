@@ -30,11 +30,12 @@ Celular ──▶ Cloudflare Access (login) ──▶ Cloudflare Pages (HTML, CS
                                     Pages Functions (/api/*)
                                                 │
                                                 ▼
-                                          D1 (SQLite) ◀── predição em Python, em lote
+                                          D1 (SQLite)
 ```
 
 - **Sem framework e sem build.** As telas são HTML, CSS e JavaScript puros.
 - **Regras em um lugar só.** Receitas e consumo ficam no banco; a API, as telas e a predição leem de lá.
+- **Predição sempre em dia.** A simulação roda no próprio aparelho, em segundo plano, com os pedidos do momento. O servidor só entrega contagens.
 - **Internet ruim não duplica pedido.** Cada envio leva uma chave única, e o rascunho fica guardado no aparelho.
 - **Duas pessoas ao mesmo tempo.** Cada registro tem uma versão; quem salva por cima de uma mudança recebe um aviso.
 - **Privacidade.** Nenhum dado de cliente fica no repositório; o histórico em `data/` é anônimo.
@@ -46,7 +47,7 @@ O contrato da API está em [`docs/api.md`](docs/api.md) e o banco em [`db/README
 A usuária informa quantos ovos espera vender. O modelo responde quanto comprar:
 
 1. **Ovos já vendidos** entram com o consumo exato.
-2. **Ovos que faltam** são simulados 10 mil vezes. Cada simulação sorteia as proporções (Dirichlet, com as contagens de cada ano) e depois as quantidades (multinomial). Assim entram a incerteza sobre o gosto dos clientes e o acaso de cada venda.
+2. **Ovos que faltam** são simulados 4 mil vezes. Cada simulação sorteia as proporções (Dirichlet, com as contagens de cada ano) e depois as quantidades (multinomial). Assim entram a incerteza sobre o gosto dos clientes e o acaso de cada venda.
 3. A tela mostra o percentil escolhido: P75, P90 ou P95.
 
 Anos mais antigos pesam menos, e o peso é escolhido testando o modelo contra os anos já encerrados.
@@ -55,11 +56,10 @@ Anos mais antigos pesam menos, e o peso é escolhido testando o modelo contra os
 
 ## Desenvolvimento
 
-Requer Node (com `wrangler` instalado) e Python com `numpy`.
+Requer Node (com `wrangler` instalado). Os testes do modelo e a importação usam Python com `numpy`.
 
 ```bash
 npm run banco                  # banco local com dados fictícios
-npm run predicao               # calcula a predição nesse banco
 npm run dev -- --port 8788     # site + API em http://localhost:8788
 npm test                       # testes de JavaScript
 python -m unittest discover -s tests
@@ -70,7 +70,7 @@ python -m unittest discover -s tests
 | `site/` | Telas |
 | `functions/` | API |
 | `db/` | Migrações, dados fictícios e importação do histórico |
-| `scripts/` | Predição |
+| `scripts/` | Modelo de predição em Python, usado para conferir o da tela |
 | `data/historico/` | Vendas de 2024 e 2025, sem dados pessoais |
 | `tests/` | Testes |
 
