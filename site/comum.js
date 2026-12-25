@@ -36,6 +36,7 @@ const TELAS = [
     ["cadastro", "Pedidos", '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h4"/>'],
     ["pedidos", "Produção", '<path d="M12 3c-3.5 0-6.5 5-6.5 10a6.5 6.5 0 0 0 13 0C18.5 8 15.5 3 12 3z"/><path d="M6 11l3 2 3-2 3 2 3-2"/>'],
     ["rotas", "Entregas", '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'],
+    ["fila", "Pronta entrega", '<circle cx="9" cy="8" r="3"/><path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M17 8h4M17 12h4M18 16h3"/>'],
   ]],
   ["Números", [
     ["metricas", "Métricas", '<path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>'],

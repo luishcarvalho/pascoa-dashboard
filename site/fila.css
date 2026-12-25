@@ -1,0 +1,36 @@
+/* Tela Pronta entrega. A base (cad-*) vem de cadastro.css. */
+.cad .fila-numeros { grid-template-columns: repeat(3, 1fr); }
+.fila-numeros > div { padding-inline: 10px; }
+.cad ol { list-style: none; } /* o lugar já aparece no círculo */
+@media (min-width: 900px) { .fila-colunas { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--vao); align-items: start; } }
+
+.fila-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.fila-pessoa, .fila-ovo { padding: 12px 0; border-top: 1px solid var(--border); }
+.fila-pessoa.proxima { margin: 0 -8px 12px; padding: 12px; border: 2px solid var(--accent); border-radius: 14px; }
+.fila-pessoa.proxima + .fila-pessoa { border-top: 0; }
+.fila-nome { display: flex; align-items: center; gap: 10px; }
+.fila-nome > div { flex: 1; min-width: 0; }
+.fila-nome strong { display: block; font-size: 17px; }
+.fila-lugar {
+  flex: none; display: flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px;
+  border-radius: 99px; background: var(--surface2); font-size: 15px; font-weight: 600;
+}
+.proxima .fila-lugar { background: var(--accent); color: var(--sobre-accent); }
+.fila-situacao { font-size: 14px; font-weight: 600; color: var(--text2); }
+.fila-situacao.da { color: var(--green); }
+.fila-situacao.parte { color: var(--ambar); }
+.fila-obs { margin-top: 8px; padding: 6px 10px; border-left: 4px solid var(--accent); border-radius: 6px; background: var(--surface2); font-size: 15px; white-space: pre-line; }
+.fila-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.fila-acoes .principal { grid-column: 1 / -1; }
+.fila-acoes > :only-child { grid-column: 1 / -1; }
+
+.fila-ovo { display: flex; align-items: center; gap: 12px; }
+.fila-ovo > div { flex: 1; min-width: 0; }
+.fila-contador { display: grid; grid-template-columns: 48px minmax(0, 80px) 48px; gap: 8px; align-items: center; }
+.fila-contador button { min-height: 48px; font-size: 20px; }
+.fila-contador output { font-size: 21px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.fila-escolha { display: grid; gap: 8px; margin-top: 12px; }
+.fila-escolha .cad-cartao { border-color: var(--border2); }
+.fila-escolha .cad-cartao[aria-pressed="true"] .menor { color: inherit; }
+.fila-sairam summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.fila-sairam a { color: inherit; text-underline-offset: 3px; }

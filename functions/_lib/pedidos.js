@@ -79,13 +79,22 @@ const COLUNAS_ITEM = ["tipo_ovo", ...OPCOES_ITEM.map(o => o[0]), "infantil", "pr
 /**
  * Valida a lista de itens. `atuais` são os itens gravados do pedido (null ao criar): item com id
  * parte do que já está gravado, e só ele pode continuar com uma opção que saiu do catálogo.
+ * `prontos` são os ovos da pronta entrega (ao criar): o ovo já existe, só o preço e a observação mudam.
  */
-export function lerItens(lista, erros, opcoes, atuais = null) {
+export function lerItens(lista, erros, opcoes, atuais = null, prontos = null) {
   if (!Array.isArray(lista) || !lista.length) { erros.itens = "Inclua ao menos um item."; return []; }
   const vistos = new Set();
   return lista.map((item, i) => {
     const prefixo = `itens.${i}.`;
     if (!ehObjeto(item)) { erros[`itens.${i}`] = "Item inválido."; return null; }
+
+    const pronto = prontos?.get(item.ovo_pronto_id);
+    if (pronto) {
+      if (vistos.has(pronto.id)) { erros[`${prefixo}ovo_pronto_id`] = "Ovo repetido."; return null; }
+      vistos.add(pronto.id);
+      const { preco_centavos = null, observacao = pronto.observacao } = item;
+      return { ...lerItem({ preco_centavos, observacao }, pronto, prefixo, erros, opcoes), id: null, ovo_pronto_id: pronto.id };
+    }
 
     let atual = null;
     if (atuais && (item.id ?? null) !== null) {
@@ -144,10 +153,11 @@ export const itensAlterados = (itens, atuais) => itens.filter(n => {
 // A lista vai inteira em um parâmetro JSON: um comando só, longe dos limites de parâmetros e de
 // consultas do D1.
 
-/** INSERT dos itens no pedido achado por `where` (ex.: "p.chave_envio = ?"). */
+/** INSERT dos itens no pedido achado por `where` (ex.: "p.chave_envio = ?"). Ovo da pronta entrega já nasce feito. */
 export const inserirItens = (db, itens, email, where, args) => db.prepare(`
-  INSERT INTO itens (pedido_id, criado_por, ${COLUNAS_ITEM.join(", ")})
-  SELECT p.id, ?, ${COLUNAS_ITEM.map(c => `j.value ->> '${c}'`).join(", ")}
+  INSERT INTO itens (pedido_id, criado_por, ovo_pronto_id, status, ${COLUNAS_ITEM.join(", ")})
+  SELECT p.id, ?, j.value ->> 'ovo_pronto_id', iif(j.value ->> 'ovo_pronto_id' IS NULL, 'a_fazer', 'feito'),
+         ${COLUNAS_ITEM.map(c => `j.value ->> '${c}'`).join(", ")}
     FROM pedidos p, json_each(?) j WHERE ${where} ORDER BY j.key`)
   .bind(email, JSON.stringify(itens), ...args);
 

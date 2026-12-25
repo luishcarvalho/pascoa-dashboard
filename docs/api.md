@@ -20,6 +20,8 @@ As telas e a API seguem este documento. Mudou aqui, muda nos dois lados.
 | 404 | `nao_encontrado` | Não existe ou foi excluído |
 | 409 | `versao_desatualizada` | Outra pessoa alterou antes; a tela recarrega |
 | 409 | `telefone_em_uso` | Outro cliente já tem o telefone; `cliente_id` vem dentro de `erro` |
+| 409 | `ovo_indisponivel` | Um ovo da pronta entrega já foi vendido ou retirado |
+| 409 | `fila_atendida` | A pessoa da fila já comprou em outro pedido |
 | 415 | `tipo_invalido` | Escrita sem `Content-Type: application/json` |
 | 500 | `erro_interno` | Sem detalhes na resposta |
 
@@ -120,7 +122,7 @@ O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado 
 | `GET /api/pedidos/:id` | `{ "pedido": {...} }` |
 | `POST /api/pedidos` | Cria tudo de uma vez → 201 `{ "pedido": {...} }` |
 | `PATCH /api/pedidos/:id` | `versao` + campos a mudar → `{ "pedido": {...} }` |
-| `DELETE /api/pedidos/:id?versao=` | Exclusão lógica → 204 |
+| `DELETE /api/pedidos/:id?versao=` | Exclusão lógica → 204. Os ovos com status `feito` vão para a [pronta entrega](#pronta-entrega) |
 | `POST /api/pedidos/:id/pagamentos` | `chave_envio` e `valor_centavos` (> 0) obrigatórios; `data`, `metodo`, `observacao` → 201 `{ "pedido": {...} }` |
 | `DELETE /api/pagamentos/:id` | Exclusão lógica, com registro de quem removeu → `{ "pedido": {...} }` |
 | `PATCH /api/itens/:id` | Só `{ "status": "a_fazer" \| "feito" \| "entregue" }`, com `status_anterior` opcional → `{ "pedido": {...} }` |
@@ -161,6 +163,39 @@ Um `PATCH` só com `versao` é aceito e apenas a incrementa. A tela usa isso, em
 
 ### Status do ovo (`PATCH /api/itens/:id`)
 `status_anterior` é o status que a tela mostrava. Se o gravado não for ele, 409 `versao_desatualizada` e nada muda; a tela relê o pedido. Se o ovo já está no `status` pedido, 200. Sem `status_anterior`, vale o último envio.
+
+## Pronta entrega
+
+Ovos prontos sem dono e a fila de quem quer comprá-los, por ordem de chegada.
+
+`GET /api/fila?temporada=`
+```json
+{
+  "temporada": 2027,
+  "pessoas": [{ "id": 1, "nome": "Ana Exemplo", "telefone": "37900000001", "quantidade": 2, "observacao": "prefere Ninho",
+                "versao": 1, "criado_em": "2027-03-28T13:00:00.000Z", "passou": 0 }],
+  "sairam":  [{ "id": 2, "nome": "José Teste", "...": "...", "motivo": "comprou", "pedido": { "id": 9, "numero": 8 } }],
+  "ovos":    [{ "id": 1, "tipo_ovo": "Colher", "chocolate_id": 1, "casca_id": 1, "recheio_id": 1, "recheio2_id": null, "docinho_id": null,
+                "infantil": 0, "preco_centavos": 7500, "observacao": null, "pedido_origem_numero": null }]
+}
+```
+- `pessoas` vem na ordem da fila. `passou: 1` é quem passou a vez: continua no mesmo lugar, e a marca cai sozinha quando entra um ovo ou sai uma venda.
+- `motivo`: `comprou`, `desistiu` ou `pedido_cancelado` (comprou e o pedido foi excluído; `pedido` vem `null`).
+- `ovos` traz só os que ainda estão à venda. `pedido_origem_numero` é o do pedido cancelado, ou `null` no ovo extra.
+- A API não reparte os ovos entre as pessoas: a tela faz isso, só pela quantidade.
+
+| Rota | Comportamento |
+|---|---|
+| `POST /api/fila` | `chave_envio`, `nome` e `quantidade` (1 a 50) obrigatórios; `telefone`, `observacao` → 201 `{ "id": 1 }` |
+| `PATCH /api/fila/:id` | `versao` + campos a mudar. `passou` (0 ou 1) passa ou devolve a vez; `na_fila: 0` é desistência e `na_fila: 1` volta ao mesmo lugar → 204 |
+| `POST /api/ovos_prontos` | Ovo extra: `chave_envio`, `quantidade` (1 a 50) e `ovo`, com os campos e as regras de um item novo. Erros em `itens.0.*` → 201 `{ "ovos": 2 }` |
+| `DELETE /api/ovos_prontos/:id` | Retira da lista sem vender → 204; já vendido ou retirado, 404 |
+
+A mesma `chave_envio` de novo responde **200**, sem duplicar nem alterar.
+
+**Venda:** é um `POST /api/pedidos` com `fila_id` (opcional) e `ovo_pronto_id` nos itens. O ovo já existe: do corpo só valem `preco_centavos` e `observacao`, e o item nasce `feito`. Pode misturar com itens comuns. Nada é reservado antes de salvar. O índice único `ux_itens_ovo_pronto` impede vender o mesmo ovo duas vezes. Se o item sair do pedido depois, o ovo volta à lista. No `PATCH` do pedido, `fila_id` e `ovo_pronto_id` são ignorados.
+
+O ovo extra só entra em métricas, consumo e financeiro depois de vendido.
 
 ## Gastos
 

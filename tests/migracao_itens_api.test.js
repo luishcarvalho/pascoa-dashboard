@@ -12,7 +12,8 @@ const VIEWS = ["v_pedidos_saldo", "v_item_componentes", "v_item_ingredientes"];
 function bancoAntigo() {
   const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
   for (const m of ["0001_esquema", "0002_catalogo", "0003_chave_envio"]) db.exec(ler(`migrations/${m}.sql`));
-  db.exec(ler("seed_dev.sql"));
+  // As tabelas da pronta entrega só existem a partir da 0013.
+  db.exec(ler("seed_dev.sql").replace(/DELETE FROM (ovos_prontos|fila);/g, ""));
   db.exec(`INSERT INTO itens VALUES (50, 6, 'Trufado', 4, 3, 9, 1, 12, 1, 123, 'feito', 'obs', 'P001', '{"a":1}',
     '2025-01-01T00:00:00.000Z', 'a@exemplo.com', '2025-01-02T00:00:00.000Z', 'b@exemplo.com')`);
   return db;

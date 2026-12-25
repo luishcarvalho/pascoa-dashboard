@@ -1,7 +1,7 @@
 -- seed_dev.sql — dados FICTÍCIOS para desenvolvimento e testes. Nunca carregar no banco remoto.
 -- Uso: npm run banco (grava em .wrangler/dev, separado do banco local com dados reais).
 
-DELETE FROM pagamentos; DELETE FROM itens; DELETE FROM pedidos;
+DELETE FROM pagamentos; DELETE FROM itens; DELETE FROM ovos_prontos; DELETE FROM fila; DELETE FROM pedidos;
 DELETE FROM clientes;   DELETE FROM gastos;
 
 INSERT INTO clientes (id, nome, telefone, endereco, cidade) VALUES

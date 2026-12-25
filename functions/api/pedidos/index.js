@@ -1,5 +1,6 @@
 import { json, lerJson, lerTemporada } from "../../_lib/http.js";
 import { REGRAS_CLIENTE, donoDoTelefone, inserirCliente, telefoneEmUso } from "../../_lib/clientes.js";
+import { lerCompradorDaFila, lerOvosDaVenda, marcarAtendida } from "../../_lib/fila.js";
 import {
   REGRAS_PEDIDO, buscarPedido, comandosLeitura, conferirAno, inserirItens, inserirPagamentos, lerItens, lerOpcoes,
   lerPagamentos, montarPedidos,
@@ -81,9 +82,10 @@ export async function onRequestPost({ request, env, data: { email } }) {
   const p = aplicarRegras(corpo, REGRAS_PEDIDO, erros);
   conferirAno(p.dia_entrega, ano, erros);
   p.data_pedido ??= new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  const itens = lerItens(corpo.itens, erros, await lerOpcoes(db, ano));
+  const itens = lerItens(corpo.itens, erros, await lerOpcoes(db, ano), null, await lerOvosDaVenda(db, corpo.itens, ano));
   const pagamentos = lerPagamentos(corpo.pagamentos, erros);
   recusarSeHouver(erros);
+  const filaId = await lerCompradorDaFila(db, corpo.fila_id);
 
   const comandos = [];
   if (clienteNovo) comandos.push(inserirCliente(db, clienteNovo, email));
@@ -96,6 +98,7 @@ export async function onRequestPost({ request, env, data: { email } }) {
       p.endereco_entrega, p.cidade, p.taxa_entrega_centavos, p.observacao, chave, email));
   comandos.push(inserirItens(db, itens, email, "p.chave_envio = ?", [chave]));
   if (pagamentos.length) comandos.push(inserirPagamentos(db, pagamentos, email, "p.chave_envio = ?", [chave]));
+  if (filaId !== null) comandos.push(marcarAtendida(db, filaId, chave, email));
 
   let resultados;
   try {
@@ -107,6 +110,7 @@ export async function onRequestPost({ request, env, data: { email } }) {
     if (pedido) return json({ pedido });
     const dono = clienteNovo?.telefone && await donoDoTelefone(db, clienteNovo.telefone);
     if (dono) throw telefoneEmUso(dono);
+    await lerOvosDaVenda(db, corpo.itens, ano); // 409 se o outro envio vendeu o mesmo ovo
     throw e;
   }
   return json({ pedido: montarPedidos(resultados.slice(-3))[0] }, 201);
