@@ -1574,7 +1574,7 @@ function htmlItensDaLista(e) {
 function htmlLista(e) {
   const f = e.form;
   const nome = f?.cliente?.nome ?? textoOuNull(f?.cliente_novo?.nome) ?? "sem cliente";
-  return `<header class="topo">${menu("cadastro")}<h1>Pedidos ${escapeHtml(e.catalogoAtual.temporada)}</h1>
+  return `<header class="topo">${menu("cadastro")}<h1>Pedidos</h1>
       ${htmlBotaoTopo("atualizar", "atualizar", "Atualizar lista")}</header>
     <main class="cad-corpo"${e.enviando ? " inert" : ""}>${htmlLugarOutraAba(e)}${htmlAviso(e)}
       ${f ? `<section><h2>Rascunho: ${escapeHtml(nome)}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar rascunho", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}

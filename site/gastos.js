@@ -465,7 +465,7 @@ function htmlTelaLista(e) {
   const f = e.form;
   const opcao = (valor, nome) => `<option value="${escapeHtml(valor)}"${(e.categoria ?? "") === valor ? " selected" : ""}>${escapeHtml(nome)}</option>`;
   const semCategoria = e.categoria === SEM_CATEGORIA || e.gastos?.some(g => !g.categoria);
-  return `<header class="topo">${menu("gastos")}<h1>Gastos ${escapeHtml(e.temporada ?? "")}</h1>
+  return `<header class="topo">${menu("gastos")}<h1>Gastos</h1>
       ${htmlBotaoTopo("atualizar", "atualizar", "Atualizar lista")}</header>
     <main class="cad-corpo">${htmlLugarOutraAba(e)}${htmlAvisoGasto(e)}
       ${f ? `<section><h2>Não salvo: ${escapeHtml(textoOuNull(f.produto) ?? f.categoria ?? "gasto")}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}

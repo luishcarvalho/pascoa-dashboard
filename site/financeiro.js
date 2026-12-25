@@ -103,7 +103,6 @@ function iniciar() {
       if (esta !== ultima) return; // a temporada mudou enquanto a resposta vinha
       // Sem temporada no pedido, a API responde com a mais recente.
       if (!ano) { seletor.innerHTML = htmlTemporadas(f.temporada, f.temporada); seletor.disabled = false; }
-      el("temporada").textContent = f.temporada;
       mostrado = { ano: String(f.temporada), html: htmlFinanceiro(f), hora: horaCurta() };
       el("conteudo").innerHTML = mostrado.html;
       el("situacao").textContent = `Atualizado às ${mostrado.hora}`;

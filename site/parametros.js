@@ -348,7 +348,7 @@ function htmlPeDosParametros(e, n) {
 }
 
 function htmlTelaParametros(e, n) {
-  const topo = `<header class="topo">${menu("parametros")}<h1>Parâmetros ${escapeHtml(e.dados?.temporada ?? "")}</h1>${htmlBotaoTopo("atualizar", "atualizar", "Atualizar", e.carregando || e.enviando)}</header>`;
+  const topo = `<header class="topo">${menu("parametros")}<h1>Parâmetros</h1>${htmlBotaoTopo("atualizar", "atualizar", "Atualizar", e.carregando || e.enviando)}</header>`;
   if (!e.dados) {
     return `${topo}<main class="cad-corpo">${e.carregando ? '<p class="cad-vazio" role="status">Carregando…</p>'
       : `<div class="cad-aviso" role="alert">${escapeHtml(e.aviso?.mensagem ?? "Não deu para carregar.")}${e.aviso?.codigo === "nao_autenticado" ? htmlEntrar() : htmlBotao("atualizar", "Tentar de novo", { classe: "largo" })}</div>`}</main>`;

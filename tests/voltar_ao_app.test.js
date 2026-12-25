@@ -82,7 +82,7 @@ test("métricas: trocar de temporada limpa o dia, mantém a situação e volta p
     p.el("escolha-temporada").value = ano;
     p.el("escolha-temporada").disparar("change");
     await p.pronto();
-    assert.deepEqual([p.chamadas.at(-1), p.el("temporada").textContent], [chamada, Number(ano)]);
+    assert.equal(p.chamadas.at(-1), chamada);
   }
 });
 
