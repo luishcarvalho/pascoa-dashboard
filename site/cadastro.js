@@ -10,14 +10,15 @@
 const TIPOS_OVO = ["Colher", "Trufado"];
 const TURNOS = ["Manhã", "Tarde", "Noite"];
 const METODOS = ["Pix", "Dinheiro", "Cartão"];
+const SITUACOES = [["a_fazer", "A fazer"], ["feito", "Feito"], ["entregue", "Entregue"]]; // as mesmas da Produção
 const NOME_PENDENCIA = { dia_entrega: "dia", turno: "turno", endereco_entrega: "endereço" };
 const CAMPOS_ITEM = ["tipo_ovo", "chocolate_id", "casca_id", "recheio_id", "recheio2_id", "docinho_id", "infantil", "preco_centavos", "observacao"];
 const CHAVE_RASCUNHO = "cadastro_rascunho";
 const CHAVE_RASCUNHO_GASTO = "gastos_rascunho";
 const VALIDADE_RASCUNHO_MS = 48 * 3600e3;
 const CHAVE_CATALOGO = "cadastro_catalogo";
-const CHAVE_ABRIR = "cadastro_abrir"; // pedido de /cadastro?pedido=ID que ainda não abriu
-const CHAVE_TELA = "cadastro_tela"; // pedido salvo ou só aberto, para voltar a ele ao recarregar a aba
+const CHAVE_ABRIR = "cadastro_abrir"; // pedido de /cadastro?pedido=ID, ou { fila, ovos } da Pronta entrega, que ainda não abriu
+const CHAVE_TELA = "cadastro_tela"; // pedido salvo, em resumo ou só aberto, para voltar a ele ao recarregar a aba
 const LIMITE_MS = 30000;
 
 // ── 1. FUNÇÕES PURAS ─────────────────────────────────────────────────────────
@@ -195,6 +196,24 @@ function formDoPedido(p, catalogo) {
   };
 }
 
+/** Pedido novo para quem está na fila: cliente e ovos prontos preenchidos; o resto se combina na hora. */
+function formDaFila(pessoa, ovos, cliente, chave) {
+  const vazio = formVazio(chave);
+  return {
+    ...vazio, fila_id: pessoa.id,
+    cliente, cliente_novo: cliente ? null : { nome: pessoa.nome, telefone: mostrarTelefone(pessoa.telefone), endereco: "", cidade: "" },
+    endereco: cliente?.endereco ?? "", cidade: cliente?.cidade ?? "",
+    itens: ovos.map(({ id, pedido_origem_numero, preco_centavos, ...ovo }, n) => ({
+      ...itemVazio(n + 1), ...ovo, ovo_pronto_id: id,
+      preco: textoCentavos(preco_centavos), preco_manual: true, meio: ovo.recheio2_id != null, aberto: false,
+    })),
+    proximo_uid: ovos.length + 1,
+  };
+}
+
+/** Ovo da pronta entrega em pedido ainda não salvo: já existe, então só o preço muda. */
+const ovoJaPronto = i => !i.id && i.ovo_pronto_id != null;
+
 function camposDoItem(i) {
   return {
     tipo_ovo: i.tipo_ovo, chocolate_id: i.chocolate_id, casca_id: i.casca_id,
@@ -246,7 +265,8 @@ function montarCriacao(f, temporada) {
           endereco: textoOuNull(n.endereco), cidade: textoOuNull(n.cidade) } }
       : { cliente_id: f.cliente?.id ?? null }),
     ...camposDoPedido(f),
-    itens: f.itens.map(camposDoItem),
+    itens: f.itens.map(i => (ovoJaPronto(i) ? { ...camposDoItem(i), ovo_pronto_id: i.ovo_pronto_id } : camposDoItem(i))),
+    ...(f.fila_id ? { fila_id: f.fila_id } : {}),
     pagamentos: f.pagamento.tipo ? [montarPagamento(f, null)] : [],
   };
 }
@@ -332,6 +352,9 @@ function validar(f, original, catalogo) {
     const antigo = i.id && antes.find(a => a.id === i.id);
     // Ovo salvo e intacto não vai no envio: não trava dados antigos incompletos.
     if (antigo && !Object.keys(diferenca(camposDoItem(i), camposDoItem(antigo))).length && i.meio === antigo.meio) return;
+    const preco = lerCentavos(i.preco);
+    if (preco === null || Number.isNaN(preco)) campos[`itens.${n}.preco_centavos`] = "Digite o preço, como 70 ou 70,50.";
+    if (ovoJaPronto(i)) return;
     if (i.infantil == null) campos[`itens.${n}.infantil`] = "Escolha a embalagem.";
     if (!i.tipo_ovo) campos[`itens.${n}.tipo_ovo`] = "Escolha o tipo.";
     if (!i.chocolate_id && !(antigo && !antigo.chocolate_id)) campos[`itens.${n}.chocolate_id`] = "Escolha o chocolate.";
@@ -340,8 +363,6 @@ function validar(f, original, catalogo) {
     else if (i.meio && !i.recheio2_id) campos[`itens.${n}.recheio2_id`] = "Escolha mais um recheio.";
     else if (i.meio && i.recheio2_id === i.recheio_id) campos[`itens.${n}.recheio2_id`] = "Os dois recheios são iguais. Escolha outro.";
     if (i.docinho_id === undefined) campos[`itens.${n}.docinho_id`] = "Escolha o docinho ou “Nenhum”.";
-    const preco = lerCentavos(i.preco);
-    if (preco === null || Number.isNaN(preco)) campos[`itens.${n}.preco_centavos`] = "Digite o preço, como 70 ou 70,50.";
   });
   if (!original && f.pagamento.tipo) Object.assign(campos, validarPagamento(f, null));
   if (original && f.pagamento.tipo) campos.pagamento = "Toque em “Adicionar pagamento” ou cancele antes de salvar.";
@@ -393,29 +414,40 @@ function filtrarPedidos(pedidos, busca, soPendentes, dia = "") {
   return pedidos.filter(p => (!dia || (p.dia_entrega ?? "sem") === dia) && (!soPendentes || p.pendencias.length) && (numero ? p.numero === numero : semAcento(p.cliente?.nome).includes(termo)));
 }
 
+/** Situação dos ovos em uma frase: "a fazer", "1 de 2 feitos", "feito" ou "entregue". */
+function situacaoDoPedido(itens) {
+  const n = itens.length, prontos = itens.filter(i => i.status !== "a_fazer").length;
+  if (!prontos) return "a fazer";
+  if (itens.every(i => i.status === "entregue")) return n === 1 ? "entregue" : "entregues";
+  return prontos < n ? `${prontos} de ${n} feitos` : n === 1 ? "feito" : "feitos";
+}
+
 /** Números gerais dos pedidos que estão na lista. */
 function numerosDosPedidos(pedidos) {
   const somar = f => pedidos.reduce((s, p) => s + f(p), 0);
   return { pedidos: pedidos.length, ovos: somar(p => p.itens.length), total: somar(p => p.total_centavos), receber: somar(p => Math.max(p.faltante_centavos, 0)) };
 }
 
+/** O ovo como o cliente lê no WhatsApp: "Ovo Colher, chocolate Blend, recheio Brigadeiro". */
+function descreverOvo(i, catalogo) {
+  // Uma opção que saiu do catálogo aparece só pelo nome, e nunca como número.
+  const nome = (grupo, id) => acharOpcao(catalogo, grupo, id)?.nome ?? nomeInativo(catalogo, grupo, id) ?? "já combinado";
+  const partes = [`Ovo ${i.tipo_ovo}`];
+  if (i.chocolate_id) partes.push(`chocolate ${nome("chocolates", i.chocolate_id)}`);
+  if (i.recheio2_id) partes.push(`meio ${nome("recheios", i.recheio_id)} e meio ${nome("recheios", i.recheio2_id)}`);
+  else if (i.recheio_id) partes.push(`recheio ${nome("recheios", i.recheio_id)}`);
+  if (i.casca_id) partes.push(`casca ${nome("cascas", i.casca_id)}`);
+  if (i.docinho_id) partes.push(`docinho ${nome("docinhos", i.docinho_id)}`);
+  if (i.infantil) partes.push("infantil");
+  return partes.join(", ");
+}
+
 /** Mensagem de confirmação para o cliente. */
 function textoWhatsApp(p, catalogo, pixChave) {
   const dinheiro = c => reais(c).replace(/\u00a0/g, " ");
-  // Para o cliente, uma opção que saiu do catálogo aparece só pelo nome, e nunca como número.
-  const nome = (grupo, id) => acharOpcao(catalogo, grupo, id)?.nome ?? nomeInativo(catalogo, grupo, id) ?? "já combinado";
   const linhas = [`Oi${p.cliente ? `, ${p.cliente.nome.split(/\s+/)[0]}` : ""}! 🐰 Este é o resumo do seu pedido de Páscoa:`, ""];
   if (p.numero) linhas.push(`🧾 Pedido ${p.numero}`);
-  p.itens.forEach((i, n) => {
-    const partes = [`🥚 ${n + 1}. Ovo ${i.tipo_ovo}`];
-    if (i.chocolate_id) partes.push(`chocolate ${nome("chocolates", i.chocolate_id)}`);
-    if (i.recheio2_id) partes.push(`meio ${nome("recheios", i.recheio_id)} e meio ${nome("recheios", i.recheio2_id)}`);
-    else if (i.recheio_id) partes.push(`recheio ${nome("recheios", i.recheio_id)}`);
-    if (i.casca_id) partes.push(`casca ${nome("cascas", i.casca_id)}`);
-    if (i.docinho_id) partes.push(`docinho ${nome("docinhos", i.docinho_id)}`);
-    if (i.infantil) partes.push("infantil");
-    linhas.push(`${partes.join(", ")}: ${dinheiro(i.preco_centavos)}`);
-  });
+  p.itens.forEach((i, n) => linhas.push(`🥚 ${n + 1}. ${descreverOvo(i, catalogo)}: ${dinheiro(i.preco_centavos)}`));
   linhas.push("");
   linhas.push(`📅 Dia: ${p.dia_entrega ? dataBr(p.dia_entrega) : "a combinar"}`);
   linhas.push(`🕐 Turno: ${p.turno ?? "a combinar"}`);
@@ -519,7 +551,9 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     dia: "", // filtro da lista: "AAAA-MM-DD", "sem" (a combinar) ou "" (todos)
     form: null, original: null, enviando: false, aviso: null, campos: {},
     clientes: { situacao: "parada", lista: [] },
-    salvo: null,
+    salvo: null, // o pedido das telas "salvo" e "resumo", como está gravado; em "resumo", form é o rascunho, deste ou de outro pedido
+    catalogoSalvo: null, // da temporada dele
+    daFila: false, // o pedido salvo veio da Pronta entrega
     outraAba: null, // "mudou" ou "sumiu": outra aba mexeu no rascunho, e o desta tela não está sendo guardado
     edicao: null, // cadastro do cliente em correção, por cima do pedido: { original, campos }
   };
@@ -541,7 +575,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
       form: e.form, original: e.original, edicao: e.edicao,
       catalogo: e.catalogo === e.catalogoAtual ? null : e.catalogo, // de outra temporada
     } : null);
-    gravar(CHAVE_TELA, e.tela === "salvo" ? { tela: "salvo", id: e.salvo.id }
+    gravar(CHAVE_TELA, ["salvo", "resumo"].includes(e.tela) ? { tela: e.tela, id: e.salvo.id }
       : e.form?.pedido_id && !mudanca ? { tela: "form", id: e.form.pedido_id } : null);
   }
   const mudou = (parte = "tudo") => { guardar(); aoMudar(parte); };
@@ -616,15 +650,16 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     mudou();
   }
 
-  /** Ao voltar ao app: lista em dia. O formulário aberto fica como está. */
+  /** Ao voltar ao app: lista e resumo em dia. O formulário aberto fica como está. */
   function voltouAoApp() {
     conferirAba();
     if (e.tela === "lista" && !e.enviando) return carregarLista();
+    if (e.tela === "resumo" && !e.enviando) return atualizarResumo();
   }
 
   // ── Carga e lista ──
 
-  /** pedidoId: o de /cadastro?pedido=ID. Fica guardado até abrir, para sobreviver ao login e à falta de conexão. */
+  /** pedidoId: o de /cadastro?pedido=ID, ou { fila, ovos } de /cadastro?fila=ID&ovos=1,2. Fica guardado até abrir, para sobreviver ao login e à falta de conexão. */
   async function carregarInicio(pedidoId = null) {
     apagarRascunhosVencidos(guarda, agora());
     if (pedidoId) gravar(CHAVE_ABRIR, pedidoId);
@@ -644,8 +679,10 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     // Com um pedido sem mudança nesta aba, um rascunho guardado é de outra: fica quieto.
     const aberto = ler(CHAVE_TELA);
     const aviso = e.aviso;
-    if (!aberto && restaurar()) e.aviso = aviso;
-    else e.tela = "lista";
+    if ((!aberto || aberto.tela === "resumo") && restaurar()) {
+      e.aviso = aviso;
+      if (aberto) e.tela = "lista"; // o resumo abre por cima; o rascunho continua à mão
+    } else e.tela = "lista";
     aoMudar("tudo");
     await Promise.all([carregarLista(), abrirDoLink(aberto)]);
   }
@@ -653,10 +690,37 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
   async function abrirDoLink(aberto) {
     const id = ler(CHAVE_ABRIR);
     if (!id) return aberto && buscarPedido(aberto.id, aberto.tela);
-    // Mesmo pedido, ou ela preferiu o rascunho: segue nele.
-    if (e.form?.pedido_id === id || (temMudanca() && await recusouTrocar())) return gravar(CHAVE_ABRIR, null);
-    e.tela = "lista"; // se não abrir, o rascunho continua à mão na lista
+    if (id.fila) return abrirDaFila(id);
+    e.tela = "lista"; // ver não mexe no rascunho: ele continua à mão na lista
     await buscarPedido(id);
+  }
+
+  /** Monta o pedido de quem está na fila com os ovos escolhidos. Nada é reservado até salvar. */
+  async function abrirDaFila({ fila, ovos }) {
+    const mesmo = e.form?.fila_id === fila && JSON.stringify(e.form.itens.map(i => i.ovo_pronto_id).filter(Boolean)) === JSON.stringify(ovos);
+    if (mesmo || (temMudanca() && await recusouTrocar())) return gravar(CHAVE_ABRIR, null);
+    Object.assign(e, { tela: "lista", enviando: true, aviso: null });
+    aoMudar("tudo");
+    try {
+      const dados = await chamar("GET", "fila");
+      const pessoa = dados.pessoas.find(p => p.id === fila), escolhidos = ovos.map(id => dados.ovos.find(o => o.id === id));
+      gravar(CHAVE_ABRIR, null);
+      if (!pessoa || escolhidos.includes(undefined)) {
+        e.aviso = { codigo: "fila_mudou", mensagem: "A fila mudou: a pessoa já saiu ou o ovo já foi vendido. Volte à Pronta entrega e confira." };
+      } else {
+        const achados = pessoa.telefone ? (await chamar("GET", `clientes?busca=${pessoa.telefone}`)).clientes : [];
+        abrirForm(formDaFila(pessoa, escolhidos, achados.find(c => c.telefone === pessoa.telefone) ?? null, chave()), null, e.catalogoAtual);
+      }
+    } catch (erro) {
+      mostrarErro(erro);
+      // Com o login expirado, abre sozinho depois de entrar.
+      if (erro.codigo !== "nao_autenticado") {
+        gravar(CHAVE_ABRIR, null);
+        e.aviso.mensagem += " O pedido da fila não abriu: volte à Pronta entrega e escolha os ovos de novo.";
+      }
+    }
+    e.enviando = false;
+    mudou();
   }
 
   let vezLista = 0;
@@ -682,7 +746,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     if (e.enviando) return false;
     if (!temMudanca()) Object.assign(e, { form: null, original: null });
     // De "Ver todos os pedidos", o que acabou de ser salvo não pode ficar escondido por um filtro.
-    if (e.salvo) Object.assign(e, { dia: "", busca: "", soPendentes: false });
+    if (e.tela === "salvo") Object.assign(e, { dia: "", busca: "", soPendentes: false });
     Object.assign(e, { tela: "lista", aviso: null, campos: {}, salvo: null });
     mudou();
     carregarLista();
@@ -696,15 +760,13 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     mudou();
   }
 
+  /** Só mostra: um rascunho, deste ou de outro pedido, continua guardado. */
   async function abrir(id) {
-    if (e.enviando) return;
-    if (e.form?.pedido_id === id) return continuar();
-    if (temMudanca() && await recusouTrocar()) return;
-    await buscarPedido(id);
+    if (!e.enviando) await buscarPedido(id);
   }
 
-  /** tela: "form" ou, ao recarregar a aba, "salvo". */
-  async function buscarPedido(id, tela = "form") {
+  /** tela: "resumo", "form" (edição) ou, ao recarregar a aba, "salvo". */
+  async function buscarPedido(id, tela = "resumo") {
     e.enviando = true;
     e.aviso = null;
     aoMudar("tudo");
@@ -712,7 +774,8 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
       const { pedido } = await chamar("GET", `pedidos/${id}`);
       const catalogo = pedido.temporada === e.catalogoAtual.temporada ? e.catalogoAtual
         : await chamar("GET", `catalogo?temporada=${encodeURIComponent(pedido.temporada)}`);
-      if (tela === "salvo") Object.assign(e, { tela, catalogo, salvo: pedido, form: null, original: null });
+      if (tela === "resumo") mostrarResumo(pedido, catalogo);
+      else if (tela === "salvo") Object.assign(e, { tela, catalogo, catalogoSalvo: catalogo, salvo: pedido, form: null, original: null });
       else abrirForm(formDoPedido(pedido, catalogo), pedido, catalogo);
       gravar(CHAVE_ABRIR, null);
     } catch (erro) {
@@ -726,55 +789,104 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     mudou();
   }
 
+  function mostrarResumo(pedido, catalogo) {
+    if (!temMudanca()) Object.assign(e, { form: null, original: null, edicao: null });
+    Object.assign(e, { tela: "resumo", salvo: pedido, catalogoSalvo: catalogo, aviso: null, campos: {} });
+  }
+
+  /** O pedido em resumo tem mudanças que não foram salvas. */
+  const rascunhoDoResumo = () => e.form?.pedido_id === e.salvo.id && temMudanca();
+
+  /** Lê de novo sem travar a tela. Sem resposta, fica como está. */
+  async function atualizarResumo() {
+    const visto = e.salvo;
+    const pedido = await chamar("GET", `pedidos/${visto.id}`).then(r => r.pedido, () => null);
+    if (!pedido || e.tela !== "resumo" || e.salvo !== visto || e.enviando || JSON.stringify(pedido) === JSON.stringify(visto)) return;
+    e.salvo = pedido;
+    mudou();
+  }
+
+  /** Da edição ou de "Pedido salvo" para o resumo. O que mudou e não foi salvo continua no rascunho. */
+  function verResumo() {
+    if (e.enviando) return false;
+    if (e.tela === "salvo") {
+      Object.assign(e, { dia: "", busca: "", soPendentes: false }); // como em voltar()
+      mostrarResumo(e.salvo, e.catalogoSalvo);
+      mudou();
+      return true;
+    }
+    mostrarResumo(e.original, e.catalogo);
+    mudou();
+    atualizarResumo();
+    return true;
+  }
+
+  /** Do resumo para o formulário: o único caminho para mudar um pedido salvo. */
+  async function editar() {
+    if (e.tela !== "resumo" || e.enviando) return;
+    if (rascunhoDoResumo()) return continuar();
+    if (temMudanca() && await recusouTrocar()) return;
+    abrirForm(formDoPedido(e.salvo, e.catalogoSalvo), e.salvo, e.catalogoSalvo);
+    mudou();
+  }
+
   function continuar() {
     gravar(CHAVE_ABRIR, null);
-    Object.assign(e, { tela: "form", aviso: null });
-    aoMudar("tudo");
+    Object.assign(e, { tela: e.edicao ? "cliente" : "form", aviso: null, salvo: null });
+    mudou();
   }
 
   async function descartar() {
     if (e.enviando || !await confirmar("Descartar o rascunho?")) return;
-    Object.assign(e, { form: null, original: null });
+    Object.assign(e, { form: null, original: null, edicao: null });
     mudou();
+    // Um envio sem resposta pode ter gravado: mostra como ficou.
+    if (e.tela === "resumo") await atualizarResumo();
   }
 
   async function recarregar() {
+    if (e.tela === "resumo") return abrir(e.salvo.id);
     if (e.enviando || !await confirmar("Recarregar o pedido? O que você mudou aqui será perdido.")) return;
-    return buscarPedido(e.form.pedido_id);
+    return buscarPedido(e.form.pedido_id, "form");
   }
 
   /** Confere o pedido na API antes de perguntar: pagamento novo não muda a versão e precisa aparecer no aviso. */
   async function excluirPedido() {
-    const f = e.form;
-    if (!f?.pedido_id || e.enviando) return;
-    const caminho = `pedidos/${f.pedido_id}`;
+    if (e.tela !== "resumo" || e.enviando) return;
+    const { id, versao } = e.salvo;
+    const caminho = `pedidos/${id}`;
     Object.assign(e, { enviando: true, aviso: null, campos: {} });
     mudou();
     const sair = mensagem => {
-      e.pedidos = e.pedidos && e.pedidos.filter(p => p.id !== f.pedido_id);
-      Object.assign(e, { tela: "lista", form: null, original: null, aviso: { codigo: "excluido_agora", mensagem } });
+      e.pedidos = e.pedidos && e.pedidos.filter(p => p.id !== id);
+      if (e.form?.pedido_id === id) Object.assign(e, { form: null, original: null, edicao: null });
+      Object.assign(e, { tela: "lista", salvo: null, aviso: { codigo: "excluido_agora", mensagem } });
     };
     try {
       const { pedido } = await chamar("GET", caminho);
-      receberPagamentos(pedido);
-      if (pedido.versao !== f.versao && !(f.incerto && reconhecerEnvio(pedido))) {
-        e.aviso = { codigo: "versao_desatualizada", mensagem: "Outra pessoa alterou este pedido. Recarregue e confira antes de excluir." };
+      e.salvo = pedido;
+      if (pedido.versao !== versao) {
+        e.aviso = { codigo: "conferir", mensagem: "Este pedido mudou desde que você abriu. Confira como ficou antes de cancelar." };
       } else {
         const nome = pedido.cliente?.nome ?? "sem cliente";
         const pago = pedido.pagamentos.length ? `\n\nATENÇÃO: há ${reais(pedido.pago_centavos)} em pagamento registrado neste pedido.` : "";
-        const perda = temMudanca() ? "\n\nO que você mudou e não salvou também será perdido." : "";
-        if (await confirmar(`Excluir o pedido de ${nome}, no valor de ${reais(pedido.total_centavos)}?${pago}${perda}`)) {
-          await chamar("DELETE", `${caminho}?versao=${f.versao}`);
-          sair(`Pedido de ${nome} excluído.`);
+        const nFeitos = pedido.itens.filter(i => i.status === "feito").length;
+        const feitos = nFeitos ? `\n\n${nFeitos === 1 ? "1 ovo já feito vai" : `${nFeitos} ovos já feitos vão`} para a Pronta entrega.` : "";
+        const nAFazer = pedido.itens.filter(i => i.status === "a_fazer").length;
+        const aFazer = nAFazer ? `\n\n${nAFazer === 1 ? "1 ovo está “a fazer” e não vai" : `${nAFazer} ovos estão “a fazer” e não vão`} para a Pronta entrega. Se já estiver pronto, marque “Feito” antes.` : "";
+        const perda = rascunhoDoResumo() ? "\n\nO que você mudou e não salvou também será perdido." : "";
+        if (await confirmar(`Cancelar o pedido de ${nome}, no valor de ${reais(pedido.total_centavos)}?${feitos}${aFazer}${pago}${perda}`)) {
+          await chamar("DELETE", `${caminho}?versao=${versao}`);
+          sair(`Pedido de ${nome} cancelado.`);
         }
       }
     } catch (erro) {
       // Inclui a exclusão anterior cuja resposta se perdeu.
-      if (erro.codigo === "nao_encontrado") sair("Este pedido já estava excluído.");
+      if (erro.codigo === "nao_encontrado") sair("Este pedido já estava cancelado.");
       else {
         mostrarErro(erro);
         if (resultadoIncerto(erro)) {
-          e.aviso = { codigo: "exclusao_incerta", mensagem: "Sem resposta. Não deu para confirmar a exclusão. Toque em “Excluir pedido” de novo para conferir." };
+          e.aviso = { codigo: "exclusao_incerta", mensagem: "Sem resposta. Não deu para confirmar o cancelamento. Toque em “Cancelar pedido” de novo para conferir." };
         }
       }
     }
@@ -1073,6 +1185,28 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
 
   function alternarItem(uid) { const i = acharItem(uid); i.aberto = !i.aberto; mudou(); }
 
+  /** Grava na hora, como na Produção: a situação não faz parte do que o Salvar envia. */
+  async function mudarSituacao(uid, status) {
+    const i = acharItem(uid), antes = itemOriginal(i);
+    if (!antes || e.enviando || antes.status === status) return;
+    // Só a situação: se outra pessoa mudou o pedido, a versão antiga continua valendo para dar 409 ao salvar.
+    const receber = pedido => {
+      for (const o of e.original.itens) o.status = pedido.itens.find(x => x.id === o.id)?.status ?? o.status;
+    };
+    Object.assign(e, { enviando: true, aviso: null });
+    mudou();
+    try { receber((await chamar("PATCH", `itens/${i.id}`, { status, status_anterior: antes.status })).pedido); }
+    catch (erro) {
+      mostrarErro(erro);
+      if (["versao_desatualizada", "nao_encontrado"].includes(erro.codigo)) {
+        e.aviso = { codigo: "situacao_mudou", mensagem: "A situação deste ovo já tinha mudado em outro aparelho. Confira e toque de novo." };
+        await chamar("GET", `pedidos/${e.form.pedido_id}`).then(r => receber(r.pedido), () => {});
+      }
+    }
+    e.enviando = false;
+    mudou();
+  }
+
   /** Texto digitado. caminho: "endereco", "cliente_novo.nome", "pagamento.valor", "itens.<uid>.preco". */
   function digitar(caminho, valor) {
     const f = e.form;
@@ -1108,7 +1242,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
   // ── Salvar ──
 
   function concluir(pedido) {
-    Object.assign(e, { tela: "salvo", salvo: pedido, form: null, original: null, aviso: null, campos: {} });
+    Object.assign(e, { tela: "salvo", salvo: pedido, catalogoSalvo: e.catalogo, daFila: !!e.form?.fila_id, form: null, original: null, aviso: null, campos: {} });
   }
 
   /**
@@ -1319,13 +1453,13 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
   }
 
   return {
-    estado: e, itemOriginal, temMudanca,
-    carregarInicio, carregarLista, voltar, novo, abrir, continuar, descartar, recarregar, excluirPedido,
+    estado: e, itemOriginal, temMudanca, rascunhoDoResumo,
+    carregarInicio, carregarLista, voltar, novo, abrir, verResumo, editar, continuar, descartar, recarregar, excluirPedido,
     conferirAba, usarOutraAba, ficarComEste, voltouAoApp,
     abrirCliente, fecharCliente, recarregarCliente, salvarCliente,
     buscarClientes, escolherCliente, clienteNovo, trocarCliente, usarClienteExistente,
     escolher, escolherPagamento, pagarSinal, digitar,
-    mudarItem, mudarRecheio, usarPrecoDaTabela, adicionarItem, duplicarItem, removerItem, alternarItem,
+    mudarSituacao, mudarItem, mudarRecheio, usarPrecoDaTabela, adicionarItem, duplicarItem, removerItem, alternarItem,
     salvar, salvarComoNovo, adicionarPagamento, removerPagamento,
   };
 }
@@ -1402,7 +1536,7 @@ function htmlCartao(p) {
   const n = p.itens.length;
   return `<button type="button" class="cad-cartao" id="pedido-${Number(p.id)}" data-acao="abrir" data-valor="${Number(p.id)}">
     <span><strong>${etiquetaPedido(p.numero)} ${escapeHtml(p.cliente?.nome ?? "Sem cliente")}</strong><strong class="valor">${escapeHtml(reais(p.total_centavos))}</strong></span>
-    <span class="menor"><span>${escapeHtml(quando)} · ${n} ${n === 1 ? "ovo" : "ovos"}</span>${p.faltante_centavos > 0 ? `<span class="valor cad-falta">falta ${escapeHtml(reais(p.faltante_centavos))}</span>` : "<span>pago</span>"}</span>
+    <span class="menor"><span>${escapeHtml(quando)} · ${n} ${n === 1 ? "ovo" : "ovos"} · ${situacaoDoPedido(p.itens)}</span>${p.faltante_centavos > 0 ? `<span class="valor cad-falta">falta ${escapeHtml(reais(p.faltante_centavos))}</span>` : "<span>pago</span>"}</span>
     ${pendencias ? `<span class="menor"><span class="cad-pendente">A combinar: ${escapeHtml(pendencias)}</span></span>` : ""}</button>`;
 }
 
@@ -1516,14 +1650,24 @@ function htmlDicaPreco(i, original, catalogo) {
   return i.tipo_ovo && i.recheio_id && !i.preco && sugerirPreco(i, catalogo) === null ? "Sem preço na tabela. Digite o valor." : "";
 }
 
-function htmlItem(e, i, n, original) {
+/** `acoes`: Duplicar e Remover. A tela Pronta entrega usa o mesmo formulário, sem elas. */
+function htmlItem(e, i, n, original, acoes = true) {
   const cat = e.catalogo;
   const campo = c => `itens.${n}.${c}`;
   const total = e.form.itens.length;
   const preco = lerCentavos(i.preco);
   const titulo = `<button type="button" class="cad-ovo-titulo" id="ovo-${i.uid}" data-acao="alternarItem" data-uid="${i.uid}" aria-expanded="${i.aberto}">
     <span>Ovo ${n + 1}<span class="resumo">${escapeHtml(resumoDoItem(i, cat))}</span></span><span>${preco === null || Number.isNaN(preco) ? "" : escapeHtml(reais(preco))} ${i.aberto ? "▴" : "▾"}</span></button>`;
-  if (!i.aberto) return `<div class="cad-ovo">${titulo}</div>`;
+  // Só ovo salvo tem situação. Fica à vista mesmo com o ovo fechado.
+  const situacao = i.id && original ? `<div class="cad-situacao" role="group" aria-label="Situação do ovo ${n + 1}">${SITUACOES.map(([valor, nome]) =>
+    htmlBotao("mudarSituacao", nome, { uid: i.uid, valor, marcado: original.status === valor })).join("")}</div>` : "";
+  if (!i.aberto) return `<div class="cad-ovo">${titulo}${situacao}</div>`;
+  const campoPreco = htmlCampo("Preço (R$)", e.campos, campo("preco_centavos"), `itens.${i.uid}.preco`, i.preco, 'inputmode="decimal" autocomplete="off"', `<div class="cad-dica" id="dica-preco-${i.uid}">${htmlDicaPreco(i, original, cat)}</div>`);
+  const remover = total > 1 ? htmlBotao("removerItem", "Remover", { uid: i.uid, classe: "perigo", rotulo: `Remover ovo ${n + 1}` }) : "";
+  const observacao = i.observacao ? `<p class="cad-dica">Observação do ovo: ${escapeHtml(i.observacao)}</p>` : "";
+  if (ovoJaPronto(i)) {
+    return `<div class="cad-ovo">${titulo}<p class="cad-dica">Ovo já pronto, da Pronta entrega: só o preço muda.</p>${campoPreco}${observacao}${remover && `<div class="cad-ovo-acoes">${remover}</div>`}</div>`;
+  }
 
   const opcoes = (grupo, c, nenhum) => {
     const botao = (id, nome) => htmlBotao("mudarItem", nome, { uid: i.uid, campo: c, valor: id ?? "", marcado: i[c] === id });
@@ -1541,7 +1685,7 @@ function htmlItem(e, i, n, original) {
   const recheios = [...cat.recheios.map(o => o.id), ...new Set(deFora)].map(id =>
     htmlBotao("mudarRecheio", nomeOpcao(cat, "recheios", id), { uid: i.uid, valor: id, marcado: marcados.includes(id) }));
   const embalagem = (valor, nome) => htmlBotao("mudarItem", nome, { uid: i.uid, campo: "infantil", valor, marcado: i.infantil === valor });
-  return `<div class="cad-ovo">${titulo}
+  return `<div class="cad-ovo">${titulo}${situacao}
     ${htmlGrupo("Embalagem", e.campos, campo("infantil"), [embalagem(1, "Infantil"), embalagem(0, "Normal")])}
     ${htmlGrupo("Tipo", e.campos, campo("tipo_ovo"), TIPOS_OVO.map(t => htmlBotao("mudarItem", t, { uid: i.uid, campo: "tipo_ovo", valor: t, marcado: i.tipo_ovo === t })))}
     ${htmlGrupo("Chocolate", e.campos, campo("chocolate_id"), opcoes("chocolates", "chocolate_id"))}
@@ -1549,9 +1693,8 @@ function htmlItem(e, i, n, original) {
     ${htmlGrupo(i.meio ? `${marcados.length} de 2 recheios` : "Recheio", e.campos, campo("recheio_id"), recheios, htmlErro(e.campos, campo("recheio2_id")),
       htmlInterruptor("ligarItem", "Meio a meio", { uid: i.uid, campo: "meio", ligado: i.meio }))}
     ${htmlGrupo("Docinho", e.campos, campo("docinho_id"), opcoes("docinhos", "docinho_id", "Nenhum"))}
-    ${htmlCampo("Preço (R$)", e.campos, campo("preco_centavos"), `itens.${i.uid}.preco`, i.preco, 'inputmode="decimal" autocomplete="off"', `<div class="cad-dica" id="dica-preco-${i.uid}">${htmlDicaPreco(i, original, cat)}</div>`)}
-    ${i.observacao ? `<p class="cad-dica">Observação do ovo: ${escapeHtml(i.observacao)}</p>` : ""}
-    <div class="cad-ovo-acoes">${htmlBotao("duplicarItem", "Duplicar", { uid: i.uid, rotulo: `Duplicar ovo ${n + 1}` })}${total > 1 ? htmlBotao("removerItem", "Remover", { uid: i.uid, classe: "perigo", rotulo: `Remover ovo ${n + 1}` }) : ""}</div></div>`;
+    ${campoPreco}${observacao}
+    ${acoes ? `<div class="cad-ovo-acoes">${htmlBotao("duplicarItem", "Duplicar", { uid: i.uid, rotulo: `Duplicar ovo ${n + 1}` })}${remover}</div>` : ""}</div>`;
 }
 
 const percentualDoSinal = catalogo => catalogo.sinal_percentual ?? 50;
@@ -1577,22 +1720,25 @@ function htmlSecaoPagamento(e) {
     ${p.tipo && o ? `<div class="cad-campo">${htmlBotao("adicionarPagamento", "Adicionar pagamento", { classe: "largo" })}</div>` : ""}</section>`;
 }
 
+function htmlBlocosTotais(total, pago, faltante) {
+  const bloco = (nome, v, classe = "") => `<span>${nome}<strong class="${classe}">${escapeHtml(reais(v))}</strong></span>`;
+  return bloco("Total", total) + bloco("Pago", pago) +
+    (faltante < 0 ? bloco("Pago a mais", -faltante) : bloco("Falta", faltante, faltante ? "cad-falta" : ""));
+}
+
 function htmlTotais(e) {
   const t = totaisDoForm(e.form, e.original);
-  const bloco = (nome, v, classe = "") => `<span>${nome}<strong class="${classe}">${escapeHtml(reais(v))}</strong></span>`;
-  return bloco("Total", t.total) + bloco("Pago", t.pago) +
-    (t.faltante < 0 ? bloco("Pago a mais", -t.faltante) : bloco("Falta", t.faltante, t.faltante ? "cad-falta" : ""));
+  return htmlBlocosTotais(t.total, t.pago, t.faltante);
 }
 
 function htmlForm(e, itemOriginal) {
   const f = e.form;
   const corpo = `${htmlSecaoCliente(e)}
-    <section><h2>Ovos</h2>${f.itens.map((i, n) => htmlItem(e, i, n, itemOriginal(i))).join("")}${htmlErro(e.campos, "itens")}${htmlBotao("adicionarItem", "+ Outro ovo", { classe: "largo cad-adicionar" })}</section>
-    ${htmlSecaoEntrega(e)}${htmlSecaoPagamento(e)}
-    ${f.pedido_id ? htmlBotao("excluirPedido", "Excluir pedido", { classe: "largo perigo" }) : ""}`;
+    <section><h2>Ovos</h2>${f.itens.map((i, n) => htmlItem(e, i, n, itemOriginal(i))).join("")}${f.pedido_id ? '<p class="cad-dica cad-dica-situacao">A situação do ovo é gravada na hora, sem precisar salvar.</p>' : ""}${htmlErro(e.campos, "itens")}${htmlBotao("adicionarItem", "+ Outro ovo", { classe: "largo cad-adicionar" })}</section>
+    ${htmlSecaoEntrega(e)}${htmlSecaoPagamento(e)}`;
   // Erro da API em campo que não está na tela ainda precisa ser lido.
   const soltos = Object.entries(e.campos).filter(([c]) => !corpo.includes(`data-erro="${escapeHtml(c)}"`));
-  return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", "Voltar para a lista", e.enviando)}<h1>${f.pedido_id ? `Editar pedido${e.original?.numero ? ` ${escapeHtml(e.original.numero)}` : ""}` : "Novo pedido"}</h1></header>
+  return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", f.pedido_id ? "Voltar para o resumo" : "Voltar para a lista", e.enviando)}<h1>${f.pedido_id ? `Editar pedido${e.original?.numero ? ` ${escapeHtml(e.original.numero)}` : ""}` : "Novo pedido"}</h1></header>
     <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}>${corpo}</main>
     <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAviso(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
       <div class="cad-totais" id="totais">${htmlTotais(e)}</div>
@@ -1613,26 +1759,63 @@ function htmlCliente(e) {
       ${htmlBotao("salvarCliente", e.enviando ? "Enviando…" : "Salvar cadastro", { classe: "principal", desligado: e.enviando })}</footer>`;
 }
 
+/** Enviar ou copiar a confirmação. `recolhido`: o texto só aparece com um toque. */
+function htmlWhatsApp(e, recolhido) {
+  const p = e.salvo;
+  const texto = textoWhatsApp(p, e.catalogoSalvo ?? e.catalogo, e.sessao?.pix_chave);
+  const link = linkWhatsApp(p.cliente?.telefone, texto);
+  const copia = `${htmlBotao("copiar", "Copiar texto", { classe: link ? "largo" : "largo cad-whatsapp" })}
+      <p class="cad-dica cad-copia" id="copia" role="status"></p>
+      <div class="cad-texto" id="texto-whatsapp">${escapeHtml(texto)}</div>`;
+  return `${link ? `<a class="botao largo cad-whatsapp" id="link-whatsapp" href="${escapeHtml(link)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : '<p class="cad-dica">Cliente sem telefone. Copie o texto e cole na conversa.</p>'}
+      ${recolhido ? `<details class="cad-mensagem"><summary id="ver-mensagem">Ver a mensagem</summary><div class="cad-pilha">${copia}</div></details>` : copia}`;
+}
+
 function htmlSalvo(e) {
   const p = e.salvo;
-  const texto = textoWhatsApp(p, e.catalogo, e.sessao?.pix_chave);
-  const link = linkWhatsApp(p.cliente?.telefone, texto);
   return `<header class="topo">${menu("cadastro")}<h1 tabindex="-1" id="titulo-salvo" class="cad-salvo">${icone("feito")}Pedido${p.numero ? ` ${escapeHtml(p.numero)}` : ""} salvo</h1></header>
     <main class="cad-corpo estreito"><section class="cad-pilha">
       ${p.pendencias.length ? `<p class="cad-pendente">A combinar: ${escapeHtml(p.pendencias.map(c => NOME_PENDENCIA[c] ?? c).join(", "))}</p>` : ""}
-      ${link ? `<a class="botao largo cad-whatsapp" id="link-whatsapp" href="${escapeHtml(link)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : '<p class="cad-dica">Cliente sem telefone. Copie o texto e cole na conversa.</p>'}
-      ${htmlBotao("copiar", "Copiar texto", { classe: link ? "largo" : "largo cad-whatsapp" })}
-      <p class="cad-dica cad-copia" id="copia" role="status"></p>
-      <div class="cad-texto" id="texto-whatsapp">${escapeHtml(texto)}</div>
+      ${htmlWhatsApp(e, false)}
+      ${e.daFila ? '<a class="botao largo" id="link-fila" href="/fila">Voltar à Pronta entrega</a>' : ""}
       ${htmlBotao("novo", "+ Novo pedido", { classe: "largo" })}
-      ${htmlBotao("editarSalvo", "Editar este pedido", { classe: "largo" })}
+      ${htmlBotao("verResumo", "Ver este pedido", { classe: "largo" })}
       ${htmlBotao("voltar", "Ver todos os pedidos", { classe: "largo principal" })}</section></main>`;
 }
 
-function htmlTela(e, itemOriginal) {
+/** O pedido como está gravado, só para ler. Nada aqui muda o pedido sem passar por Editar ou por uma pergunta. */
+function htmlResumo(e, temRascunho) {
+  const p = e.salvo, cat = e.catalogoSalvo;
+  const linha = (nome, valor, combinar = false) => (valor || combinar
+    ? `<div><dt>${nome}</dt><dd${valor ? "" : ' class="cad-pendente"'}>${escapeHtml(valor || "A combinar")}</dd></div>` : "");
+  const ovos = p.itens.map((i, n) => `<div class="cad-ovo"><div class="cad-ovo-resumo"><strong>Ovo ${n + 1}</strong>
+      <span class="cad-selo ${i.status === "a_fazer" ? "" : "pronto"}">${escapeHtml(SITUACOES.find(([valor]) => valor === i.status)?.[1] ?? "")}</span><strong class="valor">${escapeHtml(reais(i.preco_centavos))}</strong></div>
+      <p>${escapeHtml(resumoDoItem(i, cat))}</p>${i.observacao ? `<p class="cad-dica">Observação do ovo: ${escapeHtml(i.observacao)}</p>` : ""}</div>`).join("");
+  const pagamentos = p.pagamentos.map(g => `<p class="cad-pagamento">${escapeHtml([reais(g.valor_centavos), g.metodo, g.data && dataBr(g.data)].filter(Boolean).join(" · "))}</p>`).join("");
+  const entrega = p.modalidade === "entrega";
+  return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", "Voltar para a lista", e.enviando)}<h1 tabindex="-1" id="titulo-resumo">Pedido${p.numero ? ` ${escapeHtml(p.numero)}` : ""}</h1>
+      ${temRascunho ? "" : htmlBotao("editar", "Editar", { classe: "cad-editar", rotulo: "Editar pedido", desligado: e.enviando })}</header>
+    <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}><div id="aviso">${htmlAviso(e)}</div>
+      ${temRascunho ? `<section><h2>Mudanças não salvas</h2><p>Você começou a editar este pedido e não salvou. Abaixo está o que vale hoje.</p>
+        <div class="cad-pilha cad-campo">${htmlBotao("editar", "Continuar editando", { classe: "principal" })}${htmlBotao("descartar", "Descartar mudanças", { classe: "perigo" })}</div></section>` : ""}
+      <section><h2>Cliente</h2><strong>${escapeHtml(p.cliente?.nome ?? "Sem cliente")}</strong>
+        <p class="cad-dica">${escapeHtml(p.cliente?.telefone ? mostrarTelefone(p.cliente.telefone) : "Sem telefone")}</p></section>
+      <section><h2>Ovos</h2>${ovos}</section>
+      <section><h2>Entrega</h2><dl class="cad-dados">
+        ${linha("Dia", p.dia_entrega && dataBr(p.dia_entrega), true)}${linha("Turno", p.turno, true)}${linha("Como recebe", entrega ? "Entrega" : "Retirada")}
+        ${entrega ? linha("Endereço", [p.endereco_entrega, p.endereco_entrega && p.cidade].filter(Boolean).join(", "), true) : ""}
+        ${linha("Taxa de entrega", p.taxa_entrega_centavos ? reais(p.taxa_entrega_centavos) : "")}${linha("Observação", p.observacao)}</dl></section>
+      <section><h2>Pagamento</h2>${pagamentos || '<p class="cad-dica">Nenhum pagamento registrado.</p>'}
+        <div class="cad-totais">${htmlBlocosTotais(p.total_centavos, p.pago_centavos, p.faltante_centavos)}</div></section>
+      <section class="cad-pilha">${htmlWhatsApp(e, true)}</section>
+      ${htmlBotao("excluirPedido", "Cancelar pedido", { classe: "largo perigo" })}</main>`;
+}
+
+function htmlTela(e, itemOriginal, temRascunho = false) {
   if (e.tela === "form") return htmlForm(e, itemOriginal);
   if (e.tela === "cliente") return htmlCliente(e);
   if (e.tela === "salvo") return htmlSalvo(e);
+  if (e.tela === "resumo") return htmlResumo(e, temRascunho);
   if (e.tela === "lista") return htmlLista(e);
   if (e.tela === "falha") return `<header class="topo">${menu("cadastro")}<h1>Pedidos</h1></header><main class="cad-corpo"><div class="cad-vazio">${htmlAviso(e)}${htmlBotao("comecar", "Tentar de novo", { classe: "largo" })}</div></main>`;
   return '<p class="cad-vazio" role="status">Carregando…</p>';
@@ -1666,6 +1849,23 @@ function iniciar() {
   const e = cad.estado;
   let telaAnterior, avisoAnterior;
 
+  // Histórico: lista (0) → resumo, pedido salvo ou pedido novo (1) → edição (2) → cadastro do cliente (mais 1).
+  // Assim o botão voltar do celular desce uma tela por vez, em vez de sair da página.
+  const nivelAtual = () => history.state?.nivel ?? 0;
+  const nivelDoForm = () => (e.form?.pedido_id ? 2 : 1);
+  const nivelDaTela = () => ({ resumo: 1, salvo: 1, form: nivelDoForm(), cliente: nivelDoForm() + 1 }[e.tela] ?? 0);
+  let descendo = false; // history.go() só termina no popstate
+
+  function subirHistorico() {
+    for (let n = nivelAtual() + 1; n <= nivelDaTela(); n++) history.pushState({ nivel: n }, "");
+  }
+  function acertarHistorico() {
+    if (descendo || e.enviando || e.tela === "carregando" || e.tela === "falha") return;
+    const sobra = nivelAtual() - nivelDaTela();
+    if (sobra > 0) { descendo = true; history.go(-sobra); }
+    else subirHistorico();
+  }
+
   function desenhar(parte) {
     if (parte === "lista" && el("lista-pedidos")) {
       // A busca fica de fora, para não fechar o teclado.
@@ -1680,22 +1880,18 @@ function iniciar() {
     if (parte === "aba") return atualizarOutraAba(e);
     if (parte === "campos") return atualizarCampos();
     const foco = document.activeElement?.id;
-    raiz.innerHTML = htmlTela(e, cad.itemOriginal);
+    raiz.innerHTML = htmlTela(e, cad.itemOriginal, e.tela === "resumo" && cad.rascunhoDoResumo());
     if (e.tela !== telaAnterior) {
       const veioDoCliente = telaAnterior === "cliente";
       telaAnterior = e.tela;
       window.scrollTo(0, 0);
-      // O botão voltar do celular leva à lista em vez de sair da página.
-      if (["form", "cliente", "salvo"].includes(e.tela) && !history.state?.cadastro) history.pushState({ cadastro: true }, "");
-      // O cadastro do cliente tem página própria no histórico: dele, o voltar leva ao pedido.
-      if (e.tela === "cliente" && !history.state.cliente) history.pushState({ cadastro: true, cliente: true }, "");
-      if (veioDoCliente && history.state?.cliente) history.back();
       if (e.tela === "form" && !e.form.pedido_id && !e.form.cliente && !e.form.cliente_novo) el("busca-cliente")?.focus();
       if (e.tela === "form" && veioDoCliente) el("b-abrirCliente")?.focus({ preventScroll: true });
-      if (e.tela === "salvo") el("titulo-salvo").focus();
+      if (e.tela === "salvo" || e.tela === "resumo") el(`titulo-${e.tela}`).focus({ preventScroll: true });
     } else if (foco) el(foco)?.focus({ preventScroll: true });
     if (e.aviso && e.aviso !== avisoAnterior) mostrarPrimeiroErro(raiz);
     avisoAnterior = e.aviso;
+    acertarHistorico();
   }
 
   /** Durante a digitação nada é redesenhado, para não fechar o teclado: só o que depende do valor. */
@@ -1734,24 +1930,15 @@ function iniciar() {
     entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica no aparelho
     comecar: () => cad.carregarInicio(), atualizar: cad.carregarLista,
     pendentes: () => { e.soPendentes = !e.soPendentes; desenhar("tudo"); },
-    voltar: () => (history.state?.cadastro ? history.back() : cad.voltar()),
-    editarSalvo: () => cad.abrir(e.salvo.id),
+    voltar: () => { if (nivelAtual()) history.back(); else cad.voltar(); },
     abrir: d => cad.abrir(Number(d.valor)),
-    usarOutraAba: async () => {
-      await cad.usarOutraAba();
-      if (e.tela === "lista" && history.state?.cadastro) history.back();
-    },
-    excluirPedido: async () => {
-      await cad.excluirPedido();
-      // A lista já está na tela: tira do histórico a página do formulário.
-      if (e.tela === "lista" && history.state?.cadastro) history.back();
-    },
     escolherCliente: d => cad.escolherCliente(Number(d.valor)),
     clienteNovo: () => { cad.clienteNovo(); el(e.form.cliente_novo.nome ? "campo-cliente_novo-telefone" : "campo-cliente_novo-nome").focus(); },
     trocarCliente: () => { cad.trocarCliente(); el("busca-cliente").focus(); },
     buscarDeNovo: () => cad.buscarClientes(e.form.busca, 0),
     escolher: d => cad.escolher(d.campo, valorDoBotao(d)),
     escolherPagamento: d => { cad.escolherPagamento(d.campo, valorDoBotao(d)); if (d.valor === "sinal") el("campo-pagamento-valor").focus(); },
+    mudarSituacao: d => cad.mudarSituacao(Number(d.uid), d.valor),
     mudarItem: d => cad.mudarItem(Number(d.uid), d.campo, valorDoBotao(d)),
     mudarRecheio: d => cad.mudarRecheio(Number(d.uid), Number(d.valor)),
     ligarItem: d => {
@@ -1764,7 +1951,7 @@ function iniciar() {
     removerItem: d => cad.removerItem(Number(d.uid)),
     removerPagamento: d => cad.removerPagamento(Number(d.valor)),
   };
-  for (const nome of ["novo", "continuar", "descartar", "recarregar", "usarClienteExistente", "adicionarItem", "adicionarPagamento", "pagarSinal", "salvar", "salvarComoNovo", "abrirCliente", "fecharCliente", "recarregarCliente", "salvarCliente", "ficarComEste"]) {
+  for (const nome of ["usarOutraAba", "excluirPedido", "verResumo", "editar", "novo", "continuar", "descartar", "recarregar", "usarClienteExistente", "adicionarItem", "adicionarPagamento", "pagarSinal", "salvar", "salvarComoNovo", "abrirCliente", "fecharCliente", "recarregarCliente", "salvarCliente", "ficarComEste"]) {
     acoes[nome] = () => cad[nome]();
   }
 
@@ -1790,15 +1977,15 @@ function iniciar() {
   });
   raiz.addEventListener("focusout", () => { if (e.tela === "form") setTimeout(() => e.tela === "form" && el("totais") && atualizarCampos()); });
   window.addEventListener("popstate", () => {
+    if (descendo) { descendo = false; return acertarHistorico(); }
+    if (nivelAtual() >= nivelDaTela()) return;
+    if (e.enviando) return subirHistorico();
     if (e.tela === "cliente") {
-      // Se vai perguntar, o cadastro do cliente volta já ao histórico; ao sair dele, desenhar() tira de novo.
-      if (e.enviando || montarAlteracaoCliente(e.edicao)) history.pushState({ cadastro: true, cliente: true }, "");
+      // Se vai perguntar, o cadastro do cliente volta já ao histórico; ao sair dele, desenhar() acerta de novo.
+      if (montarAlteracaoCliente(e.edicao)) subirHistorico();
       cad.fecharCliente();
-      return;
-    }
-    if (history.state?.cadastro) return; // chegou à página do próprio pedido
-    if (e.tela !== "form" && e.tela !== "salvo") return;
-    if (!cad.voltar()) history.pushState({ cadastro: true }, "");
+    } else if (e.tela === "form" && e.form.pedido_id) cad.verResumo();
+    else cad.voltar();
   });
 
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cad.voltouAoApp(); });
@@ -1806,9 +1993,11 @@ function iniciar() {
   window.addEventListener("storage", ev => { if (!ev.key || ev.key === CHAVE_RASCUNHO) cad.conferirAba(); });
 
   // O link vale uma vez: sai do endereço para não reabrir o pedido a cada recarga.
-  const pedido = new URLSearchParams(location.search).get("pedido");
-  if (pedido !== null) history.replaceState(history.state, "", location.pathname);
-  cad.carregarInicio(/^[1-9]\d{0,14}$/.test(pedido ?? "") ? Number(pedido) : null);
+  const link = new URLSearchParams(location.search), pedido = link.get("pedido"), fila = link.get("fila"), ovos = link.get("ovos");
+  if (pedido !== null || fila !== null) history.replaceState(history.state, "", location.pathname);
+  const ehId = v => /^[1-9]\d{0,14}$/.test(v ?? "");
+  cad.carregarInicio(ehId(pedido) ? Number(pedido)
+    : ehId(fila) && ovos?.split(",").every(ehId) ? { fila: Number(fila), ovos: ovos.split(",").map(Number) } : null);
 }
 
 if (typeof document !== "undefined" && document.getElementById("cadastro")) iniciar();

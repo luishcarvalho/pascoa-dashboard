@@ -1,4 +1,5 @@
 import { json, lerId, lerJson, semConteudo } from "../../_lib/http.js";
+import { guardarOvosFeitos } from "../../_lib/fila.js";
 import {
   REGRAS_PEDIDO, atualizarItens, buscarPedido, comandosLeitura, conferirAno, conferirVersao, consultaPedido,
   inserirItens, itensAlterados, lerItens, lerOpcoes, montarPedidos,
@@ -66,9 +67,11 @@ export async function onRequestDelete({ request, params, env, data: { email } })
   const atual = await buscarPedido(db, id);
   conferirVersao({ versao: lerVersaoDaUrl(versao) }, atual.versao);
 
-  const r = await db.prepare(`
+  // Os ovos já feitos vão para a pronta entrega. Vem antes: depois do UPDATE a versão já é outra.
+  const guarda = "p.id = ? AND p.versao = ? AND p.excluido_em IS NULL";
+  const [, r] = await db.batch([guardarOvosFeitos(db, email, guarda, [id, atual.versao]), db.prepare(`
     UPDATE pedidos SET excluido_em = ${AGORA}, versao = versao + 1, alterado_em = ${AGORA}, alterado_por = ?
-     WHERE id = ? AND versao = ? AND excluido_em IS NULL`).bind(email, id, atual.versao).run();
+     WHERE id = ? AND versao = ? AND excluido_em IS NULL`).bind(email, id, atual.versao)]);
   if (!r.meta.changes) throw await erroDeVersao(consultaPedido(db, id));
   return semConteudo();
 }

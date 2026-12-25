@@ -71,6 +71,9 @@
 .cad-chaves .interruptor i { width: 42px; height: 24px; }
 .cad-chaves .interruptor i::before { width: 18px; height: 18px; }
 .cad-chaves .interruptor[aria-checked="true"] i::before { transform: translateX(18px); }
+.cad-situacao { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.cad-situacao button { padding-inline: 4px; font-size: 15px; }
+.cad-dica-situacao { margin: 0 0 12px; }
 /* Campo com um botão ao lado */
 .cad-com-botao { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .cad-com-botao button { min-width: 72px; }
@@ -78,6 +81,20 @@
 /* Ação de criar, em cor diferente da de Duplicar */
 .cad-adicionar { background: var(--accent-fraco); border-color: var(--accent); color: color-mix(in srgb, var(--accent) 80%, var(--text)); font-weight: 600; min-height: 48px; }
 .cad-pagamento { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); padding: 6px 0; }
+
+/* Resumo do pedido, só para ler */
+.cad .cad-editar { margin-right: 8px; padding-inline: 18px; border-color: var(--accent); color: color-mix(in srgb, var(--accent) 80%, var(--text)); font-weight: 600; }
+.cad section > .cad-ovo:last-child { margin-bottom: 0; }
+.cad-ovo-resumo { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.cad-ovo-resumo .valor { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cad-selo { padding: 1px 10px; border: 1px solid var(--border2); border-radius: 99px; font-size: 13px; font-weight: 500; color: var(--text2); }
+.cad-selo.pronto { background: #bfe5c8; border-color: #8fcb9f; color: #14432a; }
+.cad-dados { display: grid; gap: 10px; }
+.cad-dados > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
+.cad-dados dt { color: var(--text2); }
+.cad-dados dd { font-weight: 500; overflow-wrap: anywhere; white-space: pre-line; }
+.cad section > .cad-totais { margin: 14px 0 0; }
+.cad-mensagem summary { min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--text2); cursor: pointer; }
 
 /* Rodapé fixo: totais, avisos e salvar, alinhado com o formulário */
 .cad-rodape {
