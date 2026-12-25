@@ -135,7 +135,6 @@ function iniciar() {
         dados = resultado;
         calculada = texto;
       }
-      el("temporada").textContent = entrada.temporada;
       el("escolhas").hidden = !dados;
       situacao = `Conferido às ${horaCurta()}`;
       el("situacao").textContent = situacao;

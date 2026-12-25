@@ -129,7 +129,6 @@ function iniciar() {
       const m = await apiComPrazo(LIMITE_MS, "GET", `metricas${consulta && `?${consulta}`}`);
       if (esta !== ultima) return; // o filtro mudou enquanto a resposta vinha
       if (!recente) { recente = m.temporada; seletor.innerHTML = htmlTemporadas(recente, recente); seletor.disabled = false; }
-      el("temporada").textContent = m.temporada;
       dias = m.dias;
       desenharDia();
       mostrado = { consulta, html: htmlMetricas(m, filtro), hora: horaCurta() };

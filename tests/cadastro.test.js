@@ -875,7 +875,7 @@ test("pedido de outra temporada usa o catálogo, os preços e os dias dela, tamb
   await b.cad.carregarInicio();
   assert.equal(b.e.catalogo.temporada, 2026);
   b.cad.voltar();
-  assert.match(b.html(), /<h1>Pedidos 2027/);
+  assert.match(b.html(), /<h1>Pedidos</);
   await b.cad.descartar();
   b.cad.novo();
   assert.equal(b.e.catalogo.temporada, 2027);

@@ -31,22 +31,24 @@ function dataBr(iso) {
 const etiquetaPedido = numero => (numero ? `<span class="numero-pedido" title="Pedido ${escapeHtml(numero)}">${escapeHtml(numero)}</span>` : "");
 
 // Telas na ordem da gaveta: [endereço, nome, desenho]. Desenhos em traço, numa grade de 24 × 24.
+// A ordem das formas importa: styles.css move cada uma quando o mouse passa. pathLength="1": traço que se desenha.
 const TELAS = [
   ["Dia a dia", [
-    ["cadastro", "Pedidos", '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h4"/>'],
+    ["cadastro", "Pedidos", '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9z"/><path pathLength="1" d="M9 11h6"/><path pathLength="1" d="M9 15h4"/>'],
     ["pedidos", "Produção", '<path d="M12 3c-3.5 0-6.5 5-6.5 10a6.5 6.5 0 0 0 13 0C18.5 8 15.5 3 12 3z"/><path d="M6 11l3 2 3-2 3 2 3-2"/>'],
     ["rotas", "Entregas", '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'],
-    ["fila", "Pronta entrega", '<circle cx="9" cy="8" r="3"/><path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M17 8h4M17 12h4M18 16h3"/>'],
+    ["fila", "Pronta entrega", '<circle cx="9" cy="8" r="3"/><path d="M3.5 19c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path pathLength="1" d="M17 8h4"/><path pathLength="1" d="M17 12h4"/><path pathLength="1" d="M18 16h3"/>'],
   ]],
   ["Números", [
-    ["metricas", "Métricas", '<path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>'],
+    ["metricas", "Métricas", '<path d="M4 20h16"/><path d="M7 20v-7"/><path d="M12 20V5"/><path d="M17 20v-10"/>'],
     ["financeiro", "Financeiro", '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/>'],
-    ["gastos", "Gastos", '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'],
-    ["predicao", "Predição", '<path d="M4 17l5-5 4 3 7-8M15 7h5v5"/>'],
+    ["gastos", "Gastos", '<clipPath id="recorte-cupom"><path d="M0 2.1h24V24H0z"/></clipPath><g clip-path="url(#recorte-cupom)"><path class="cupom" d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></g><path class="fenda" d="M3 1.2h18"/>'],
+    ["predicao", "Predição", '<path pathLength="1" d="M4 17l5-5 4 3 7-8"/><path pathLength="1" d="M20 7h-5"/><path pathLength="1" d="M20 7v5"/>'],
   ]],
 ];
-// Fica no pé da gaveta, separada das telas do dia a dia.
-const TELA_PARAMETROS = ["parametros", "Parâmetros", '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'];
+// Fica no pé da gaveta, separada das telas do dia a dia. Cada trilho tem dois traços, um de cada lado do botão;
+// o tracejado é o tamanho à vista, que muda quando o botão desliza.
+const TELA_PARAMETROS = ["parametros", "Parâmetros", '<path stroke-dasharray="9 20" d="M4 7h9"/><path stroke-dasharray="1 20" d="M20 7h-7"/><path stroke-dasharray="1 20" d="M4 17h7"/><path stroke-dasharray="9 20" d="M20 17h-9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'];
 const DESENHOS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   fechar: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -57,7 +59,11 @@ const DESENHOS = {
   feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
   avancar: '<path d="M9 5l7 7-7 7"/>',
   alerta: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l8 13.9a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM10.9 8.6v6h2.2v-6zM10.9 16.2v2.2h2.2v-2.2z"/>',
-  tema: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>',
+  // Um astro só: na lua, o círculo cresce e outro entra e o morde; no sol, ele encolhe e os raios saem.
+  tema: '<mask id="fora-da-mordida"><path fill="#fff" stroke="none" d="M-6-6h36v36H-6z"/><circle class="mordida" cx="18" cy="6" r="7.8" fill="#000" stroke="none"/></mask>' +
+    '<clipPath id="dentro-do-astro"><circle class="astro borda" cx="12" cy="12" r="9.3"/></clipPath>' +
+    '<g mask="url(#fora-da-mordida)"><circle class="astro" cx="12" cy="12" r="8.4"/></g><g clip-path="url(#dentro-do-astro)"><circle class="mordida" cx="18" cy="6" r="8.7"/></g>' +
+    '<path class="raios" d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
 };
 const desenho = traco => `<svg class="desenho" viewBox="0 0 24 24" aria-hidden="true">${traco}</svg>`;
 const icone = nome => desenho(DESENHOS[nome]);
@@ -98,11 +104,11 @@ function marcarPendencias(gaveta) {
 /** Conteúdo da gaveta, com a tela atual marcada. */
 function htmlGaveta(atual) {
   const link = ([url, nome, traco], depois = "") =>
-    `<a href="/${url}"${url === atual ? ' aria-current="page" autofocus' : ""}>${desenho(traco)}${nome}${depois}</a>`;
-  return `<div class="gaveta-topo"><button type="button" class="icone" data-gaveta="fechar" aria-label="Fechar menu">${icone("fechar")}</button><strong>Páscoa</strong></div>
+    `<a href="/${url}"${url === atual ? ' aria-current="page" autofocus' : ""} data-tela="${url}">${desenho(traco)}${nome}${depois}</a>`;
+  return `<div class="gaveta-topo"><button type="button" class="icone" data-gaveta="fechar" aria-label="Fechar menu">${icone("fechar")}</button><strong>Páscoa</strong>
+      <button type="button" class="icone gaveta-tema" data-gaveta="tema" aria-label="Trocar entre tema claro e escuro">${icone("tema")}</button></div>
     <nav aria-label="Telas">${TELAS.map(([grupo, telas]) => `<h2>${grupo}</h2>${telas.map(t => link(t)).join("")}`).join("")}</nav>
-    <div class="gaveta-parametros">${link(TELA_PARAMETROS, icone("alerta"))}</div>
-    <div class="gaveta-pe"><button type="button" class="gaveta-tema" data-gaveta="tema">${icone("tema")}Tema claro ou escuro</button></div>`;
+    <div class="gaveta-parametros">${link(TELA_PARAMETROS, icone("alerta"))}</div>`;
 }
 
 // ── Gráficos. `cor` é o nome de uma variável de styles.css; os números sempre aparecem também em texto. ──
