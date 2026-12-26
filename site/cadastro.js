@@ -11,6 +11,7 @@ const TIPOS_OVO = ["Colher", "Trufado"];
 const TURNOS = ["Manhã", "Tarde", "Noite"];
 const METODOS = ["Pix", "Dinheiro", "Cartão"];
 const SITUACOES = [["a_fazer", "A fazer"], ["feito", "Feito"], ["entregue", "Entregue"]]; // as mesmas da Produção
+const CIDADES = ["Dores", "Divinópolis"]; // as mesmas de functions/_lib/validacao.js
 const NOME_PENDENCIA = { dia_entrega: "dia", turno: "turno", endereco_entrega: "endereço" };
 const CAMPOS_ITEM = ["tipo_ovo", "chocolate_id", "casca_id", "recheio_id", "recheio2_id", "docinho_id", "infantil", "preco_centavos", "observacao"];
 const CHAVE_RASCUNHO = "cadastro_rascunho";
@@ -202,7 +203,7 @@ function formDaFila(pessoa, ovos, cliente, chave) {
   return {
     ...vazio, fila_id: pessoa.id,
     cliente, cliente_novo: cliente ? null : { nome: pessoa.nome, telefone: mostrarTelefone(pessoa.telefone), endereco: "", cidade: "" },
-    endereco: cliente?.endereco ?? "", cidade: cliente?.cidade ?? "",
+    endereco: cliente?.endereco ?? "", cidade: cidadeDaLista(cliente?.cidade),
     itens: ovos.map(({ id, pedido_origem_numero, preco_centavos, ...ovo }, n) => ({
       ...itemVazio(n + 1), ...ovo, ovo_pronto_id: id,
       preco: textoCentavos(preco_centavos), preco_manual: true, meio: ovo.recheio2_id != null, aberto: false,
@@ -368,6 +369,10 @@ function validar(f, original, catalogo) {
   if (original && f.pagamento.tipo) campos.pagamento = "Toque em “Adicionar pagamento” ou cancele antes de salvar.";
   return campos;
 }
+
+const mesmaCidade = (a, b) => semAcento(a) === semAcento(b);
+/** Cidade do cadastro para um pedido: a da lista, ou "" para ela escolher. */
+const cidadeDaLista = nome => CIDADES.find(c => mesmaCidade(c, nome)) ?? "";
 
 const CAMPOS_CLIENTE = ["nome", "telefone", "endereco", "cidade", "observacao"];
 
@@ -928,7 +933,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
   function seguirCliente(c) {
     const f = e.form;
     if (!f.endereco_manual) f.endereco = c?.endereco ?? "";
-    if (!f.cidade_manual) f.cidade = c?.cidade ?? "";
+    if (!f.cidade_manual) f.cidade = cidadeDaLista(c?.cidade);
   }
 
   function limparErrosDoCliente() {
@@ -1035,7 +1040,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     const temEntrega = f.modalidade !== "retirada" || textoOuNull(f.endereco);
     if (!mudouEndereco || !temEntrega || novo === atual) return;
     if (await confirmar(`Usar o endereço novo também na entrega deste pedido?\n\nNo pedido: ${atual || "a combinar"}\nNo cadastro: ${novo || "vazio"}\n\nSe usar, salve o pedido depois.`)) {
-      Object.assign(f, { endereco: cliente.endereco ?? "", cidade: cliente.cidade ?? "" });
+      Object.assign(f, { endereco: cliente.endereco ?? "", cidade: cidadeDaLista(cliente.cidade) });
     }
   }
 
@@ -1237,6 +1242,14 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     }
     delete e.campos[erro];
     mudou("campos");
+  }
+
+  /** Toque numa cidade: escolhe ou, se já era a escolhida, tira. `caminho` como em digitar(). */
+  function escolherCidade(caminho, valor) {
+    const [grupo, campo] = caminho.split(".");
+    const atual = grupo === "edicao" ? e.edicao.campos[campo] : campo ? e.form[grupo][campo] : e.form[grupo];
+    digitar(caminho, mesmaCidade(atual, valor) ? "" : valor);
+    mudou();
   }
 
   // ── Salvar ──
@@ -1458,7 +1471,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     conferirAba, usarOutraAba, ficarComEste, voltouAoApp,
     abrirCliente, fecharCliente, recarregarCliente, salvarCliente,
     buscarClientes, escolherCliente, clienteNovo, trocarCliente, usarClienteExistente,
-    escolher, escolherPagamento, pagarSinal, digitar,
+    escolher, escolherPagamento, escolherCidade, pagarSinal, digitar,
     mudarSituacao, mudarItem, mudarRecheio, usarPrecoDaTabela, adicionarItem, duplicarItem, removerItem, alternarItem,
     salvar, salvarComoNovo, adicionarPagamento, removerPagamento,
   };
@@ -1498,6 +1511,13 @@ function htmlCampo(rotulo, campos, campoErro, caminho, valor, atributos = "", ex
     ? `<textarea rows="2" ${comum}>${escapeHtml(valor)}</textarea>`
     : `<input ${comum} value="${escapeHtml(valor ?? "")}">`;
   return `<div class="cad-campo"><label class="cad-rotulo" for="${id}">${escapeHtml(rotulo)}</label>${botao ? `<div class="cad-com-botao">${controle}${botao}</div>` : controle}${extra}${htmlErro(campos, campoErro)}</div>`;
+}
+
+/** Uma das cidades atendidas. A de um registro antigo que não está na lista (`antiga`) continua à mão. */
+function htmlCidade(rotulo, campos, campoErro, caminho, valor, antiga) {
+  const deFora = [...new Set([valor, antiga].map(textoOuNull))].filter(c => c && !cidadeDaLista(c));
+  return htmlGrupo(rotulo, campos, campoErro, [...CIDADES, ...deFora].map(c =>
+    htmlBotao("escolherCidade", c, { campo: caminho, valor: c, marcado: mesmaCidade(c, valor) })));
 }
 
 const htmlEntrar = () => htmlBotao("entrar", "Entrar de novo", { classe: "largo" });
@@ -1553,7 +1573,9 @@ function htmlNumeros(e) {
   if (!e.pedidos) return "";
   const n = numerosDosPedidos(pedidosDaLista(e));
   const numero = (nome, valor, classe = "") => `<div><dt>${nome}</dt><dd class="${classe}">${escapeHtml(valor)}</dd></div>`;
-  return `<dl class="cad-numeros">${numero("Pedidos", n.pedidos)}${numero("Ovos", n.ovos)}${numero("Vendido", reais(n.total))}${numero("A receber", reais(n.receber), n.receber ? "cad-falta" : "")}</dl>`;
+  const recebido = n.total > 0 ? Math.floor((n.total - n.receber) / n.total * 100) : null; // para baixo: 100% só com tudo pago
+  const barra = recebido === null ? "" : `<div class="cad-recebido"><div aria-hidden="true"><i style="width:${recebido}%"></i></div><span>${recebido}% recebido</span></div>`;
+  return `<div class="cad-resumo"><dl>${numero("Pedidos", n.pedidos)}${numero("Ovos", n.ovos)}${numero("Vendido", reais(n.total))}${numero("A receber", reais(n.receber), n.receber ? "cad-falta" : "")}</dl>${barra}</div>`;
 }
 
 function htmlItensDaLista(e) {
@@ -1577,12 +1599,12 @@ function htmlLista(e) {
   return `<header class="topo">${menu("cadastro")}<h1>Pedidos</h1>
       ${htmlBotaoTopo("atualizar", "atualizar", "Atualizar lista")}</header>
     <main class="cad-corpo"${e.enviando ? " inert" : ""}>${htmlLugarOutraAba(e)}${htmlAviso(e)}
-      ${f ? `<section><h2>Rascunho: ${escapeHtml(nome)}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar rascunho", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
-      <div class="cad-filtros">${htmlBotao("novo", "+ Novo pedido", { classe: f ? "largo" : "principal" })}
-      <div id="filtro-dia">${htmlFiltroDia(e)}</div>
-      <input type="search" id="busca-lista" aria-label="Buscar pedido por nome ou número" placeholder="Nome ou número" autocomplete="off" value="${escapeHtml(e.busca)}">
-      ${htmlBotao("pendentes", "Pendentes", { marcado: e.soPendentes })}</div>
       <div id="numeros">${htmlNumeros(e)}</div>
+      ${f ? `<section class="cad-rascunho"><h2>Rascunho: ${escapeHtml(nome)}</h2><div>${htmlBotao("continuar", "Continuar rascunho")}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
+      <div class="cad-filtros cad-filtros-pedidos">${htmlBotao("novo", "+ Novo pedido", { classe: "principal" })}
+      <div id="filtro-dia">${htmlFiltroDia(e)}</div>
+      <button type="button" id="b-pendentes" class="interruptor" role="switch" aria-checked="${e.soPendentes}" data-acao="pendentes">Pendentes<i></i></button>
+      <input type="search" id="busca-lista" aria-label="Buscar pedido por nome ou número" placeholder="Nome ou número" autocomplete="off" value="${escapeHtml(e.busca)}"></div>
       <div id="lista-pedidos">${htmlItensDaLista(e)}</div></main>`;
 }
 
@@ -1612,7 +1634,7 @@ function htmlSecaoCliente(e) {
     corpo = htmlCampo("Nome", e.campos, "cliente.nome", "cliente_novo.nome", n.nome, 'autocomplete="off" autocapitalize="words"') +
       htmlCampo("Telefone com DDD (opcional)", e.campos, "cliente.telefone", "cliente_novo.telefone", n.telefone, `${ATRIBUTOS_TELEFONE} autocomplete="off"`) +
       htmlCampo("Endereço (opcional)", e.campos, "cliente.endereco", "cliente_novo.endereco", n.endereco, 'autocomplete="off"') +
-      htmlCampo("Cidade (opcional)", e.campos, "cliente.cidade", "cliente_novo.cidade", n.cidade, 'autocomplete="off" autocapitalize="words"') +
+      htmlCidade("Cidade (opcional)", e.campos, "cliente.cidade", "cliente_novo.cidade", n.cidade) +
       `<div class="cad-campo">${htmlBotao("trocarCliente", "Buscar cliente já cadastrado", { classe: "largo" })}</div>`;
   } else {
     corpo = `<label class="cad-rotulo" for="busca-cliente">Buscar por nome ou telefone</label>
@@ -1639,7 +1661,7 @@ function htmlSecaoEntrega(e) {
     ${htmlGrupo("Turno", e.campos, "turno", [combinar("turno", f.turno === null), ...TURNOS.map(t => htmlBotao("escolher", t, { campo: "turno", valor: t, marcado: f.turno === t }))])}
     ${htmlGrupo("Como recebe", e.campos, "modalidade", [modo("entrega", "Entrega"), modo("retirada", "Retirada")])}
     ${entrega ? htmlCampo("Endereço de entrega", e.campos, "endereco_entrega", "endereco", f.endereco, 'placeholder="A combinar" autocomplete="off"') +
-      htmlCampo("Cidade", e.campos, "cidade", "cidade", f.cidade, 'autocomplete="off" autocapitalize="words"') : ""}
+      htmlCidade("Cidade", e.campos, "cidade", "cidade", f.cidade, e.original?.cidade) : ""}
     ${entrega || f.taxa ? htmlCampo("Taxa de entrega (opcional)", e.campos, "taxa_entrega_centavos", "taxa", f.taxa, 'inputmode="decimal" placeholder="0,00" autocomplete="off"') : ""}
     ${htmlCampo("Observação (opcional)", e.campos, "observacao", "observacao", f.observacao, "", '<p class="cad-dica">Só para uso interno: não vai na mensagem do WhatsApp.</p>')}</section>`;
 }
@@ -1753,7 +1775,7 @@ function htmlCliente(e) {
       ${campo("nome", "Nome", 'autocapitalize="words"')}
       ${campo("telefone", "Telefone com DDD (opcional)", ATRIBUTOS_TELEFONE)}
       ${campo("endereco", "Endereço (opcional)", "")}
-      ${campo("cidade", "Cidade (opcional)", 'autocapitalize="words"')}
+      ${htmlCidade("Cidade (opcional)", e.campos, "cidade", "edicao.cidade", c.cidade, e.edicao.original.cidade)}
       ${campo("observacao", "Observação sobre o cliente (opcional)", "")}</section></main>
     <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAviso(e)}</div>
       ${htmlBotao("salvarCliente", e.enviando ? "Enviando…" : "Salvar cadastro", { classe: "principal", desligado: e.enviando })}</footer>`;
@@ -1845,7 +1867,7 @@ function mostrarPrimeiroErro(raiz) {
 function iniciar() {
   const raiz = document.getElementById("cadastro");
   const el = id => document.getElementById(id);
-  const cad = criarCadastro({ guarda: localStorage, sessao: sessionStorage, aoMudar: desenhar, confirmar: perguntar });
+  const cad = criarCadastro({ guarda: guardaDoModo(localStorage), sessao: guardaDoModo(sessionStorage), aoMudar: desenhar, confirmar: perguntar });
   const e = cad.estado;
   let telaAnterior, avisoAnterior;
 
@@ -1866,6 +1888,22 @@ function iniciar() {
     else subirHistorico();
   }
 
+  // Onde a lista estava ao abrir um pedido, para voltar ao mesmo ponto. O navegador não ajuda: a página é uma só.
+  history.scrollRestoration = "manual";
+  let parada = { y: 0 }; // { y, id, topo }: o cartão tocado e a altura dele na tela
+  function guardarParada(id) {
+    const cartao = el(`pedido-${id}`);
+    parada = { y: window.scrollY, id, topo: cartao?.getBoundingClientRect().top };
+  }
+  /** Pelo cartão, e não só pela rolagem: um aviso ou rascunho novo no topo empurra a lista. */
+  function voltarAParada() {
+    window.scrollTo(0, parada.y);
+    const cartao = parada.id && el(`pedido-${parada.id}`);
+    if (!cartao) return;
+    window.scrollBy(0, cartao.getBoundingClientRect().top - parada.topo);
+    cartao.focus({ preventScroll: true });
+  }
+
   function desenhar(parte) {
     if (parte === "lista" && el("lista-pedidos")) {
       // A busca fica de fora, para não fechar o teclado.
@@ -1884,7 +1922,8 @@ function iniciar() {
     if (e.tela !== telaAnterior) {
       const veioDoCliente = telaAnterior === "cliente";
       telaAnterior = e.tela;
-      window.scrollTo(0, 0);
+      if (e.tela === "lista") voltarAParada();
+      else window.scrollTo(0, 0);
       if (e.tela === "form" && !e.form.pedido_id && !e.form.cliente && !e.form.cliente_novo) el("busca-cliente")?.focus();
       if (e.tela === "form" && veioDoCliente) el("b-abrirCliente")?.focus({ preventScroll: true });
       if (e.tela === "salvo" || e.tela === "resumo") el(`titulo-${e.tela}`).focus({ preventScroll: true });
@@ -1929,7 +1968,7 @@ function iniciar() {
     copiar,
     entrar: () => location.reload(), // o Access mostra o login e volta para cá; o rascunho fica no aparelho
     comecar: () => cad.carregarInicio(), atualizar: cad.carregarLista,
-    pendentes: () => { e.soPendentes = !e.soPendentes; desenhar("tudo"); },
+    pendentes: () => { e.soPendentes = !e.soPendentes; el("b-pendentes").setAttribute("aria-checked", e.soPendentes); desenhar("lista"); }, // sem redesenhar a chave, ela desliza
     voltar: () => { if (nivelAtual()) history.back(); else cad.voltar(); },
     abrir: d => cad.abrir(Number(d.valor)),
     escolherCliente: d => cad.escolherCliente(Number(d.valor)),
@@ -1937,6 +1976,7 @@ function iniciar() {
     trocarCliente: () => { cad.trocarCliente(); el("busca-cliente").focus(); },
     buscarDeNovo: () => cad.buscarClientes(e.form.busca, 0),
     escolher: d => cad.escolher(d.campo, valorDoBotao(d)),
+    escolherCidade: d => cad.escolherCidade(d.campo, d.valor),
     escolherPagamento: d => { cad.escolherPagamento(d.campo, valorDoBotao(d)); if (d.valor === "sinal") el("campo-pagamento-valor").focus(); },
     mudarSituacao: d => cad.mudarSituacao(Number(d.uid), d.valor),
     mudarItem: d => cad.mudarItem(Number(d.uid), d.campo, valorDoBotao(d)),
@@ -1957,7 +1997,9 @@ function iniciar() {
 
   raiz.addEventListener("click", ev => {
     const b = ev.target.closest("[data-acao]");
-    if (b && !b.disabled) acoes[b.dataset.acao](b.dataset);
+    if (!b || b.disabled) return;
+    if (e.tela === "lista") guardarParada(b.dataset.acao === "abrir" ? Number(b.dataset.valor) : null);
+    acoes[b.dataset.acao](b.dataset);
   });
   raiz.addEventListener("input", ev => {
     const c = ev.target;

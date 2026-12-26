@@ -26,7 +26,7 @@ test("busca por nome ignora acento e maiúscula", async () => {
   assert.deepEqual(await ids(env, "marcia amostra"), [3]);
   assert.deepEqual((await buscar(env, "jose")).corpo.clientes[0], {
     id: 2, nome: "José Teste", telefone: "37900000002", endereco: "Avenida Modelo 20",
-    cidade: "Cidade Teste", observacao: null, versao: 1,
+    cidade: "Dores", observacao: null, versao: 1,
   });
 });
 
@@ -181,12 +181,12 @@ test("telefone de cliente excluído pode ser reutilizado", async () => {
 test("PATCH muda só o enviado, limpa com null e registra a autoria", async () => {
   const env = criarEnv();
   const r = await alterar(env, 1, {
-    versao: 1, endereco: null, cidade: " Nova Cidade ", alterado_por: "falso@exemplo.com", excluido_em: "x", origem: "x",
+    versao: 1, endereco: null, cidade: " Divinópolis ", alterado_por: "falso@exemplo.com", excluido_em: "x", origem: "x",
   });
   assert.equal(r.status, 200);
   assert.deepEqual(r.corpo.cliente, {
     id: 1, nome: "Ana Exemplo", telefone: "37900000001", endereco: null,
-    cidade: "Nova Cidade", observacao: null, versao: 2,
+    cidade: "Divinópolis", observacao: null, versao: 2,
   });
   const l = linha(env, 1);
   assert.equal(l.alterado_por, "dev@exemplo.com");
@@ -227,11 +227,11 @@ test("PATCH recusa nome vazio e versão ausente ou inválida", async () => {
 });
 
 test("PATCH apaga as coordenadas só quando endereço ou cidade muda de fato", async () => {
-  const igual = { endereco: "Rua Fictícia 10", cidade: "Cidade Teste" };
+  const igual = { endereco: "Rua Fictícia 10", cidade: "Dores" };
   const casos = [
     ["endereço diferente", { endereco: "Rua Nova 1" }, false],
-    ["cidade diferente", { cidade: "Outra Cidade" }, false],
-    ["endereço igual e cidade diferente", { ...igual, cidade: "Outra Cidade" }, false],
+    ["cidade diferente", { cidade: "Divinópolis" }, false],
+    ["endereço igual e cidade diferente", { ...igual, cidade: "Divinópolis" }, false],
     ["endereço diferente e cidade igual", { ...igual, endereco: "Rua Nova 1" }, false],
     ["endereço limpo", { endereco: null }, false],
     ["valores iguais", igual, true],

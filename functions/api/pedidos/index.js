@@ -7,8 +7,7 @@ import {
 } from "../../_lib/pedidos.js";
 import { aplicarRegras, data, ehObjeto, obrigatorio, recusarSeHouver } from "../../_lib/validacao.js";
 
-export async function onRequestGet({ request, env }) {
-  const db = env.DB;
+export async function onRequestGet({ request, data: { db } }) {
   const filtros = new URL(request.url).searchParams;
   const { ano } = await lerTemporada(db, filtros.get("temporada"));
   const where = ["p.temporada = ?"], args = [ano], erros = {};
@@ -44,8 +43,7 @@ async function pedidoDaChave(db, chave) {
   return linha && buscarPedido(db, linha.id);
 }
 
-export async function onRequestPost({ request, env, data: { email } }) {
-  const db = env.DB;
+export async function onRequestPost({ request, data: { email, db } }) {
   const corpo = await lerJson(request);
   const erros = {};
 

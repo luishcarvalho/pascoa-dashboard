@@ -7,11 +7,11 @@ import * as pedido from "../functions/api/pedidos/[id].js";
 import * as rotas from "../functions/api/rotas.js";
 import * as link from "../functions/api/rotas/link.js";
 
-const RUA = { endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste" };
+const RUA = { endereco_entrega: "Rua Fictícia 10", cidade: "Dores" };
 const marcar = (env, id, corpo) => chamar(env, local, "PUT", `/api/pedidos/${id}/local`, { corpo, params: { id: String(id) } });
 const entregas = async (env, dia) => (await chamar(env, rotas, "GET", `/api/rotas?dia=${dia}`)).corpo.entregas;
 const novo = (env, id, extra = {}) => {
-  const p = { cliente_id: 1, endereco_entrega: "rua ficticia, 10", cidade: "CIDADE TESTE", ...extra };
+  const p = { cliente_id: 1, endereco_entrega: "rua ficticia, 10", cidade: "DORES", ...extra };
   env.DB.sqlite.prepare(`INSERT INTO pedidos (id, temporada, dia_entrega, modalidade, cliente_id, endereco_entrega, cidade)
     VALUES (?, 2027, '2027-03-27', 'entrega', ?, ?, ?)`).run(id, p.cliente_id, p.endereco_entrega, p.cidade);
 };
@@ -37,7 +37,7 @@ test("corrigir e apagar valem para todos do lugar; a versão do pedido não muda
   const versao = () => env.DB.sqlite.prepare("SELECT versao FROM pedidos WHERE id = 1").get().versao;
   const antes = versao();
   await marcar(env, 1, { ...RUA, lat: -19, lon: -45 });
-  await marcar(env, 30, { endereco_entrega: "rua ficticia, 10", cidade: "CIDADE TESTE", lat: -19.5, lon: -45.5 });
+  await marcar(env, 30, { endereco_entrega: "rua ficticia, 10", cidade: "DORES", lat: -19.5, lon: -45.5 });
   assert.equal((await entregas(env, "2027-03-26"))[0].lat, -19.5);
   await marcar(env, 1, { ...RUA, lat: null, lon: null });
   assert.equal((await entregas(env, "2027-03-27"))[0].lat, null);
@@ -57,7 +57,7 @@ test("sem endereço, a posição é só daquele pedido", async () => {
   const env = criarEnv();
   novo(env, 30, { endereco_entrega: null });
   novo(env, 31, { endereco_entrega: null });
-  const r = await marcar(env, 30, { endereco_entrega: null, cidade: "CIDADE TESTE", lat: -19, lon: -45 });
+  const r = await marcar(env, 30, { endereco_entrega: null, cidade: "DORES", lat: -19, lon: -45 });
   assert.deepEqual(r.corpo.pedidos, [30]);
   assert.deepEqual((await entregas(env, "2027-03-27")).map(x => x.lat), [-19, null]);
 });

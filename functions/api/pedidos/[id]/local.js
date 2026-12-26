@@ -8,8 +8,7 @@ const grau = limite => {
 };
 const REGRAS = { endereco_entrega: texto, cidade: texto, lat: grau(90), lon: grau(180) };
 
-export async function onRequestPut({ request, params, env, data: { email } }) {
-  const db = env.DB;
+export async function onRequestPut({ request, params, data: { email, db } }) {
   const id = lerId(params.id);
   const { lat, lon, ...lido } = lerCampos(await lerJson(request), REGRAS);
   if ((lat === null) !== (lon === null)) throw invalido({ lat: "Envie a latitude e a longitude." });

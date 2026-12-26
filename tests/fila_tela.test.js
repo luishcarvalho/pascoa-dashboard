@@ -142,7 +142,7 @@ test("escolher os ovos monta o link; ao voltar ao app, ovo vendido sai da escolh
 // ── No Cadastro ──
 
 const cadastro = a => vm.runInContext("criarCadastro({ guarda, confirmar })", a.ctx);
-const ANA = { id: 3, nome: "Ana Cadastro", telefone: "37900000001", endereco: "Rua Fictícia 10", cidade: "Cidade Teste" };
+const ANA = { id: 3, nome: "Ana Cadastro", telefone: "37900000001", endereco: "Rua Fictícia 10", cidade: "Dores" };
 
 test("o pedido abre com o cliente do telefone e os ovos travados, e salva ligado à fila", async () => {
   let enviado;

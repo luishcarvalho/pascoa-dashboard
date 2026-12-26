@@ -6,11 +6,10 @@ import {
 } from "../../_lib/pedidos.js";
 import { AGORA, aplicarRegras, erroDeVersao, lerVersaoDaUrl, recusarSeHouver } from "../../_lib/validacao.js";
 
-export const onRequestGet = async ({ params, env }) =>
-  json({ pedido: await buscarPedido(env.DB, lerId(params.id)) });
+export const onRequestGet = async ({ params, data: { db } }) =>
+  json({ pedido: await buscarPedido(db, lerId(params.id)) });
 
-export async function onRequestPatch({ request, params, env, data: { email } }) {
-  const db = env.DB;
+export async function onRequestPatch({ request, params, data: { email, db } }) {
   const id = lerId(params.id);
   const corpo = await lerJson(request);
   const atual = await buscarPedido(db, id);
@@ -60,8 +59,7 @@ export async function onRequestPatch({ request, params, env, data: { email } }) 
   return json({ pedido: montarPedidos(resultados.slice(-3))[0] });
 }
 
-export async function onRequestDelete({ request, params, env, data: { email } }) {
-  const db = env.DB;
+export async function onRequestDelete({ request, params, data: { email, db } }) {
   const id = lerId(params.id);
   const versao = new URL(request.url).searchParams.get("versao");
   const atual = await buscarPedido(db, id);

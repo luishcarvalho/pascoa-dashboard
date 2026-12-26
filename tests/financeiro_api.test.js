@@ -41,7 +41,7 @@ test("dados de exemplo: todos os números conferidos à mão", async () => {
       { dia: null, pedidos: 1, ovos: 1, total_centavos: 7500, recebido_centavos: 0, faltante_centavos: 7500 },
     ],
     por_cidade: [
-      { cidade: "Cidade Teste", pedidos: 3, total_centavos: 30000 }, { cidade: "Outra Cidade", pedidos: 2, total_centavos: 14500 },
+      { cidade: "Dores", pedidos: 3, total_centavos: 30000 }, { cidade: "Divinópolis", pedidos: 2, total_centavos: 14500 },
     ],
     por_recheio: [
       { nome: "Brigadeiro", ovos: 1.5, total_centavos: 11000 }, { nome: "Maracujá", ovos: 1.5, total_centavos: 11000 },
@@ -66,8 +66,8 @@ test("dados de exemplo: todos os números conferidos à mão", async () => {
 test("pago a mais não reduz a dívida dos outros; excluídos não contam", async () => {
   const f = await ler(vazio(`
     INSERT INTO pedidos (id, temporada, dia_entrega, cidade, taxa_entrega_centavos, excluido_em) VALUES
-      (1, 2027, '2027-03-26', 'Cidade Teste', 300, NULL), (2, 2027, '2027-03-26', NULL, 0, NULL),
-      (3, 2027, '2027-03-27', 'Cidade Teste', 900, '2027-03-01T00:00:00Z');
+      (1, 2027, '2027-03-26', 'Dores', 300, NULL), (2, 2027, '2027-03-26', NULL, 0, NULL),
+      (3, 2027, '2027-03-27', 'Dores', 900, '2027-03-01T00:00:00Z');
     INSERT INTO itens (pedido_id, tipo_ovo, recheio_id, preco_centavos) VALUES
       (1, 'Colher', 1, 5000), (2, 'Colher', 1, 4000), (3, 'Colher', 1, 9999);
     INSERT INTO pagamentos (pedido_id, valor_centavos, metodo, excluido_em) VALUES
@@ -82,7 +82,7 @@ test("pago a mais não reduz a dívida dos outros; excluídos não contam", asyn
     { dia: "2027-03-26", pedidos: 2, ovos: 2, total_centavos: 9300, recebido_centavos: 7000, faltante_centavos: 3000 }]);
   assert.deepEqual(f.devedores, [{ pedido_id: 2, numero: 2, cliente: null, dia_entrega: "2027-03-26", faltante_centavos: 3000 }]);
   assert.deepEqual(f.por_metodo, [{ metodo: "Pix", total_centavos: 6000 }, { metodo: null, total_centavos: 1000 }]);
-  assert.deepEqual(f.por_cidade.map(c => c.cidade), ["Cidade Teste", null]);
+  assert.deepEqual(f.por_cidade.map(c => c.cidade), ["Dores", null]);
   assert.deepEqual(f.gastos_por_categoria.map(c => c.categoria), ["Outros", null]);
   fechar(f, 300);
 });

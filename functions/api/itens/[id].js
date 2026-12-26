@@ -6,8 +6,7 @@ import { AGORA, lerCampos } from "../../_lib/validacao.js";
 const REGRAS = { ...REGRAS_STATUS, status_anterior: valor => (valor === null ? null : REGRAS_STATUS.status(valor)) };
 const PEDIDO_DO_ITEM = "p.id = (SELECT pedido_id FROM itens WHERE id = ?)";
 
-export async function onRequestPatch({ request, params, env, data: { email } }) {
-  const db = env.DB;
+export async function onRequestPatch({ request, params, data: { email, db } }) {
   const id = lerId(params.id);
   const corpo = await lerJson(request);
   // Item de pedido excluído dá 404 mesmo com o corpo errado.

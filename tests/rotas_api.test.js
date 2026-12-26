@@ -16,7 +16,7 @@ test("entregas do dia no formato do contrato, sem as retiradas", async () => {
     origem: null,
     entregas: [{
       pedido_id: 1, numero: 1, cliente: "Ana Exemplo", telefone: "37900000001", turno: "Tarde",
-      endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste", lat: null, lon: null,
+      endereco_entrega: "Rua Fictícia 10", cidade: "Dores", lat: null, lon: null,
       ovos: 2, prontos: 1, entregues: 0, faltante_centavos: 10500, observacao: null,
     }],
   });

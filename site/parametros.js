@@ -364,7 +364,7 @@ function htmlTelaParametros(e, n) {
 function iniciarParametros() {
   const raiz = document.getElementById("parametros");
   const el = id => document.getElementById(id);
-  const par = criarParametros({ guarda: sessionStorage, aoMudar: desenhar, confirmar: perguntar });
+  const par = criarParametros({ guarda: guardaDoModo(sessionStorage), aoMudar: desenhar, confirmar: perguntar });
   const e = par.estado;
   let grupoAnterior, avisoAnterior;
 

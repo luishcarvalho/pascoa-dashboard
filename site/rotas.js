@@ -3,7 +3,7 @@
 //   1. Funções puras: links, grupos e pontos do mapa
 //   2. criarEntregas(): estado e gravação, sem DOM (testável com fetch simulado)
 //   3. html*(): estado → HTML; todo dado passa por escapeHtml()
-//   4. Mapa: só carrega com um toque, porque pedir a região do mapa já revela onde ficam os clientes
+//   4. Mapa: sempre à vista. O OpenStreetMap recebe só a região pedida, nunca nome nem endereço
 //   5. iniciar(): liga o estado à página
 
 const LIMITE_MS = 20000;
@@ -84,7 +84,7 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
     carregando: false, trocando: false, atualizado: null, erro: null, aviso: null,
     gravando: new Set(), falhas: new Map(), // por pedido_id
     desfazer: null, // { texto, pedido_id, itens: [{ id, de }] }
-    mapa: { aberto: false, erro: null },
+    mapa: { erro: null },
   };
   // Uma leitura que começou antes de uma gravação pode trazer dados antigos: nesse pedido vale o da tela.
   let relogio = 0, leitura = 0;
@@ -145,9 +145,9 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
     try { await acao(); }
     catch (erro) {
       e.aviso = lerErro(erro);
-      e.falhas.set(id, e.aviso.codigo === "sem_conexao" ? "Sem confirmação. Toque de novo." : "Não gravou tudo. Tente de novo.");
+      e.falhas.set(id, e.aviso.codigo === "sem_conexao" ? "Sem confirmação. Tente de novo." : "Não gravou tudo. Tente de novo.");
       if (e.aviso.codigo === "versao_desatualizada") {
-        e.aviso.mensagem = "O status já tinha mudado, em outro aparelho ou em um toque anterior. Confira e toque de novo.";
+        e.aviso.mensagem = "O status já tinha mudado, em outro aparelho ou em um toque anterior. Confira e tente de novo.";
         try { aplicar((await chamar("GET", `pedidos/${id}`)).pedido); }
         catch (outro) { if (outro.codigo === "nao_encontrado") e.aviso = lerErro(outro); }
       }
@@ -259,27 +259,25 @@ function htmlErro(erro) {
     <button type="button" data-acao="${entrar ? "entrar" : "atualizar"}">${entrar ? "Entrar de novo" : "Atualizar"}</button></div>`;
 }
 
+/** O básico da entrega, igual no cartão da lista e no balão do pin. `parada`: o número da ordem, só na lista. */
+function htmlResumo(x, parada = "") {
+  const endereco = [x.endereco_entrega ?? "Endereço a combinar", x.cidade].filter(Boolean).join(", ");
+  const situacao = entregue(x) ? ' · <span class="ent-ok">✓ Entregue</span>' : x.entregues ? ` · ${plural(x.entregues, "já entregue", "já entregues")}` : "";
+  return `<span class="ent-balao-topo">${parada}<strong>${escapeHtml(x.cliente ?? "Cliente não informado")}</strong>${etiquetaPedido(x.numero)}</span>
+      <span>${escapeHtml(endereco)}</span>
+      <span class="ent-balao-ovos">${plural(x.ovos, "ovo", "ovos")} · ${escapeHtml(x.turno ?? "Turno a combinar")}${situacao}</span>
+      <span class="ent-balao-pe">${x.faltante_centavos > 0 ? `<span class="ent-falta">Falta ${reais(x.faltante_centavos)}</span>` : '<span class="ent-ok">Pago</span>'}
+        <span class="ent-balao-abrir"><span>Detalhes</span>${icone("avancar")}</span></span>`;
+}
+
+/** O cartão inteiro abre a janela de detalhe.js, onde ficam o contato, o Entregue e a correção do local. */
 function htmlEntrega(e, x) {
-  const gravando = e.gravando.has(x.pedido_id), falha = e.falhas.get(x.pedido_id);
-  const mapa = linkMapa(x), whats = linkWhatsApp(x.telefone), pronto = x.prontos === x.ovos;
-  return `<li class="ent-cartao${entregue(x) ? " entregue" : ""}" id="entrega-${x.pedido_id}">
-    <div class="ent-cliente"><span class="ent-numero ${entregue(x) ? "entregue" : classeDoTurno(x.turno)}">${x.parada}</span>
-      <a href="/cadastro?pedido=${x.pedido_id}">${escapeHtml(x.cliente ?? "Cliente não informado")}</a>${etiquetaPedido(x.numero)}</div>
-    <p class="ent-endereco">${escapeHtml(x.endereco_entrega ?? "Endereço a combinar")}</p>
-    <p>${escapeHtml(x.cidade ?? "Cidade não informada")}</p>
-    <button type="button" id="local-${x.pedido_id}" class="ent-local${temPonto(x) ? "" : " falta"}" data-acao="local" data-id="${x.pedido_id}">${icone("local")}${temPonto(x) ? "Corrigir local" : "Marcar local"}</button>
-    ${x.telefone ? `<a class="ent-telefone" href="tel:${escapeHtml(x.telefone)}">${escapeHtml(mostrarTelefone(x.telefone))}</a>` : '<p class="ent-menor">Sem telefone</p>'}
-    ${x.observacao ? `<p class="ent-obs">${escapeHtml(x.observacao)}</p>` : ""}
-    <p class="ent-situacao"><span class="${pronto ? "ent-ok" : "ent-pendente"}">${x.prontos} de ${plural(x.ovos, "ovo pronto", "ovos prontos")}</span>
-      ${x.faltante_centavos > 0 ? `<strong class="ent-falta">Falta ${reais(x.faltante_centavos)}</strong>` : "<span>Pago</span>"}</p>
-    ${!entregue(x) && x.entregues ? `<p class="ent-menor">${plural(x.entregues, "ovo já entregue", "ovos já entregues")}</p>` : ""}
-    <div class="ent-acoes">
-      ${mapa ? `<a class="botao" href="${escapeHtml(mapa)}" target="_blank" rel="noopener noreferrer">Abrir no mapa</a>` : ""}
-      ${whats ? `<a class="botao" href="${escapeHtml(whats)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
-      ${entregue(x) ? '<p class="ent-feito">✓ Entregue</p>' : x.ovos
-        ? `<button type="button" id="entregar-${x.pedido_id}" class="principal" data-acao="entregar" data-id="${x.pedido_id}"${gravando ? ' aria-disabled="true"' : ""}>${gravando ? "Gravando…" : "Entregue"}</button>` : ""}
-    </div>
-    ${falha && !gravando ? `<p class="ent-falta">${escapeHtml(falha)}</p>` : ""}
+  const id = x.pedido_id, gravando = e.gravando.has(id), falha = e.falhas.get(id);
+  return `<li class="ent-cartao${entregue(x) ? " entregue" : ""}">
+    <button type="button" id="entrega-${id}" class="ent-balao" data-acao="detalhe" data-id="${id}" aria-haspopup="dialog">
+      ${htmlResumo(x, `<span class="ent-numero ${entregue(x) ? "entregue" : classeDoTurno(x.turno)}">${x.parada}</span>`)}</button>
+    ${gravando ? '<p class="ent-recado" role="status">Gravando…</p>' : falha ? `<p class="ent-recado ent-falta">${escapeHtml(falha)}</p>` : ""}
+    ${temPonto(x) ? "" : `<button type="button" id="local-${id}" class="ent-local" data-acao="local" data-id="${id}">${icone("local")}Marcar local</button>`}
   </li>`;
 }
 
@@ -305,13 +303,12 @@ function htmlTopo(e) {
   const faltam = entregas.filter(x => !entregue(x)).length;
   const receber = entregas.reduce((s, x) => s + Math.max(0, x.faltante_centavos), 0);
   const semPonto = entregas.filter(x => !temPonto(x)).length;
-  html += `<div class="barra-filtros ent-filtros">${htmlEscolhaDia({ dias: e.rota.dias.map(d => ({ dia: d.dia, quantidade: d.entregas })), escolhido: dia ?? "sem", unidade: ["entrega", "entregas"] })}
-      ${entregas.length ? `<button type="button" id="btn-mapa" data-acao="mapa" aria-expanded="${e.mapa.aberto}">${e.mapa.aberto ? "Fechar mapa" : "Ver todas no mapa"}</button>` : ""}</div>
+  html += `<div class="barra-filtros ent-filtros">${htmlEscolhaDia({ dias: e.rota.dias.map(d => ({ dia: d.dia, quantidade: d.entregas })), escolhido: dia ?? "sem", unidade: ["entrega", "entregas"] })}</div>
     ${htmlTurnos(e)}
     <p><strong>${faltam ? `${plural(faltam, "entrega", "entregas")} por fazer` : "Nenhuma entrega por fazer"}</strong> · a receber ${reais(receber)}</p>
     <p class="ent-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
-    ${semPonto ? `<p class="ent-sem-local">${plural(semPonto, "entrega", "entregas")} sem local no mapa.${e.mapa.aberto && semPonto === entregas.length ? " Toque em “Marcar local” em uma delas para começar." : ""}</p>` : ""}`;
-  if (e.mapa.erro) html += `<p class="ent-menor" role="status">${escapeHtml(e.mapa.erro)}</p>`;
+    ${semPonto ? `<p class="ent-sem-local">${plural(semPonto, "entrega", "entregas")} sem local no mapa.</p>` : ""}`;
+  if (e.mapa.erro) html += `<div class="ent-aviso" role="status"><p>${escapeHtml(e.mapa.erro)}</p><button type="button" id="btn-mapa" data-acao="mapa">Tentar de novo</button></div>`;
   return html;
 }
 
@@ -333,17 +330,19 @@ function htmlBarra(e) {
 
 // ── 4. MAPA ──────────────────────────────────────────────────────────────────
 
+let cargaDoLeaflet = null; // uma carga só, mesmo pedida pelo mapa e pela janela Marcar local ao mesmo tempo
+
 function carregarLeaflet() {
-  if (window.L) return Promise.resolve();
   const incluir = (tag, atributos) => new Promise((pronto, falhou) => {
     const no = Object.assign(document.createElement(tag), atributos, { crossOrigin: "anonymous", onload: pronto });
     no.onerror = () => { no.remove(); falhou(new Error("Leaflet não carregou")); };
     document.head.append(no);
   });
-  return Promise.all([
-    incluir("link", { rel: "stylesheet", href: `${LEAFLET}.css`, integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" }),
-    incluir("script", { src: `${LEAFLET}.js`, integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" }),
-  ]);
+  // O estilo vem antes: sem ele, o mapa apareceria desmontado.
+  cargaDoLeaflet ??= incluir("link", { rel: "stylesheet", href: `${LEAFLET}.css`, integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" })
+    .then(() => incluir("script", { src: `${LEAFLET}.js`, integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" }))
+    .catch(erro => { cargaDoLeaflet = null; throw erro; });
+  return cargaDoLeaflet;
 }
 
 /** Sem chave de acesso; o tema escuro vem de rotas.css. */
@@ -351,17 +350,10 @@ const camadaDoMapa = () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
 });
 
-/** Balão do pin: só o que a entrega precisa; o toque abre o pedido em detalhe.js. Pedidos na mesma casa ficam um embaixo do outro. */
+/** Balão do pin. Pedidos na mesma casa ficam um embaixo do outro. */
 function htmlBalao(entregas) {
-  return entregas.map(x => {
-    const endereco = [x.endereco_entrega ?? "Endereço a combinar", x.cidade].filter(Boolean).join(", ");
-    return `<button type="button" class="ent-balao" data-acao="detalhe" data-id="${x.pedido_id}" aria-haspopup="dialog">
-      <span class="ent-balao-topo"><strong>${escapeHtml(x.cliente ?? "Cliente não informado")}</strong>${etiquetaPedido(x.numero)}</span>
-      <span>${escapeHtml(endereco)}</span>
-      <span class="ent-balao-ovos">${plural(x.ovos, "ovo", "ovos")} · ${escapeHtml(x.turno ?? "Turno a combinar")}${entregue(x) ? ' · <span class="ent-ok">✓ Entregue</span>' : ""}</span>
-      <span class="ent-balao-pe">${x.faltante_centavos > 0 ? `<span class="ent-falta">Falta ${reais(x.faltante_centavos)}</span>` : '<span class="ent-ok">Pago</span>'}
-        <span class="ent-balao-abrir">Detalhes${icone("avancar")}</span></span></button>`;
-  }).join("");
+  return entregas.map(x =>
+    `<button type="button" class="ent-balao" data-acao="detalhe" data-id="${x.pedido_id}" aria-haspopup="dialog">${htmlResumo(x)}</button>`).join("");
 }
 
 /** Pin de mapa: a ponta de baixo fica no local exato. `rotulo` "casa" desenha o ponto de partida; vazio, só uma bolinha. */
@@ -381,7 +373,10 @@ function criarMapa(caixa) {
       if (chave === desenhado) return;
       desenhado = chave;
       if (!mapa) {
-        mapa = L.map(caixa, { zoomControl: false });
+        // O mapa fica no caminho da rolagem: no toque, um dedo rola a página e dois mexem no mapa; no PC, a roda só aproxima depois de um clique.
+        mapa = L.map(caixa, { zoomControl: false, scrollWheelZoom: false, dragging: !matchMedia("(pointer: coarse)").matches });
+        caixa.addEventListener("mousedown", () => mapa.scrollWheelZoom.enable());
+        caixa.addEventListener("mouseleave", () => mapa.scrollWheelZoom.disable());
         marcas = L.layerGroup().addTo(mapa);
         camadaDoMapa().addTo(mapa);
         L.control.zoom({ position: "bottomleft" }).addTo(mapa); // em cima, cobriria o balão no celular
@@ -398,6 +393,7 @@ function criarMapa(caixa) {
       // Entrega concluída não mexe no zoom que ela escolheu; dia, turno ou local novo, sim.
       const area = JSON.stringify([dia, turno, todos]);
       if (enquadrado !== area && todos.length) { mapa.fitBounds(todos, { paddingTopLeft: [32, 60], paddingBottomRight: [32, 24], maxZoom: 16 }); enquadrado = area; }
+      else if (!enquadrado) { mapa.setView(CENTRO_PADRAO, 14); enquadrado = area; }
     },
     ajustar() { mapa?.invalidateSize(); },
   };
@@ -430,17 +426,15 @@ function iniciar() {
     trocar("ent-barra", htmlBarra(e));
     if (e.rota) history.replaceState(history.state, "", `?dia=${e.rota.dia ?? "sem"}`);
     const entregas = e.rota ? entregasVisiveis(e) : [];
-    const mostrar = Boolean(e.mapa.aberto && window.L && (e.rota?.origem || entregas.some(temPonto)));
-    caixa.hidden = !mostrar;
-    if (mostrar) { mapa.ajustar(); mapa.desenhar({ ...e.rota, turno: e.turno, entregas }); }
+    caixa.hidden = !e.rota || Boolean(e.mapa.erro); // aparece antes de carregar, para a lista não pular depois
+    if (!caixa.hidden && window.L) { mapa.ajustar(); mapa.desenhar({ ...e.rota, turno: e.turno, entregas }); }
   }
 
-  async function alternarMapa() {
-    e.mapa = { aberto: !e.mapa.aberto, erro: null };
+  async function abrirMapa() {
+    e.mapa.erro = null;
     desenhar();
-    if (!e.mapa.aberto) return;
     try { await carregarLeaflet(); }
-    catch { e.mapa = { aberto: false, erro: "O mapa não carregou. A lista funciona sem ele." }; }
+    catch { e.mapa.erro = "O mapa não carregou. A lista funciona sem ele."; }
     desenhar();
   }
 
@@ -459,14 +453,15 @@ function iniciar() {
     const x = e.rota.entregas.find(y => y.pedido_id === id);
     if (x) abrirDetalhe(x, () => ent.lerDetalhe(id));
   }
+  const fecharDetalhe = () => el("detalhe")?.close();
 
   const acoes = {
     detalhe: d => detalhar(Number(d.id)),
-    local: d => marcarLocal(Number(d.id)), turno: d => ent.escolherTurno(d.turno || null),
+    local: d => { fecharDetalhe(); marcarLocal(Number(d.id)); }, turno: d => ent.escolherTurno(d.turno || null),
     atualizar: () => { if (!e.carregando) ent.carregar(); },
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
-    mapa: alternarMapa, desfazer: ent.desfazer, fechar: ent.fecharDesfazer,
-    entregar: d => ent.entregar(Number(d.id)),
+    mapa: abrirMapa, desfazer: ent.desfazer, fechar: ent.fecharDesfazer,
+    entregar: d => { fecharDetalhe(); ent.entregar(Number(d.id)); },
   };
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-acao]");
@@ -475,8 +470,9 @@ function iniciar() {
   document.addEventListener("escolher-dia", ev => ent.carregar(ev.detail === "sem" ? null : ev.detail));
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !e.trocando) ent.carregar(); });
   window.addEventListener("pageshow", ev => { if (ev.persisted) ent.carregar(); });
-  window.addEventListener("online", () => ent.carregar());
+  window.addEventListener("online", () => { ent.carregar(); if (e.mapa.erro) abrirMapa(); });
   ent.carregar();
+  abrirMapa();
 }
 
 if (typeof document !== "undefined") iniciar();

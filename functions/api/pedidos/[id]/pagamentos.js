@@ -13,8 +13,7 @@ async function jaLancado(db, chave, pedidoId) {
   return true;
 }
 
-export async function onRequestPost({ request, params, env, data: { email } }) {
-  const db = env.DB;
+export async function onRequestPost({ request, params, data: { email, db } }) {
   const id = lerId(params.id);
   const corpo = await lerJson(request);
   await buscarPedido(db, id); // pedido excluído dá 404 mesmo com o corpo errado

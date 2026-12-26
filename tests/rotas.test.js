@@ -11,7 +11,7 @@ const limpo = v => JSON.parse(JSON.stringify(v));
 
 const entrega = (id, extra = {}) => ({
   pedido_id: id, cliente: "Ana Exemplo", telefone: "37900000001", turno: "Tarde", endereco_entrega: "Rua Fictícia 10",
-  cidade: "Cidade Teste", lat: null, lon: null, ovos: 2, prontos: 1, entregues: 0, faltante_centavos: 4500, observacao: null, ...extra,
+  cidade: "Dores", lat: null, lon: null, ovos: 2, prontos: 1, entregues: 0, faltante_centavos: 4500, observacao: null, ...extra,
 });
 const rota = (entregas, extra = {}) => ({
   temporada: 2031, dia: "2031-04-11", dias: [{ dia: "2031-04-11", entregas: entregas.length }, { dia: null, entregas: 1 }], origem: null, entregas, ...extra,
@@ -62,7 +62,7 @@ test("link do mapa usa coordenadas ou endereço codificado; WhatsApp só com tel
   const { ctx } = ambiente();
   const busca = x => new URL(ctx.linkMapa(x)).searchParams.get("query");
   assert.equal(busca(entrega(1, { lat: -10.5, lon: -20 })), "-10.5,-20");
-  assert.equal(busca(entrega(1, { endereco_entrega: 'Rua "A" & B #2' })), 'Rua "A" & B #2, Cidade Teste, Minas Gerais');
+  assert.equal(busca(entrega(1, { endereco_entrega: 'Rua "A" & B #2' })), 'Rua "A" & B #2, Dores do Indaiá, Minas Gerais');
   assert.equal(busca(entrega(1, { cidade: "Dores" })), "Rua Fictícia 10, Dores do Indaiá, Minas Gerais");
   assert.equal(ctx.linkMapa(entrega(1, { endereco_entrega: null })), null);
   assert.equal(ctx.linkWhatsApp("37900000001"), "https://wa.me/5537900000001");
@@ -70,24 +70,24 @@ test("link do mapa usa coordenadas ou endereço codificado; WhatsApp só com tel
   assert.equal(ctx.linkWhatsApp("123"), null);
 });
 
-test("cartão com tudo o que a entrega precisa", async () => {
+test("cartão com o básico, que abre os detalhes; mapa sem botão de abrir", async () => {
   const a = await aberto(rota([entrega(1), entrega(2, { turno: null, telefone: null, endereco_entrega: null, faltante_centavos: -100 })]));
   const html = a.html();
-  for (const t of [/Rua Fictícia 10/, /Cidade Teste/, /\(37\) 90000-0001/, /1 de 2 ovos prontos/, /Falta R\$\s45,00/, /Abrir no mapa/, /wa\.me\/5537900000001/,
-    /Turno a combinar/, /Endereço a combinar/, /Sem telefone/, />Pago</, /href="\/cadastro\?pedido=1"/, /a receber R\$\s45,00/, /data-menu="rotas"/]) assert.match(html, t);
-  assert.equal(html.match(/wa\.me/g).length, 1);
-  assert.match(html, /Ver todas no mapa/, "aparece mesmo sem nenhum local");
+  for (const t of [/Rua Fictícia 10, Dores/, /2 ovos · Tarde/, /Falta R\$\s45,00/, /id="entrega-1"[^>]*data-acao="detalhe" data-id="1"/,
+    /Turno a combinar/, /Endereço a combinar/, />Pago</, /a receber R\$\s45,00/, /data-menu="rotas"/]) assert.match(html, t);
+  assert.doesNotMatch(html, /90000-0001|wa\.me|data-acao="(entregar|mapa)"/, "contato e Entregue ficam nos detalhes");
+  a.e.mapa.erro = "O mapa não carregou.";
+  assert.match(a.html(), /data-acao="mapa">Tentar de novo/);
   assert.match(html, /2 entregas sem local no mapa/);
 });
 
 test("mapa só com coordenadas; mesmo lugar divide o ponto", async () => {
   const lista = [entrega(1, { lat: -10, lon: -20 }), entrega(2), entrega(3, { lat: -10, lon: -20 }), entrega(4, { lat: 0, lon: 0 })];
   const a = await aberto(rota(lista));
-  assert.match(a.html(), /Ver todas no mapa/);
   assert.deepEqual(limpo(a.ctx.pontosDoMapa(lista)).map(p => p.numeros), [[1, 3], [4]]);
 });
 
-test("nada externo sai sem toque: a página não inclui o Leaflet nem consulta outros serviços", async () => {
+test("os endereços não saem do site: nenhuma busca em outros serviços", async () => {
   assert.doesNotMatch(fonte("rotas.html"), /leaflet|unpkg|auth\.js/i);
   assert.doesNotMatch(fonte("rotas.js"), /nominatim|geocod|workers\.dev|api\.github|dist\/data/i);
   const a = await aberto(rota([entrega(1, { lat: -10, lon: -20 })]));
@@ -122,7 +122,7 @@ test("toque duplo em Entregue: um envio e uma pergunta só", async () => {
   await Promise.all([a.ent.entregar(1), a.ent.entregar(1)]);
   assert.deepEqual(a.chamadas.slice(1), ["GET pedidos/1", "PATCH itens/10"]);
   assert.equal(a.perguntas.length, 1);
-  assert.doesNotMatch(a.html(), /data-acao="entregar"/);
+  assert.match(a.html(), /✓ Entregue/);
 });
 
 test("status mudou no meio da entrega: não sobrescreve, relê e avisa", async () => {
@@ -132,7 +132,7 @@ test("status mudou no meio da entrega: não sobrescreve, relê e avisa", async (
   assert.deepEqual(dados[0].itens.map(i => i.status), ["entregue", "a_fazer"]);
   assert.equal(a.chamadas.at(-1), "GET pedidos/1");
   assert.match(a.html(), /O status já tinha mudado/);
-  assert.match(a.html(), /1 de 2 ovos prontos/);
+  assert.match(a.html(), /2 ovos · Tarde · 1 já entregue/);
 });
 
 test("queda no meio não mostra como entregue", async () => {
@@ -140,8 +140,8 @@ test("queda no meio não mostra como entregue", async () => {
   await a.ent.entregar(1);
   const html = a.html();
   assert.doesNotMatch(html, /✓ Entregue/);
-  assert.match(html, /1 ovo já entregue/);
-  assert.match(html, /Sem confirmação\. Toque de novo/);
+  assert.match(html, /2 ovos · Tarde · 1 já entregue/);
+  assert.match(html, /Sem confirmação\. Tente de novo/);
   assert.match(html, /entregue \(1 de 2 ovos\)/);
 });
 
@@ -195,15 +195,16 @@ test("pin do mapa: número escapado, casinha só na origem", () => {
 test("balão do pin: nome, ovos e endereço, escapados; valor só quando falta receber", () => {
   const { ctx } = ambiente();
   const h = ctx.htmlBalao([entrega(1, { numero: 87, cliente: "<b>Ana", endereco_entrega: "Rua <i>1" }), entrega(2, { faltante_centavos: 0, ovos: 1, entregues: 1 })]);
-  assert.match(h, /&lt;b&gt;Ana[\s\S]*>87<[\s\S]*Rua &lt;i&gt;1, Cidade Teste[\s\S]*2 ovos · Tarde[\s\S]*Falta R\$\s45,00[\s\S]*1 ovo · Tarde[\s\S]*✓ Entregue[\s\S]*Pago/);
+  assert.match(h, /&lt;b&gt;Ana[\s\S]*>87<[\s\S]*Rua &lt;i&gt;1, Dores[\s\S]*2 ovos · Tarde[\s\S]*Falta R\$\s45,00[\s\S]*1 ovo · Tarde[\s\S]*✓ Entregue[\s\S]*Pago/);
   assert.equal(h.match(/Falta R/g).length, 1);
   assert.doesNotMatch(h, /<i>|37900000001/);
 });
 
-test("detalhes do pedido: tudo para ler, escapado, sem nada que grave", async () => {
+test("detalhes do pedido: tudo escapado, com Entregue e o local", async () => {
   const mau = "<img src=x>";
   const p = { id: 1, numero: 87, temporada: 2031, cliente: { id: 1, nome: mau, telefone: "37900000001" }, dia_entrega: "2031-04-11", turno: "Tarde", endereco_entrega: "Rua Fictícia 10",
-    cidade: "Cidade Teste", observacao: mau, total_centavos: 16000, pago_centavos: 8000, faltante_centavos: 8000, itens: [
+    cidade: "Dores", observacao: mau, total_centavos: 16000, pago_centavos: 8000, faltante_centavos: 8000,
+    pagamentos: [["Pix", 3000], ["<b>", 2000], ["Pix", 1000], [null, 2000]].map(([metodo, valor_centavos]) => ({ metodo, valor_centavos })), itens: [
       { id: 1, tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1, recheio2_id: 2, docinho_id: null, infantil: 1, status: "a_fazer", observacao: mau },
       { id: 2, tipo_ovo: "Trufado", chocolate_id: 1, casca_id: null, recheio_id: 9, recheio2_id: null, docinho_id: 1, infantil: 0, status: "entregue", observacao: null }] };
   const nomes = { temporada: 2031, chocolates: [{ id: 1, nome: "Blend" }], cascas: [{ id: 1, nome: "Lisa" }], docinhos: [{ id: 1, nome: "Coco" }],
@@ -215,10 +216,17 @@ test("detalhes do pedido: tudo para ler, escapado, sem nada que grave", async ()
   assert.deepEqual(a.chamadas, ["GET pedidos/1", "GET catalogo?temporada=2031", "GET pedidos/1"], "catálogo lido uma vez");
 
   const h = a.ctx.htmlDetalhe(a.e.rota.entregas[0], lido, catalogo);
-  for (const t of [/2 ovos/, /½ Doce A \+ ½ Doce B/, /infantil/, /A fazer/, /Trufado · Antigo/, /docinho Coco/, /Rua Fictícia 10, Cidade Teste/, /R\$\s160,00/, /Falta receber<\/span><span>R\$\s80,00/,
+  for (const t of [/2 ovos/, /½ Doce A \+ ½ Doce B/, /infantil/, /A fazer/, /Trufado · Antigo/, /docinho Coco/, /Rua Fictícia 10, Dores/, /R\$\s160,00/, /Falta receber<\/span><span>R\$\s80,00/,
     /query=-10%2C-20/, /wa\.me\/5537900000001/, /\/cadastro\?pedido=1/]) assert.match(h, t);
-  assert.doesNotMatch(h, /<img|<button|<input/);
+  assert.match(h, /Pago · Pix<\/span><span>R\$\s40,00[\s\S]*Pago · &lt;b&gt;<[\s\S]*Pago · tipo não informado<\/span><span>R\$\s20,00/);
+  assert.match(a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, pagamentos: [] }, catalogo), /<span>Pago<\/span><span>R\$\s0,00/);
+  assert.doesNotMatch(h, /<img|<input/);
+  assert.match(h, /Corrigir local[\s\S]*data-acao="entregar" data-id="1"/);
   const mudou = a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, endereco_entrega: "Rua Nova 5", faltante_centavos: 0 }, catalogo);
   assert.doesNotMatch(mudou, /-10%2C-20/, "endereço mudou: a posição antiga não vale");
+  assert.match(mudou, /Marcar local/);
   assert.match(mudou, /Tudo pago/);
+  const pronto = a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, itens: lido.itens.map(i => ({ ...i, status: "entregue" })) }, catalogo);
+  assert.match(pronto, /✓ Entregue/);
+  assert.doesNotMatch(pronto, /data-acao="entregar"/);
 });

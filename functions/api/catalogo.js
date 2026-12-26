@@ -2,8 +2,7 @@ import { json, lerTemporada } from "../_lib/http.js";
 
 const LISTAS = ["chocolates", "cascas", "recheios", "docinhos"];
 
-export async function onRequestGet({ request, env }) {
-  const db = env.DB;
+export async function onRequestGet({ request, data: { db } }) {
   const temporada = await lerTemporada(db, new URL(request.url).searchParams.get("temporada"));
 
   const inativos = tabela => db.prepare(`SELECT id, nome FROM ${tabela} WHERE ativo = 0 ORDER BY ordem`);

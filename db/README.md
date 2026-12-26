@@ -11,7 +11,8 @@
 | `migrations/0007_chave_envio_pagamentos.sql` | A mesma proteção, para pagamentos, e registro de quem removeu um pagamento |
 | `migrations/0008_numero_pedido.sql` | Número do pedido, a partir de 1 em cada temporada |
 | `migrations/0009_parametros.sql` | Taxa de entrega e sinal padrão, e a versão dos parâmetros |
-| `seed_dev.sql` | Dados fictícios (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
+| `seed_dev.sql` | Dados de teste (`npm run banco`), em `.wrangler/dev`, separados do banco local com dados reais |
+| `seed_ficticio.sql` | Dados inventados do botão de dados de teste, no banco `pascoa-ficticio`. Recusa banco que já tenha pedidos |
 | `importar.py` | Converte o histórico (2024–2026) em `_import/carga.sql` |
 | `validar.py` | Confere totais, paridade com o dashboard antigo e integridade do catálogo |
 
@@ -28,6 +29,10 @@
 # criar/atualizar o esquema
 wrangler d1 migrations apply pascoa --local     # banco local (.wrangler/)
 wrangler d1 migrations apply pascoa --remote    # banco na Cloudflare
+
+# banco do botão de dados de teste (uma vez; troque --local por --remote para o site publicado)
+wrangler d1 migrations apply pascoa-ficticio --local
+wrangler d1 execute pascoa-ficticio --local --file db/seed_ficticio.sql
 
 # importar o histórico (precisa de _backup_2026/, que fica fora do git)
 python db/importar.py
