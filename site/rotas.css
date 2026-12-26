@@ -54,15 +54,36 @@
 .pergunta.local { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
 .local h2 { margin-bottom: 6px; }
 .pergunta .local-alvo { margin-bottom: 14px; font-size: 16px; white-space: normal; }
-.local-sugestoes { margin-bottom: 12px; }
-.local-sugestoes button { width: 100%; margin-top: 6px; border-color: var(--accent); white-space: normal; }
-.local-rotulo { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 500; color: var(--text2); }
-.pergunta #local-situacao { margin-top: 6px; font-size: 15px; }
-#local-situacao { min-height: 1.5em; } /* espaço reservado: o mapa não pula quando o aviso aparece */
-.pergunta .ent-menor { margin: 10px 0 8px; font-size: 14px; }
+/* A aba aberta emenda no painel: o que está dentro da moldura é só daquela busca */
+.local-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.local-abas button { justify-content: center; border-radius: 12px 12px 0 0; border-color: transparent; border-bottom: 0; background: transparent; color: var(--text2); font-size: 16px; }
+.local-abas [aria-pressed="true"] { background: var(--surface2); border-color: var(--border2); color: var(--text); }
+.local-painel { padding: 14px; border: 1px solid var(--border2); border-radius: 12px; background: var(--surface2); }
+.local-abas ~ .local-painel { border-radius: 0 0 12px 12px; }
+.local-painel input { background: var(--surface); }
+.local-rotulo { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--text2); }
+.botao + .local-rotulo { margin-top: 14px; }
+.local .local-painel p { margin-top: 10px; font-size: 15px; font-weight: 600; white-space: normal; }
+.local .local-painel .local-dica { font-size: 14px; font-weight: 400; color: var(--text2); }
+.local-atencao { color: var(--ambar); }
+#local-situacao:empty { display: none; }
+.local-achado { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; margin-top: 8px; padding: 10px 12px; background: var(--surface); text-align: left; white-space: normal; }
+.local-achado span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.local-achado small { display: block; font-size: 13px; font-weight: 400; opacity: 0.8; }
+.local-achado b { flex: none; font-size: 14px; font-weight: 600; color: var(--accent); }
+.local-achado[aria-pressed="true"] b { color: inherit; }
+@media (max-width: 479px) { /* o nome da rua usa a largura toda */
+  .local-achado { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
+  .local-achado b { grid-column: 2; }
+  .local-abas button { padding-inline: 4px; font-size: 15px; }
+}
+.local-no-mapa { margin-top: 18px; }
+.local-no-mapa h3 { font-size: 16px; }
+.pergunta #local-pin { min-height: 2.8em; margin: 2px 0 8px; font-size: 15px; line-height: 1.4; white-space: normal; } /* espaço reservado: o mapa não pula */
 #local-mapa { height: min(300px, 32vh); border: 1px solid var(--border2); border-radius: 12px; z-index: 0; }
 #local-conferir:not([hidden]) { display: flex; align-items: center; min-height: 44px; color: var(--text); font-size: 15px; text-underline-offset: 3px; }
 .local-tirar { margin-top: 10px; }
+.local .pergunta-botoes { position: sticky; bottom: 0; z-index: 1; margin: 12px -20px -20px; padding: 12px 20px; background: var(--surface); border-top: 1px solid var(--border); }
 
 #ent-mapa { height: min(420px, 45vh); background: var(--surface2); margin-top: var(--vao); border: 1px solid var(--border2); border-radius: 16px; z-index: 0; }
 #ent-mapa:not(.leaflet-container)::before { content: "Carregando o mapa…"; display: grid; place-items: center; height: 100%; color: var(--text2); }

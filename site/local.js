@@ -48,29 +48,46 @@ function lerLocal(texto, aberto = false) {
 
 // ── 2. JANELA ────────────────────────────────────────────────────────────────
 
-/** O que a lista do IBGE achou. null: não se aplica (outra cidade ou endereço sem número). */
-function htmlSugestoes(sugestoes) {
-  if (!sugestoes) return "";
-  if (!sugestoes.length) return '<p class="ent-menor">Este endereço não está na lista do IBGE. Marque de outro jeito abaixo.</p>';
-  return `<p class="ent-menor">Sugestão pela lista do IBGE. Toque para ver no mapa:</p>${sugestoes.map((s, i) =>
-    `<button type="button" data-local="sugestao" data-i="${i}">${icone("local")}<span>${escapeHtml(`${s.nome}, ${s.numero}`)}${s.numero === s.pedido ? "" : ` (não achei o ${s.pedido})`}</span></button>`).join("")}`;
+const AVISO_DA_LISTA = {
+  achou: ["ent-ok", "✓ Encontrado"],
+  perto: ["local-atencao", "Achei a rua, mas não o número"],
+  sem_numero: ["local-atencao", "Escreva a rua e o número"],
+  sem_rua: ["local-atencao", "Não encontrado"],
+};
+
+/** O resultado de procurarNaLista(). `usada`: a sugestão que está no mapa, ou null. */
+function htmlAchados({ situacao, sugestoes }, usada = null) {
+  const [classe, texto] = AVISO_DA_LISTA[situacao];
+  return `<p class="${classe}">${texto}</p>${sugestoes.map((s, i) =>
+    `<button type="button" class="local-achado" data-local="sugestao" data-i="${i}" aria-pressed="${i === usada}">${icone("local")}<span>${escapeHtml(`${s.nome}, ${s.numero}`)}${
+      s.numero === s.pedido ? "" : "<small>número mais próximo</small>"}</span><b>${i === usada ? "No mapa" : "Ver no mapa"}</b></button>`).join("")}${
+    situacao === "sem_rua" ? '<p class="local-dica">Confira o nome da rua acima, use a aba Google Maps ou toque no mapa.</p>' : ""}`;
 }
 
-/** `alvo`: { cliente, endereco, link (Google Maps), ponto (ou null), rua e cidade (para a sugestão) }. */
-function htmlLocal({ cliente, endereco, link, ponto }) {
+/** `alvo`: { cliente, endereco, link (Google Maps), ponto (ou null), rua, cidade }. A lista do IBGE só tem Dores: em outra cidade, sem abas. */
+function htmlLocal({ cliente, endereco, link, ponto, rua, cidade }) {
+  const naLista = cidade === "Dores";
   return `<div><h2 id="local-titulo">Onde fica?</h2>
     <p class="local-alvo"><strong>${escapeHtml(cliente)}</strong><br>${escapeHtml(endereco)}</p>
-    <div class="local-sugestoes" role="status" hidden></div>
-    <a class="botao largo" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Procurar no Google Maps</a>
-    <label class="local-rotulo" for="local-texto">Cole aqui o link ou as coordenadas</label>
-    <input id="local-texto" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="local-situacao">
-    <p id="local-situacao" role="status"></p>
-    <p class="ent-menor">Ou toque no mapa, em cima da casa. Dá para arrastar o pin: a ponta marca o local.</p>
-    <div id="local-mapa"></div>
-    <a id="local-conferir" target="_blank" rel="noopener" hidden>Conferir este ponto no Google Maps</a>
+    ${naLista ? `<div class="local-abas" role="group" aria-label="Procurar em"><button type="button" data-local="aba" data-aba="ibge" aria-pressed="true">IBGE</button><button type="button" data-local="aba" data-aba="google" aria-pressed="false">Google Maps</button></div>
+    <section class="local-painel" data-painel="ibge">
+      <label class="local-rotulo" for="local-busca">Rua e número</label>
+      <input id="local-busca" autocomplete="off" spellcheck="false" value="${escapeHtml(rua ?? "")}">
+      <div id="local-achados" role="status"><p class="local-dica">Procurando…</p></div>
+    </section>` : ""}
+    <section class="local-painel" data-painel="google"${naLista ? " hidden" : ""}>
+      <a class="botao largo" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Abrir o Google Maps</a>
+      <label class="local-rotulo" for="local-texto">Copie de lá o link ou as coordenadas e cole aqui</label>
+      <input id="local-texto" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="local-situacao">
+      <p id="local-situacao" role="status"></p>
+    </section>
+    <section class="local-no-mapa"><h3>Local no mapa</h3>
+      <p id="local-pin" role="status"></p>
+      <div id="local-mapa"></div>
+      <a id="local-conferir" target="_blank" rel="noopener" hidden>Conferir este ponto no Google Maps</a>
+      ${ponto ? '<button type="button" class="largo perigo local-tirar" data-local="tirar">Tirar do mapa</button>' : ""}</section>
     <div class="pergunta-botoes"><button type="button" data-local="cancelar">Cancelar</button>
-      <button type="button" class="principal" data-local="salvar"${ponto ? "" : " disabled"}>Salvar local</button></div>
-    ${ponto ? '<button type="button" class="largo perigo local-tirar" data-local="tirar">Tirar do mapa</button>' : ""}</div>`;
+      <button type="button" class="principal" data-local="salvar"${ponto ? "" : " disabled"}>Salvar local</button></div></div>`;
 }
 
 /**
@@ -83,11 +100,16 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
   caixa.setAttribute("aria-labelledby", "local-titulo");
   caixa.innerHTML = htmlLocal(alvo);
   const el = seletor => caixa.querySelector(seletor);
-  const avisar = (texto, erro = false) => {
-    el("#local-situacao").textContent = texto;
-    el("#local-situacao").classList.toggle("ent-falta", erro);
+  const escrever = (seletor, texto, erro) => {
+    el(seletor).textContent = texto;
+    el(seletor).classList.toggle("ent-falta", erro);
+    el(seletor).classList.toggle("ent-ok", texto.startsWith("✓"));
   };
-  let ponto = alvo.ponto, mapa = null, pin = null, vez = 0, gravando = false, sugestoes = null;
+  const avisar = (texto, erro = false) => escrever("#local-situacao", texto, erro); // do link colado
+  const SEM_PIN = "Nenhum local marcado. Procure acima ou toque no mapa, em cima da casa.", SALVO = "Local já salvo. Para mudar, arraste o pin ou procure acima.";
+  /** De onde veio o pin que está no mapa. */
+  const contarDoPin = (texto = ponto ? SALVO : SEM_PIN, erro = false) => escrever("#local-pin", texto, erro);
+  let ponto = alvo.ponto, mapa = null, pin = null, vez = 0, gravando = false, achados = null, usada = null;
 
   function mostrarPonto(aproximar) {
     el('[data-local="salvar"]').disabled = !ponto || gravando;
@@ -107,27 +129,63 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     if (gravando) return;
     vez++; // um link que ainda estava abrindo não passa por cima
     ponto = { lat, lon: lng };
-    avisar("Pin no mapa. Se estiver certo, salve.");
+    limparEscolha();
+    contarDoPin("Marcado à mão. Se a ponta do pin está na casa, salve.");
     mostrarPonto(false);
   }
 
+  /** O pin mudou de origem: some o que dizia respeito à anterior. */
+  function limparEscolha() {
+    avisar("");
+    if (usada === null) return;
+    usada = null;
+    mostrarAchados();
+  }
+  function mostrarAchados() { if (achados) el("#local-achados").innerHTML = htmlAchados(achados, usada); }
+
   function usarSugestao(i) {
-    const s = sugestoes[i];
+    const s = achados.sugestoes[i];
     vez++;
     el("#local-texto").value = "";
+    limparEscolha();
     ponto = { lat: s.lat, lon: s.lon };
-    avisar(s.numero !== s.pedido ? `O pin está no ${s.numero}. Arraste até o ${s.pedido} e salve.`
-      : s.duvida ? "Confira bem este pin: ele está longe dos números vizinhos." : "Confira o pin no mapa. Se estiver certo, salve.");
+    usada = i;
+    mostrarAchados();
+    el(`[data-i="${i}"]`).focus({ preventScroll: true });
+    contarDoPin(s.numero !== s.pedido ? `IBGE: o pin está no ${s.numero}. Arraste até o ${s.pedido} e salve.`
+      : s.duvida ? "IBGE: confira bem, o pin está longe dos números vizinhos." : "IBGE. Se a ponta do pin está na casa, salve.");
     mostrarPonto(true);
-    el("#local-mapa")?.scrollIntoView({ block: "nearest" });
+    el(".local-no-mapa").scrollIntoView({ block: "nearest" });
+  }
+
+  let buscando = 0;
+  async function procurar() {
+    const minha = ++buscando;
+    let lista;
+    try { lista = await carregarEnderecos(); }
+    catch {
+      if (minha === buscando) el("#local-achados").innerHTML = '<p class="local-atencao">A lista não carregou. Use a aba Google Maps ou toque no mapa.</p>';
+      return;
+    }
+    if (minha !== buscando || !caixa.open || gravando) return;
+    achados = procurarNaLista(lista, el("#local-busca").value);
+    usada = null; // o pin que já está no mapa fica
+    mostrarAchados();
+  }
+
+  function trocarAba(aba) {
+    for (const b of caixa.querySelectorAll("[data-aba]")) b.setAttribute("aria-pressed", b.dataset.aba === aba);
+    for (const p of caixa.querySelectorAll("[data-painel]")) p.hidden = p.dataset.painel !== aba;
   }
 
   async function lerColado() {
     const minha = ++vez;
+    limparEscolha();
     let lido = lerLocal(el("#local-texto").value);
     if (lido.link) {
       ponto = null;
       mostrarPonto(false);
+      contarDoPin();
       avisar("Abrindo o link…");
       try { lido = lerLocal(await abrirLink(lido.link), true); }
       catch (e) { lido = { erro: e.campos?.link ?? e.message }; }
@@ -136,9 +194,11 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     if (lido.erro !== undefined) {
       ponto = lido.erro ? null : alvo.ponto; // apagou o texto: volta ao que estava
       avisar(lido.erro, true);
+      contarDoPin();
     } else {
       ponto = lido;
-      avisar("Achei. Confira o pin no mapa e salve.");
+      avisar("✓ Achei a posição.");
+      contarDoPin("Google Maps. Se a ponta do pin está na casa, salve.");
     }
     mostrarPonto(true);
   }
@@ -148,21 +208,22 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     gravando = true;
     vez++;
     caixa.querySelectorAll("button, input").forEach(b => { b.disabled = true; });
-    avisar("Gravando…");
+    contarDoPin("Gravando…");
     const erro = await salvar(valor);
     if (!erro) return caixa.close();
     gravando = false;
     caixa.querySelectorAll("button, input").forEach(b => { b.disabled = false; });
-    avisar(erro, true);
+    contarDoPin(erro, true);
     mostrarPonto(false);
   }
 
-  const acoes = { cancelar: () => caixa.close(), salvar: () => ponto && gravar(ponto), tirar: () => gravar(null), sugestao: d => usarSugestao(Number(d.i)) };
+  const acoes = { cancelar: () => caixa.close(), salvar: () => ponto && gravar(ponto), tirar: () => gravar(null), sugestao: d => usarSugestao(Number(d.i)), aba: d => trocarAba(d.aba) };
   caixa.addEventListener("click", ev => {
     const botao = ev.target.closest("[data-local]");
     if (botao) acoes[botao.dataset.local]?.(botao.dataset);
   });
   el("#local-texto").addEventListener("input", lerColado);
+  el("#local-busca")?.addEventListener("input", procurar);
   const fechar = () => caixa.close();
   caixa.addEventListener("close", () => {
     vez++;
@@ -175,12 +236,8 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
   caixa.showModal();
   mostrarPonto(false);
 
-  buscarSugestoes(alvo).then(achadas => {
-    if (!caixa.open || gravando || !achadas) return;
-    sugestoes = achadas;
-    el(".local-sugestoes").innerHTML = htmlSugestoes(achadas);
-    el(".local-sugestoes").hidden = false;
-  }).catch(() => { /* sem a lista, os outros jeitos continuam valendo */ });
+  contarDoPin();
+  if (el("#local-busca")) procurar();
 
   carregarLeaflet().then(() => {
     if (!caixa.open) return;
@@ -189,5 +246,5 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     if (origem) marcaDaOrigem(origem).addTo(mapa);
     mapa.on("click", ev => marcarNoMapa(ev.latlng));
     mostrarPonto(true);
-  }).catch(() => { if (caixa.open) el("#local-mapa").replaceWith(Object.assign(document.createElement("p"), { className: "ent-menor", textContent: "O mapa não carregou, mas dá para colar o link e salvar." })); });
+  }).catch(() => { if (caixa.open) el("#local-mapa").replaceWith(Object.assign(document.createElement("p"), { className: "ent-menor", textContent: "O mapa não carregou, mas dá para procurar acima e salvar." })); });
 }
