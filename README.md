@@ -14,7 +14,7 @@ Produzir ovos de Páscoa exige comprar ingredientes antes de saber a demanda. Co
 |---|---|
 | **Pedidos** | Lista com filtro por dia, busca e totais. O pedido abre num resumo só de leitura, com a edição à parte. Pedido novo em poucos toques, preço sugerido, pagamentos e confirmação pronta para o WhatsApp |
 | **Produção** | Ovos do dia por cidade e turno, com status de cada um e impressão para a cozinha |
-| **Entregas** | Entregas do dia por turno, com mapa, contato e aviso de valor a receber |
+| **Entregas** | Entregas do dia por turno, com mapa por cores e detalhes do pedido no pin, local marcado uma vez por endereço, contato e aviso de valor a receber |
 | **Pronta entrega** | Fila por ordem de chegada para os ovos prontos sem dono: extras e de pedidos cancelados |
 | **Métricas** | Recheios, chocolates, docinhos, receitas e ingredientes dos pedidos feitos |
 | **Financeiro** | Receita, recebido, a receber, gastos, caixa e quem deve |

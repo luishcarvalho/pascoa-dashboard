@@ -27,6 +27,23 @@ function dataBr(iso) {
   return `${semana} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
+/** O ovo por extenso, na Produção e nas Entregas: { principal, detalhes }. */
+function ovoPorExtenso(i, catalogo) {
+  const nome = (grupo, id) => [...catalogo[grupo], ...(catalogo.inativos?.[grupo] ?? [])].find(o => o.id === id)?.nome
+    ?? `Fora do catálogo (nº ${id})`;
+  const recheio = !i.recheio_id ? "recheio não informado"
+    : i.recheio2_id ? `½ ${nome("recheios", i.recheio_id)} + ½ ${nome("recheios", i.recheio2_id)}`
+    : nome("recheios", i.recheio_id);
+  return {
+    principal: `${i.tipo_ovo} · ${recheio}`,
+    detalhes: [
+      i.chocolate_id ? `chocolate ${nome("chocolates", i.chocolate_id)}` : "chocolate não informado",
+      i.casca_id && `casca ${nome("cascas", i.casca_id)}`,
+      i.docinho_id ? `docinho ${nome("docinhos", i.docinho_id)}` : "sem docinho",
+    ].filter(Boolean).join(" · "),
+  };
+}
+
 /** Etiqueta com o número do pedido, igual em todas as telas. */
 const etiquetaPedido = numero => (numero ? `<span class="numero-pedido" title="Pedido ${escapeHtml(numero)}">${escapeHtml(numero)}</span>` : "");
 
@@ -42,7 +59,7 @@ const TELAS = [
   ["Números", [
     ["metricas", "Métricas", '<path d="M4 20h16"/><path d="M7 20v-7"/><path d="M12 20V5"/><path d="M17 20v-10"/>'],
     ["financeiro", "Financeiro", '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/>'],
-    ["gastos", "Gastos", '<clipPath id="recorte-cupom"><path d="M0 2.1h24V24H0z"/></clipPath><g clip-path="url(#recorte-cupom)"><path class="cupom" d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></g><path class="fenda" d="M3 1.2h18"/>'],
+    ["gastos", "Gastos", '<clipPath id="recorte-cupom"><path d="M0 0h24v22.2H0z"/></clipPath><g class="recibo"><g clip-path="url(#recorte-cupom)"><path class="cupom" d="M6 21V3h12v18M9 8h6M9 12h6"/></g><path class="rasgo" pathLength="1" d="M6 21l3-2 3 2 3-2 3 2"/></g>'],
     ["predicao", "Predição", '<path pathLength="1" d="M4 17l5-5 4 3 7-8"/><path pathLength="1" d="M20 7h-5"/><path pathLength="1" d="M20 7v5"/>'],
   ]],
 ];
@@ -53,11 +70,12 @@ const DESENHOS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   fechar: '<path d="M6 6l12 12M18 6L6 18"/>',
   voltar: '<path d="M15 5l-7 7 7 7"/>',
-  atualizar: '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>',
+  atualizar: '<path class="giro" d="M19.7 15.6A8.5 8.5 0 1 1 12 3.5c2.4 0 4.6.95 6.3 2.6L20.5 8.3M20.5 3.5v4.8h-4.8"/>',
   imprimir: '<path d="M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z"/>',
   calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
   feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
   avancar: '<path d="M9 5l7 7-7 7"/>',
+  local: '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   alerta: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l8 13.9a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM10.9 8.6v6h2.2v-6zM10.9 16.2v2.2h2.2v-2.2z"/>',
   // Um astro só: na lua, o círculo cresce e outro entra e o morde; no sol, ele encolhe e os raios saem.
   tema: '<mask id="fora-da-mordida"><path fill="#fff" stroke="none" d="M-6-6h36v36H-6z"/><circle class="mordida" cx="18" cy="6" r="7.8" fill="#000" stroke="none"/></mask>' +
@@ -372,8 +390,38 @@ function perguntar(texto) {
   });
 }
 
+/**
+ * Dá uma volta na seta de Atualizar e continua enquanto a tela carrega. O ângulo é posto a cada quadro no botão
+ * do momento, porque as telas o redesenham no meio do giro e uma animação de CSS recomeçaria do zero.
+ */
+let girando = false;
+function girarAtualizar() {
+  if (girando || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  girando = true;
+  const VOLTA_MS = 700, inicio = performance.now();
+  let voltas = 0;
+  const quadro = agora => {
+    const seta = document.querySelector(".giro")?.closest(".desenho"), botao = seta?.closest("button");
+    const t = (agora - inicio) / VOLTA_MS - voltas;
+    if (t >= 1) {
+      voltas = Math.floor((agora - inicio) / VOLTA_MS);
+      if (!botao || !(botao.disabled || botao.getAttribute("aria-disabled") === "true")) {
+        if (seta) seta.style.transform = "";
+        girando = false;
+        return;
+      }
+    } else if (seta) seta.style.transform = `rotate(${360 * Math.max(0, t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2)}deg)`;
+    requestAnimationFrame(quadro);
+  };
+  requestAnimationFrame(quadro);
+}
+
 if (typeof document !== "undefined") {
+  // O contorno de foco é para quem usa o teclado; no toque ou no mouse, ficaria "selecionado" sem motivo.
+  document.addEventListener("pointerdown", () => { document.documentElement.dataset.ponteiro = ""; }, true);
+  document.addEventListener("keydown", () => { delete document.documentElement.dataset.ponteiro; }, true);
   document.addEventListener("click", ev => {
+    if (ev.target.closest?.("button")?.querySelector(".giro")) girarAtualizar();
     const botao = ev.target.closest?.("[data-menu]"), dia = ev.target.closest?.("[data-calendario]");
     if (botao) abrirGaveta(botao.dataset.menu);
     if (dia) abrirCalendario(dia);

@@ -12,12 +12,34 @@
 .ent-cartao.entregue { background: var(--surface2); }
 .ent-cliente { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .ent-cliente a { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; color: var(--text); font-size: 17px; font-weight: 600; text-underline-offset: 3px; }
-.ent-numero, .ent-pino {
+.ent-numero {
   flex: none; display: flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px;
-  border-radius: 99px; background: var(--accent); color: var(--sobre-accent); font-weight: 600; font-size: 15px;
+  border-radius: 99px; background: var(--cor, var(--accent)); color: var(--tinta, var(--sobre-accent)); font-weight: 600; font-size: 15px;
 }
-.ent-pino { min-width: 36px; height: 36px; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,0.5); }
-.ent-cartao.entregue .ent-numero { background: var(--text2); color: var(--bg); }
+/* Pin do mapa: a cor de fundo do turno pinta o desenho, e a ponta de baixo é o local */
+.ent-pino { position: relative; display: block; width: 40px; height: 50px; color: var(--tinta, #1c1a16); }
+.ent-pino svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.5)); }
+.ent-pino-forma { fill: var(--cor, #f9b195); stroke: var(--borda, #a8492a); stroke-width: 2; stroke-linejoin: round; }
+.ent-pino-casa { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ent-pino b { position: absolute; inset: 2px 0 auto; line-height: 34px; text-align: center; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.ent-pino b.longo { font-size: 12px; }
+.ent-pino.origem { --cor: #7a4b32; --borda: #fff3e6; --tinta: #fff3e6; } /* chocolate */
+/* Turnos em tons pastel, com contorno escuro da mesma cor. A mesma cor no número do cartão, no filtro e no mapa, igual nos dois temas porque o mapa é o mesmo */
+.turno-manha { --cor: #ffdc80; --borda: #946200; --tinta: #3d2b00; }
+.turno-tarde { --cor: #f9b195; --borda: #a8492a; --tinta: #45180a; }
+.turno-noite { --cor: #c9b8fa; --borda: #6146b8; --tinta: #26164f; }
+.turno-sem { --cor: #a9d3f7; --borda: #2b6a9e; --tinta: #0d2f4d; }
+:is(.ent-numero, .ent-pino).entregue { --cor: #a8dfb9; --borda: #2c7a48; --tinta: #0f3a20; }
+.ent-turnos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: var(--vao); }
+.ent-turnos button:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+.ent-turnos button { padding-inline: 10px; font-size: 15px; gap: 6px; }
+.ent-turnos i { background: var(--cor); width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.ent-turnos span { font-weight: 400; opacity: 0.75; }
+@media (min-width: 760px) { .ent-turnos { display: flex; flex-wrap: wrap; } .ent-turnos button { padding-inline: 16px; } }
+.ent-sem-local { margin-top: 4px; font-size: 15px; font-weight: 600; color: var(--ambar); }
+.ent-local { align-self: flex-start; margin: 6px 0 2px; padding: 6px 12px 6px 8px; font-size: 15px; }
+.ent-local:not(.falta) { padding-left: 0; border-color: transparent; background: transparent; color: var(--text2); font-weight: 400; }
+.ent-local.falta { border-color: var(--accent); }
 .ent-endereco { font-size: 18px; font-weight: 500; }
 .ent-telefone { display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; color: var(--text); text-underline-offset: 3px; }
 .ent-obs { margin: 4px 0 8px; }
@@ -26,9 +48,53 @@
 .ent-acoes .botao:only-of-type, .ent-acoes .principal, .ent-feito { grid-column: 1 / -1; }
 .ent-feito { min-height: 48px; display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--green); }
 
+/* Janela Marcar local */
+.pergunta.local { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+.local h2 { margin-bottom: 6px; }
+.pergunta .local-alvo { margin-bottom: 14px; font-size: 16px; white-space: normal; }
+.local-rotulo { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 500; color: var(--text2); }
+.pergunta #local-situacao { margin-top: 6px; font-size: 15px; }
+#local-situacao { min-height: 1.5em; } /* espaço reservado: o mapa não pula quando o aviso aparece */
+.pergunta .ent-menor { margin: 10px 0 8px; font-size: 14px; }
+#local-mapa { height: min(300px, 32vh); border: 1px solid var(--border2); border-radius: 12px; z-index: 0; }
+#local-conferir:not([hidden]) { display: flex; align-items: center; min-height: 44px; color: var(--text); font-size: 15px; text-underline-offset: 3px; }
+.local-tirar { margin-top: 10px; }
+
 #ent-mapa { height: min(420px, 55vh); margin-top: var(--vao); border: 1px solid var(--border2); border-radius: 16px; z-index: 0; }
-[data-theme="dark"] #ent-mapa .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9); }
+[data-theme="dark"] :is(#ent-mapa, #local-mapa) .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9); }
 #ent-mapa .leaflet-popup-content-wrapper, #ent-mapa .leaflet-popup-tip { background: var(--surface); color: var(--text); }
-#ent-mapa .leaflet-popup-content p { margin: 2px 0; font-size: 15px; }
-#ent-mapa .leaflet-control-zoom a, #ent-mapa a.leaflet-popup-close-button { width: 44px; height: 44px; line-height: 44px; }
-#ent-mapa .leaflet-popup-content { margin-right: 48px; }
+#ent-mapa .leaflet-popup-content p { margin: 0; font-size: 15px; }
+.ent-balao, .ent-pino { font-family: 'DM Sans', system-ui, sans-serif; }
+.ent-balao {
+  display: grid; justify-items: stretch; gap: 2px; width: 100%; padding: 14px 16px 10px; border: 0; border-radius: 0; background: transparent;
+  font-size: 15px; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal;
+}
+.ent-balao + .ent-balao { border-top: 1px solid var(--border2); }
+.ent-balao strong { min-width: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; }
+.ent-balao-topo { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.ent-balao:first-child .ent-balao-topo { padding-right: 32px; } /* o X fica ao lado */
+.ent-balao-ovos { color: var(--text2); }
+.ent-balao-pe { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ent-balao-abrir { display: inline-flex; align-items: center; gap: 2px; margin-right: -4px; color: var(--accent); font-weight: 600; }
+.ent-balao-abrir .desenho { width: 18px; height: 18px; }
+.ent-partida { display: block; padding: 14px 52px 14px 16px; font: 600 16px/1.3 'DM Sans', system-ui, sans-serif; }
+:is(#ent-mapa, #local-mapa) .leaflet-control-zoom a, #ent-mapa a.leaflet-popup-close-button { width: 44px; height: 44px; line-height: 44px; }
+#ent-mapa .leaflet-popup-content { margin: 0; }
+#ent-mapa .leaflet-popup-content-wrapper { padding: 0; overflow: hidden; border-radius: 14px; }
+
+/* Detalhes do pedido (detalhe.js) */
+.pergunta.detalhe { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
+.detalhe .det-topo { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 20px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.det-topo h2 { flex: 1; min-width: 0; font-size: 19px; overflow-wrap: anywhere; }
+.detalhe .det-corpo { padding: 4px 20px 20px; }
+.detalhe p { font-size: 16px; }
+.detalhe section { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.detalhe h3 { margin-bottom: 6px; font-size: 14px; font-weight: 500; color: var(--text2); }
+.det-corpo .ent-menor { font-size: 15px; }
+.det-ovo + .det-ovo { margin-top: 12px; }
+.det-ovo > div { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.det-selo { flex: none; padding: 1px 10px; border-radius: 99px; background: #ffdc80; color: #3d2b00; font-size: 13px; font-weight: 500; }
+.det-selo.pronto { background: #a8dfb9; color: #0f3a20; }
+.det-conta { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.det-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.det-acoes .det-ir { grid-column: 1 / -1; }

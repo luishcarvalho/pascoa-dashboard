@@ -24,3 +24,6 @@ _import/
 
 # endereços de clientes geocodificados — nunca commitar
 data/geocache.json
+
+# Ponto de partida das entregas no site local (nunca no git)
+.dev.vars
