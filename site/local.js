@@ -48,10 +48,19 @@ function lerLocal(texto, aberto = false) {
 
 // ── 2. JANELA ────────────────────────────────────────────────────────────────
 
-/** `alvo`: { cliente, endereco, link (Google Maps), ponto (ou null) }. */
+/** O que a lista do IBGE achou. null: não se aplica (outra cidade ou endereço sem número). */
+function htmlSugestoes(sugestoes) {
+  if (!sugestoes) return "";
+  if (!sugestoes.length) return '<p class="ent-menor">Este endereço não está na lista do IBGE. Marque de outro jeito abaixo.</p>';
+  return `<p class="ent-menor">Sugestão pela lista do IBGE. Toque para ver no mapa:</p>${sugestoes.map((s, i) =>
+    `<button type="button" data-local="sugestao" data-i="${i}">${icone("local")}<span>${escapeHtml(`${s.nome}, ${s.numero}`)}${s.numero === s.pedido ? "" : ` (não achei o ${s.pedido})`}</span></button>`).join("")}`;
+}
+
+/** `alvo`: { cliente, endereco, link (Google Maps), ponto (ou null), rua e cidade (para a sugestão) }. */
 function htmlLocal({ cliente, endereco, link, ponto }) {
   return `<div><h2 id="local-titulo">Onde fica?</h2>
     <p class="local-alvo"><strong>${escapeHtml(cliente)}</strong><br>${escapeHtml(endereco)}</p>
+    <div class="local-sugestoes" role="status" hidden></div>
     <a class="botao largo" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Procurar no Google Maps</a>
     <label class="local-rotulo" for="local-texto">Cole aqui o link ou as coordenadas</label>
     <input id="local-texto" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="local-situacao">
@@ -78,7 +87,7 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     el("#local-situacao").textContent = texto;
     el("#local-situacao").classList.toggle("ent-falta", erro);
   };
-  let ponto = alvo.ponto, mapa = null, pin = null, vez = 0, gravando = false;
+  let ponto = alvo.ponto, mapa = null, pin = null, vez = 0, gravando = false, sugestoes = null;
 
   function mostrarPonto(aproximar) {
     el('[data-local="salvar"]').disabled = !ponto || gravando;
@@ -100,6 +109,17 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     ponto = { lat, lon: lng };
     avisar("Pin no mapa. Se estiver certo, salve.");
     mostrarPonto(false);
+  }
+
+  function usarSugestao(i) {
+    const s = sugestoes[i];
+    vez++;
+    el("#local-texto").value = "";
+    ponto = { lat: s.lat, lon: s.lon };
+    avisar(s.numero !== s.pedido ? `O pin está no ${s.numero}. Arraste até o ${s.pedido} e salve.`
+      : s.duvida ? "Confira bem este pin: ele está longe dos números vizinhos." : "Confira o pin no mapa. Se estiver certo, salve.");
+    mostrarPonto(true);
+    el("#local-mapa")?.scrollIntoView({ block: "nearest" });
   }
 
   async function lerColado() {
@@ -137,8 +157,11 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
     mostrarPonto(false);
   }
 
-  const acoes = { cancelar: () => caixa.close(), salvar: () => ponto && gravar(ponto), tirar: () => gravar(null) };
-  caixa.addEventListener("click", ev => acoes[ev.target.closest("[data-local]")?.dataset.local]?.());
+  const acoes = { cancelar: () => caixa.close(), salvar: () => ponto && gravar(ponto), tirar: () => gravar(null), sugestao: d => usarSugestao(Number(d.i)) };
+  caixa.addEventListener("click", ev => {
+    const botao = ev.target.closest("[data-local]");
+    if (botao) acoes[botao.dataset.local]?.(botao.dataset);
+  });
   el("#local-texto").addEventListener("input", lerColado);
   const fechar = () => caixa.close();
   caixa.addEventListener("close", () => {
@@ -151,6 +174,13 @@ function escolherLocal(alvo, { centro, origem, abrirLink, salvar }) {
   document.body.append(caixa);
   caixa.showModal();
   mostrarPonto(false);
+
+  buscarSugestoes(alvo).then(achadas => {
+    if (!caixa.open || gravando || !achadas) return;
+    sugestoes = achadas;
+    el(".local-sugestoes").innerHTML = htmlSugestoes(achadas);
+    el(".local-sugestoes").hidden = false;
+  }).catch(() => { /* sem a lista, os outros jeitos continuam valendo */ });
 
   carregarLeaflet().then(() => {
     if (!caixa.open) return;

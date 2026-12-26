@@ -474,6 +474,7 @@ function iniciar() {
     escolherLocal({
       cliente: x.cliente ?? "Cliente não informado", endereco: [x.endereco_entrega ?? "Endereço a combinar", x.cidade].filter(Boolean).join(", "),
       link: linkMapa({ ...x, lat: null, lon: null }) ?? "https://www.google.com/maps", ponto: temPonto(x) ? { lat: x.lat, lon: x.lon } : null,
+      rua: x.endereco_entrega, cidade: x.cidade,
     }, { centro: perto ? [perto.lat, perto.lon] : CENTRO_PADRAO, origem: e.rota.origem, abrirLink: ent.abrirLink, salvar: ponto => ent.marcarLocal(id, ponto) });
   }
 

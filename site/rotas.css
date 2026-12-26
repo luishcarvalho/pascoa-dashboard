@@ -54,6 +54,8 @@
 .pergunta.local { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); }
 .local h2 { margin-bottom: 6px; }
 .pergunta .local-alvo { margin-bottom: 14px; font-size: 16px; white-space: normal; }
+.local-sugestoes { margin-bottom: 12px; }
+.local-sugestoes button { width: 100%; margin-top: 6px; border-color: var(--accent); white-space: normal; }
 .local-rotulo { display: block; margin: 14px 0 6px; font-size: 14px; font-weight: 500; color: var(--text2); }
 .pergunta #local-situacao { margin-top: 6px; font-size: 15px; }
 #local-situacao { min-height: 1.5em; } /* espaço reservado: o mapa não pula quando o aviso aparece */
