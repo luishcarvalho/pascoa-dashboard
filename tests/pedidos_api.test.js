@@ -54,7 +54,7 @@ test("pedido vem no formato do contrato", async () => {
     id: 1, numero: 1, temporada: 2027, versao: 1,
     cliente: { id: 1, nome: "Ana Exemplo", telefone: "37900000001" },
     data_pedido: "2027-02-15", dia_entrega: "2027-03-26", turno: "Tarde",
-    modalidade: "entrega", endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste",
+    modalidade: "entrega", endereco_entrega: "Rua Fictícia 10", cidade: "Dores",
     taxa_entrega_centavos: 500, observacao: null,
     itens: [
       { id: 1, tipo_ovo: "Colher", chocolate_id: 1, casca_id: null, recheio_id: 3, recheio2_id: null, docinho_id: 2,
@@ -139,9 +139,9 @@ test("cria o pedido completo com cliente novo, itens e pagamentos", async () => 
   const env = criarEnv();
   const r = await criar(env, {
     chave_envio: CHAVE, temporada: 2027, criado_por: "forjado@exemplo.com",
-    cliente: { nome: "  Bia Exemplo ", telefone: "+55 (37) 90000-0009", endereco: "", cidade: "Cidade Teste" },
+    cliente: { nome: "  Bia Exemplo ", telefone: "+55 (37) 90000-0009", endereco: "", cidade: "Dores" },
     data_pedido: "2027-02-01", dia_entrega: "2027-03-27", turno: "Manhã", modalidade: "entrega",
-    endereco_entrega: "Rua Modelo 5", cidade: "Cidade Teste", taxa_entrega_centavos: 800, observacao: "   ",
+    endereco_entrega: "Rua Modelo 5", cidade: "Dores", taxa_entrega_centavos: 800, observacao: "   ",
     itens: [{ ...COLHER, docinho_id: 2, status: "entregue" }, { ...COLHER, tipo_ovo: "Trufado", casca_id: 2, preco_centavos: 6000 }],
     pagamentos: [{ valor_centavos: 3000, data: "2027-02-01", metodo: "Pix" }, { valor_centavos: 1 }],
   });
@@ -568,4 +568,19 @@ test("status do item: muda só o status, sem alterar a versão", async () => {
   assert.deepEqual(r.corpo.pedido, antes);
   for (const status of ["pronto", null, 1]) conferirErro(await mudarStatus(env, 1, { status }), "status");
   assert.equal((await mudarStatus(env, 999, { status: "feito" })).status, 404);
+});
+
+test("cidade fora da lista é recusada no pedido e no cliente; o pedido antigo aceita outras mudanças", async () => {
+  const env = criarEnv();
+  const r = await criar(env, novo({ cidade: "Abaeté" }));
+  assert.equal(r.status, 400);
+  assert.deepEqual(r.corpo.erro.campos, { cidade: "Escolha Dores ou Divinópolis." });
+  const c = await criar(env, novo({ cliente_id: null, cliente: { nome: "Bia", cidade: "Abaeté" } }));
+  assert.deepEqual(Object.keys(c.corpo.erro.campos), ["cliente.cidade"]);
+
+  env.DB.sqlite.exec("UPDATE pedidos SET cidade = 'Abaeté' WHERE id = 1");
+  const { pedido } = (await ler(env, 1)).corpo;
+  const p = await alterar(env, 1, { versao: pedido.versao, observacao: "x" });
+  assert.equal(p.status, 200);
+  assert.equal(p.corpo.pedido.cidade, "Abaeté");
 });

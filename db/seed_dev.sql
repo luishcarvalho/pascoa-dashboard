@@ -5,18 +5,18 @@ DELETE FROM pagamentos; DELETE FROM itens; DELETE FROM ovos_prontos; DELETE FROM
 DELETE FROM clientes;   DELETE FROM gastos;
 
 INSERT INTO clientes (id, nome, telefone, endereco, cidade) VALUES
-  (1, 'Ana Exemplo',            '37900000001', 'Rua Fictícia 10',  'Cidade Teste'),
-  (2, 'José Teste',             '37900000002', 'Avenida Modelo 20', 'Cidade Teste'),
-  (3, 'Márcia Amostra',         NULL,          NULL,               'Outra Cidade'),
-  (4, 'Cliente <b>HTML</b> & Cia', '37900000004', 'Rua "Aspas" 40', 'Cidade Teste');
+  (1, 'Ana Exemplo',            '37900000001', 'Rua Fictícia 10',  'Dores'),
+  (2, 'José Teste',             '37900000002', 'Avenida Modelo 20', 'Dores'),
+  (3, 'Márcia Amostra',         NULL,          NULL,               'Divinópolis'),
+  (4, 'Cliente <b>HTML</b> & Cia', '37900000004', 'Rua "Aspas" 40', 'Dores');
 
 INSERT INTO pedidos (id, temporada, cliente_id, data_pedido, dia_entrega, turno, modalidade, endereco_entrega, cidade, taxa_entrega_centavos, observacao) VALUES
-  (1, 2027, 1, '2027-02-15', '2027-03-26', 'Tarde', 'entrega',  'Rua Fictícia 10',   'Cidade Teste', 500, NULL),
-  (2, 2027, 2, '2027-02-16', '2027-03-26', 'Manhã', 'retirada', NULL,                'Cidade Teste', 0,   'Retira às 10h'),
-  (3, 2027, 3, '2027-02-20', '2027-03-27', 'Noite', 'retirada', NULL,                'Outra Cidade', 0,   NULL),
-  (4, 2027, 4, '2027-02-21', '2027-03-28', 'Manhã', 'entrega',  'Rua "Aspas" 40',    'Cidade Teste', 0,   '<i>obs</i>'),
-  (5, 2026, 1, NULL,         '2026-04-03', 'Tarde', 'entrega',  'Rua Fictícia 10',   'Cidade Teste', 0,   NULL),
-  (7, 2027, 3, '2027-02-22', NULL,         NULL,    'entrega',  NULL,                'Outra Cidade', 0,   'Vai informar dia e endereço'),
+  (1, 2027, 1, '2027-02-15', '2027-03-26', 'Tarde', 'entrega',  'Rua Fictícia 10',   'Dores', 500, NULL),
+  (2, 2027, 2, '2027-02-16', '2027-03-26', 'Manhã', 'retirada', NULL,                'Dores', 0,   'Retira às 10h'),
+  (3, 2027, 3, '2027-02-20', '2027-03-27', 'Noite', 'retirada', NULL,                'Divinópolis', 0,   NULL),
+  (4, 2027, 4, '2027-02-21', '2027-03-28', 'Manhã', 'entrega',  'Rua "Aspas" 40',    'Dores', 0,   '<i>obs</i>'),
+  (5, 2026, 1, NULL,         '2026-04-03', 'Tarde', 'entrega',  'Rua Fictícia 10',   'Dores', 0,   NULL),
+  (7, 2027, 3, '2027-02-22', NULL,         NULL,    'entrega',  NULL,                'Divinópolis', 0,   'Vai informar dia e endereço'),
   (6, 2025, NULL, NULL,      '2025-04-19', NULL,    'retirada', NULL,                NULL,           0,   NULL);
 
 INSERT INTO itens (id, pedido_id, tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, infantil, preco_centavos, status) VALUES

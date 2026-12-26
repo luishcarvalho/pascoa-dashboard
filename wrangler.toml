@@ -9,3 +9,10 @@ binding = "DB"
 database_name = "pascoa"
 database_id = "c727f23e-e599-4d6e-a1f9-1d37f5f64e60"
 migrations_dir = "db/migrations"
+
+# Dados inventados, para mostrar o site (botão ao lado da lua/sol). Nunca recebe pedido de verdade.
+[[d1_databases]]
+binding = "DB_FICTICIO"
+database_name = "pascoa-ficticio"
+database_id = "36cf84d1-fb83-475f-a4a3-8c219de74830"
+migrations_dir = "db/migrations"

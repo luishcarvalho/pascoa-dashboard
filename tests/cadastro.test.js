@@ -23,14 +23,14 @@ const CATALOGO = {
     { tipo_ovo: "Trufado", faixa: "normal", preco_centavos: 7500 },
   ],
 };
-const ANA = { id: 1, nome: "Ana Exemplo", telefone: "37900000001", endereco: "Rua Fictícia 10", cidade: "Cidade Teste", observacao: null, versao: 1 };
-const HTML = { id: 4, nome: 'Cliente <b>HTML</b> & Cia', telefone: "37900000004", endereco: 'Rua "Aspas" 40', cidade: "Cidade Teste", observacao: null, versao: 1 };
+const ANA = { id: 1, nome: "Ana Exemplo", telefone: "37900000001", endereco: "Rua Fictícia 10", cidade: "Dores", observacao: null, versao: 1 };
+const HTML = { id: 4, nome: 'Cliente <b>HTML</b> & Cia', telefone: "37900000004", endereco: 'Rua "Aspas" 40', cidade: "Dores", observacao: null, versao: 1 };
 
 function pedidoSalvo(mudancas = {}) {
   const p = {
     id: 10, temporada: 2027, versao: 3, cliente: { id: 1, nome: ANA.nome, telefone: ANA.telefone },
     data_pedido: "2027-02-15", dia_entrega: "2027-03-26", turno: "Tarde", modalidade: "entrega",
-    endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste", taxa_entrega_centavos: 500, observacao: null,
+    endereco_entrega: "Rua Fictícia 10", cidade: "Dores", taxa_entrega_centavos: 500, observacao: null,
     itens: [
       { id: 100, tipo_ovo: "Colher", chocolate_id: 1, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null, infantil: 0, preco_centavos: 7000, status: "feito", observacao: null },
       { id: 101, tipo_ovo: "Colher", chocolate_id: 3, casca_id: null, recheio_id: 9, recheio2_id: null, docinho_id: 12, infantil: 0, preco_centavos: 6500, status: "a_fazer", observacao: "Sem lactose" },
@@ -183,7 +183,7 @@ test("texto e link do WhatsApp", () => {
   p.itens[0].recheio2_id = 3;
   const t = ctx.textoWhatsApp(p, CATALOGO, "pix@exemplo.com");
   for (const trecho of ["Oi, Ana!", "meio Brigadeiro e meio Ninho com Nutella: R$ 70,00", "Dia: a combinar", "Turno: a combinar",
-    "Entrega: Rua Fictícia 10, Cidade Teste", "Taxa de entrega: R$ 5,00", "Total: R$ 140,00", "Pago: R$ 50,00", "Falta: R$ 90,00",
+    "Entrega: Rua Fictícia 10, Dores", "Taxa de entrega: R$ 5,00", "Total: R$ 140,00", "Pago: R$ 50,00", "Falta: R$ 90,00",
     "Chave Pix: pix@exemplo.com", "Ainda falta combinar: dia, turno"]) assert.ok(t.includes(trecho), trecho);
   const comNumero = ctx.textoWhatsApp({ ...p, id: 987, numero: 12 }, CATALOGO, null);
   assert.match(comNumero, /pedido de Páscoa:\n\n🧾 Pedido 12\n🥚 1\. Ovo/);
@@ -222,7 +222,7 @@ test("cliente conhecido: corpo do POST e limpeza do rascunho", async () => {
   await a.cad.salvar();
   assert.deepEqual(a.escritas()[0].corpo, {
     chave_envio: "chave-1", temporada: 2027, cliente_id: 1, dia_entrega: "2027-03-26", turno: "Manhã", modalidade: "entrega",
-    endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste", taxa_entrega_centavos: 0, observacao: null,
+    endereco_entrega: "Rua Fictícia 10", cidade: "Dores", taxa_entrega_centavos: 0, observacao: null,
     itens: [{ tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1, recheio2_id: null, docinho_id: null, infantil: 0, preco_centavos: 7000, observacao: null }],
     pagamentos: [{ valor_centavos: 3500, data: "2027-02-20", metodo: "Pix", observacao: null }],
   });
@@ -827,7 +827,7 @@ test("edição com resposta perdida e mudança de outra pessoa: o aviso continua
     const a = await editando(s.rotas);
     a.cad.escolher("turno", "Noite");
     await a.cad.salvar();
-    s.mudar({ cidade: "Outra Cidade", versao });
+    s.mudar({ cidade: "Divinópolis", versao });
     a.cad.digitar("observacao", "Minha");
     await a.cad.salvar();
     assert.equal(a.e.aviso.codigo, "versao_desatualizada", falha);
@@ -1100,7 +1100,7 @@ test("corrigir cliente: PATCH só com o que mudou, sem tocar no endereço do ped
   await a.cad.salvarCliente();
   assert.deepEqual(a.escritas()[0].corpo, { versao: 5, nome: "Ana Corrigida", endereco: "Rua Mudou 5", observacao: null });
   assert.equal(a.e.tela, "form");
-  assert.match(perguntas[0], /No pedido: Rua Fictícia 10, Cidade Teste\nNo cadastro: Rua Mudou 5, Cidade Teste/);
+  assert.match(perguntas[0], /No pedido: Rua Fictícia 10, Dores\nNo cadastro: Rua Mudou 5, Dores/);
   assert.equal(a.e.form.endereco, "Rua Fictícia 10");
   assert.equal(a.e.form.observacao, "Rascunho do pedido");
   assert.ok(a.html().includes("Ana Corrigida"));
@@ -1223,7 +1223,7 @@ test("resumo: mostra o pedido sem nenhum campo, e só Editar abre o formulário"
   assert.equal(a.e.tela, "resumo");
   assert.equal(a.e.form, null);
   assert.doesNotMatch(h, /<input|<textarea|aria-pressed|data-acao="(salvar|mudar\w+|escolher\w*|removerPagamento)"/);
-  for (const t of [/Ana Exemplo/, /\(37\) 90000-0001/, />Feito</, />A fazer</, /Sem lactose/, /sex 26\/03/, /Tarde/, /Rua Fictícia 10, Cidade Teste/, /R\$\s140,00/, /R\$\s90,00/, /Confirmar no WhatsApp/, /Cancelar pedido/]) assert.match(h, t);
+  for (const t of [/Ana Exemplo/, /\(37\) 90000-0001/, />Feito</, />A fazer</, /Sem lactose/, /sex 26\/03/, /Tarde/, /Rua Fictícia 10, Dores/, /R\$\s140,00/, /R\$\s90,00/, /Confirmar no WhatsApp/, /Cancelar pedido/]) assert.match(h, t);
   await a.cad.editar();
   assert.equal(a.e.tela, "form");
   assert.match(a.html(), /Editar pedido/);
@@ -1425,4 +1425,33 @@ test("lista: filtro por dia e números acompanham o que está à vista; depois d
   Object.assign(a.e, { tela: "salvo", salvo: pedidos[0] });
   a.cad.voltar();
   assert.equal(a.e.dia, "");
+});
+
+// ── Cidade: só as da lista ──
+
+test("cidade em botões: cliente novo leva ao pedido, tocar de novo tira, e não há campo livre", async () => {
+  const a = await preparado({ "POST pedidos": c => ok({ pedido: gravado(c) }, 201) });
+  a.cad.trocarCliente();
+  a.cad.clienteNovo();
+  a.cad.digitar("cliente_novo.nome", "Bia Fictícia");
+  assert.doesNotMatch(a.html(), /<input[^>]*cidade/);
+  a.cad.escolherCidade("cliente_novo.cidade", "Divinópolis");
+  assert.equal(a.e.form.cidade, "Divinópolis");
+  assert.equal(a.html().match(/data-valor="Divinópolis"[^>]*aria-pressed="true"/g).length, 2, "no cliente e no pedido");
+  a.cad.escolherCidade("cidade", "Divinópolis");
+  assert.equal(a.e.form.cidade, "");
+  a.cad.escolherCidade("cidade", "Dores");
+  await a.cad.salvar();
+  assert.equal(a.escritas()[0].corpo.cidade, "Dores");
+  assert.equal(a.escritas()[0].corpo.cliente.cidade, "Divinópolis");
+});
+
+test("cidade antiga: continua no pedido salvo, não vai para um pedido novo e grafia diferente conta como a mesma", async () => {
+  const { ctx } = ambiente();
+  assert.deepEqual([" divinopolis", "DORES", "Abaeté", null].map(c => vm.runInContext("cidadeDaLista", ctx)(c)), ["Divinópolis", "Dores", "", ""]);
+  const botoes = h => [...h.matchAll(/data-valor="([^"]*)"[^>]*aria-pressed="(\w+)"/g)].map(m => `${m[1]} ${m[2]}`);
+  assert.deepEqual(botoes(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", "Abaeté", "Abaeté")), ["Dores false", "Divinópolis false", "Abaeté true"]);
+  assert.deepEqual(botoes(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", "Dores", "Abaeté")), ["Dores true", "Divinópolis false", "Abaeté false"]);
+  assert.deepEqual(botoes(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", "divinopolis", "divinopolis")), ["Dores false", "Divinópolis true"]);
+  assert.doesNotMatch(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", '<img src="x">', null), /<img/);
 });

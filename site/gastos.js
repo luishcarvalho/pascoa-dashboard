@@ -515,7 +515,7 @@ function htmlTelaGastos(e) {
 function iniciarGastos() {
   const raiz = document.getElementById("gastos");
   const el = id => document.getElementById(id);
-  const gas = criarGastos({ guarda: localStorage, aoMudar: desenhar, confirmar: perguntar });
+  const gas = criarGastos({ guarda: guardaDoModo(localStorage), aoMudar: desenhar, confirmar: perguntar });
   const e = gas.estado;
   let telaAnterior, avisoAnterior;
 

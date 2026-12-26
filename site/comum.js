@@ -7,6 +7,29 @@ if (typeof location !== "undefined" && ehSiteDeTeste(location.hostname)) {
   document.title = `TESTE · ${document.title}`;
 }
 
+// ── Dados de teste (provisório): mostra o site com outro banco, só de dados inventados. Vale só nesta aba. ──
+const CHAVE_FICTICIO = "dados_ficticios";
+const lerFicticio = () => { try { return sessionStorage.getItem(CHAVE_FICTICIO) === "1"; } catch { return false; } };
+const DADOS_FICTICIOS = lerFicticio(); // fixo até recarregar: a tela, a faixa e o que ela grava são sempre do mesmo banco
+if (DADOS_FICTICIOS) {
+  document.documentElement.classList.add("teste", "ficticio");
+  document.title = `DADOS DE TESTE · ${document.title.replace("TESTE · ", "")}`;
+}
+if (typeof window !== "undefined") {
+  // Voltar pelo navegador pode trazer a página guardada do outro modo.
+  window.addEventListener?.("pageshow", ev => { if (ev.persisted && lerFicticio() !== DADOS_FICTICIOS) location.reload(); });
+}
+function alternarFicticio() {
+  try { DADOS_FICTICIOS ? sessionStorage.removeItem(CHAVE_FICTICIO) : sessionStorage.setItem(CHAVE_FICTICIO, "1"); } catch { return; }
+  location.assign(location.pathname); // sem ?pedido=: os números são de outro banco
+}
+/** localStorage ou sessionStorage com os rascunhos de cada modo separados. */
+const guardaDoModo = guarda => (!DADOS_FICTICIOS ? guarda : {
+  getItem: nome => guarda.getItem(`ficticio_${nome}`),
+  setItem: (nome, texto) => guarda.setItem(`ficticio_${nome}`, texto),
+  removeItem: nome => guarda.removeItem(`ficticio_${nome}`),
+});
+
 /** Escapa texto para innerHTML e atributos entre aspas. */
 function escapeHtml(val) {
   return String(val ?? "")
@@ -58,7 +81,7 @@ const TELAS = [
   ]],
   ["Números", [
     ["metricas", "Métricas", '<path d="M4 20h16"/><path d="M7 20v-7"/><path d="M12 20V5"/><path d="M17 20v-10"/>'],
-    ["financeiro", "Financeiro", '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/>'],
+    ["financeiro", "Financeiro", '<rect class="nota" x="3" y="6" width="18" height="12" rx="2"/><rect class="nota" x="3" y="6" width="18" height="12" rx="2"/><rect class="frente" x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/>'],
     ["gastos", "Gastos", '<clipPath id="recorte-cupom"><path d="M0 0h24v22.2H0z"/></clipPath><g class="recibo"><g clip-path="url(#recorte-cupom)"><path class="cupom" d="M6 21V3h12v18M9 8h6M9 12h6"/></g><path class="rasgo" pathLength="1" d="M6 21l3-2 3 2 3-2 3 2"/></g>'],
     ["predicao", "Predição", '<path pathLength="1" d="M4 17l5-5 4 3 7-8"/><path pathLength="1" d="M20 7h-5"/><path pathLength="1" d="M20 7v5"/>'],
   ]],
@@ -76,6 +99,7 @@ const DESENHOS = {
   feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
   avancar: '<path d="M9 5l7 7-7 7"/>',
   local: '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  ficticio: '<path d="M9.5 3h5M10.5 3v6.2L5 18.6A1.6 1.6 0 0 0 6.4 21h11.2a1.6 1.6 0 0 0 1.4-2.4L13.5 9.2V3"/><path d="M7.6 14.5h8.8"/>', // frasco de laboratório
   alerta: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l8 13.9a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM10.9 8.6v6h2.2v-6zM10.9 16.2v2.2h2.2v-2.2z"/>',
   // Um astro só: na lua, o círculo cresce e outro entra e o morde; no sol, ele encolhe e os raios saem.
   tema: '<mask id="fora-da-mordida"><path fill="#fff" stroke="none" d="M-6-6h36v36H-6z"/><circle class="mordida" cx="18" cy="6" r="7.8" fill="#000" stroke="none"/></mask>' +
@@ -124,6 +148,7 @@ function htmlGaveta(atual) {
   const link = ([url, nome, traco], depois = "") =>
     `<a href="/${url}"${url === atual ? ' aria-current="page" autofocus' : ""} data-tela="${url}">${desenho(traco)}${nome}${depois}</a>`;
   return `<div class="gaveta-topo"><button type="button" class="icone" data-gaveta="fechar" aria-label="Fechar menu">${icone("fechar")}</button><strong>Páscoa</strong>
+      <button type="button" class="icone gaveta-ficticio" data-gaveta="ficticio" aria-pressed="${DADOS_FICTICIOS}" aria-label="Mostrar com dados de teste" title="Dados de teste">${icone("ficticio")}</button>
       <button type="button" class="icone gaveta-tema" data-gaveta="tema" aria-label="Trocar entre tema claro e escuro">${icone("tema")}</button></div>
     <nav aria-label="Telas">${TELAS.map(([grupo, telas]) => `<h2>${grupo}</h2>${telas.map(t => link(t)).join("")}`).join("")}</nav>
     <div class="gaveta-parametros">${link(TELA_PARAMETROS, icone("alerta"))}</div>`;
@@ -233,6 +258,7 @@ function abrirGaveta(atual) {
     gaveta.addEventListener("click", ev => {
       const acao = ev.target.closest("[data-gaveta]")?.dataset.gaveta;
       if (acao === "tema") alternarTema();
+      else if (acao === "ficticio") alternarFicticio();
       // Tocar fora é um clique no próprio dialog. O link também fecha: voltar pelo navegador não deve achar a gaveta aberta.
       else if (acao === "fechar" || ev.target === gaveta && ev.clientX > gaveta.getBoundingClientRect().right || ev.target.closest("a")) gaveta.close();
     });
@@ -450,7 +476,7 @@ async function api(metodo, caminho, corpo, sinal) {
     r = await fetch(`/api/${caminho}`, {
       method: metodo,
       redirect: "manual",
-      headers: corpo === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { ...(corpo === undefined ? {} : { "Content-Type": "application/json" }), ...(DADOS_FICTICIOS ? { "X-Dados": "ficticios" } : {}) },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       signal: sinal,
     });

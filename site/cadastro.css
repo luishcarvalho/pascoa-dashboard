@@ -26,14 +26,48 @@
 .cad-filtros { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: var(--vao); }
 .cad-filtros .principal, .cad-filtros .largo { grid-column: 1 / -1; }
 .cad-filtros button { min-height: 48px; }
-#filtro-dia { grid-column: 1 / -1; }
 @media (min-width: 760px) {
   .cad-filtros { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .cad-filtros:has(#filtro-dia) { grid-template-columns: auto minmax(0, 300px) minmax(0, 1fr) auto; }
-  .cad-filtros #filtro-dia { grid-column: auto; }
   .cad-filtros :is(.principal, .largo) { grid-column: auto; width: auto; padding-inline: 24px; }
 }
-/* Números gerais: 2 × 2 no celular, em linha no computador */
+/* Pedidos: botão de novo, dia e Pendentes lado a lado, e a busca na largura toda */
+.cad-filtros-pedidos #b-novo { min-height: 56px; font-size: 18px; }
+.cad-filtros-pedidos #busca-lista { grid-column: 1 / -1; }
+.cad-filtros-pedidos .escolha-dia { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; height: 100%; padding: 5px 10px; font-size: 15px; }
+.cad-filtros-pedidos .escolha-dia .desenho { grid-row: 1 / 3; }
+.cad-filtros-pedidos .escolha-dia strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cad-filtros-pedidos .escolha-dia span { font-size: 13px; }
+.cad-filtros-pedidos .interruptor { justify-content: space-between; padding-inline: 12px 10px; border-color: var(--border2); background: var(--surface); font-size: 15px; }
+.cad-filtros-pedidos .interruptor i { width: 42px; height: 25px; }
+.cad-filtros-pedidos .interruptor i::before { width: 19px; height: 19px; }
+.cad-filtros-pedidos .interruptor[aria-checked="true"] i::before { transform: translateX(17px); }
+@media (min-width: 760px) {
+  .cad-filtros-pedidos { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .cad-filtros-pedidos #b-novo { padding-inline: 32px; }
+}
+/* Pedido começado e não salvo: precisa chamar a atenção */
+.cad .cad-rascunho { background: var(--accent-fraco); border-color: var(--accent); }
+.cad-rascunho > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+/* Resumo dos pedidos, no topo: contagens numa linha, dinheiro em destaque e quanto já entrou */
+.cad-resumo { margin-bottom: var(--vao); padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--sombra); }
+.cad-resumo dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 0; }
+.cad-resumo dl > div:nth-child(-n+2) { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.cad-resumo dt { font-size: 14px; color: var(--text2); }
+.cad-resumo dl > div:nth-child(-n+2) dt { font-size: 15px; font-weight: 500; color: var(--text); }
+.cad-resumo dd { font-size: 26px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.cad-resumo dl > div:nth-child(n+3) dd { font-size: 22px; }
+.cad-resumo .cad-falta { color: var(--red); }
+.cad-recebido { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 14px; color: var(--text2); }
+.cad-recebido > div { flex: 1; height: 8px; border-radius: 99px; background: var(--falta); overflow: hidden; }
+.cad-recebido i { display: block; height: 100%; background: var(--concluido); }
+@media (min-width: 760px) {
+  .cad-resumo { padding: 16px 20px; }
+  .cad-resumo dl { grid-template-columns: auto auto 1fr auto; gap: 40px; }
+  .cad-resumo dl > div:nth-child(-n+2) { display: block; padding: 0; border: 0; }
+  .cad-resumo dl { align-items: end; }
+  .cad-resumo dl > div:nth-child(-n+2) dd { font-size: 30px; line-height: 1.1; }
+}
+/* Números gerais (Pronta entrega): 2 × 2 no celular, em linha no computador */
 .cad-numeros { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-bottom: var(--vao); background: var(--border); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--sombra); overflow: hidden; }
 .cad-numeros > div { padding: 12px 16px; background: var(--surface); }
 .cad-numeros dt { font-size: 14px; color: var(--text2); }

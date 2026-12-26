@@ -29,6 +29,9 @@ export const opcao = (valores, mensagem) => valor => {
   return lido;
 };
 
+/** Só onde há entrega. As mesmas em site/cadastro.js. Registro antigo com outra cidade continua como está. */
+export const cidade = opcao(["Dores", "Divinópolis"], "Escolha Dores ou Divinópolis.");
+
 export const numero = (aceita, mensagem) => valor => {
   if (valor !== null && !aceita(valor)) throw new CampoInvalido(mensagem);
   return valor;

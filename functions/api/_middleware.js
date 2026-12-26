@@ -12,11 +12,21 @@ async function autenticar({ request, env }) {
   return LOCAL.has(new URL(request.url).hostname) ? env.DEV_EMAIL ?? null : null;
 }
 
+/**
+ * O banco do pedido. Com "X-Dados: ficticios", só o de dados inventados: sem ele, erro, nunca o de verdade.
+ * As rotas usam `data.db`; `env` não muda, porque pode ser o mesmo objeto para vários pedidos ao mesmo tempo.
+ */
+function escolherBanco({ request, env }) {
+  const ficticio = request.headers.get("X-Dados") === "ficticios";
+  if (ficticio && !env.DB_FICTICIO) throw new ErroApi(503, "sem_dados_ficticios", "Os dados de teste ainda não foram criados.");
+  return { ficticio, db: ficticio ? env.DB_FICTICIO : env.DB };
+}
+
 export async function onRequest(context) {
   try {
     const email = await autenticar(context);
     if (!email) throw new ErroApi(401, "nao_autenticado", "Entre novamente.");
-    context.data.email = email;
+    Object.assign(context.data, { email }, escolherBanco(context));
     return await context.next();
   } catch (e) {
     return respostaDeErro(e);

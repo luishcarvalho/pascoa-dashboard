@@ -1,7 +1,7 @@
 // Regras de clientes.
 import { ErroApi, invalido, naoEncontrado } from "./http.js";
 import {
-  AGORA, FORMATO_TELEFONE, erroDeVersao, lerCampos, obrigatorio, soDigitos, telefone, texto, versao,
+  AGORA, FORMATO_TELEFONE, cidade, erroDeVersao, lerCampos, obrigatorio, soDigitos, telefone, texto, versao,
 } from "./validacao.js";
 
 const COLUNAS = "id, nome, telefone, endereco, cidade, observacao, versao";
@@ -9,7 +9,7 @@ const LIMITE_BUSCA = 20;
 
 export const REGRAS_CLIENTE = {
   nome: obrigatorio(texto, "Informe o nome."),
-  telefone, endereco: texto, cidade: texto, observacao: texto,
+  telefone, endereco: texto, cidade, observacao: texto,
 };
 
 const semAcento = valor =>

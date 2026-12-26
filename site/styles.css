@@ -145,6 +145,7 @@ select {
   display: flex; align-items: center; justify-content: center;
   background: #f5b301; color: #1c1a16; font-size: 13px; font-weight: 600; letter-spacing: 0.04em;
 }
+.ficticio .topo::before { content: "DADOS DE TESTE · para voltar, abra o menu"; background: #c9b8fa; color: #26164f; }
 .teste .gaveta-topo { min-height: 56px; }
 
 /* ── GAVETA DO MENU ───────────────────────────────────────────────────── */
@@ -168,6 +169,7 @@ select {
 @media (hover: none) { html:has(.gaveta[open]) { overflow: hidden; } } /* no toque, a tela de trás não rola */
 .gaveta-topo { display: flex; align-items: center; gap: 8px; min-height: var(--topo); padding: 0 8px; border-bottom: 1px solid var(--border); }
 .gaveta-topo .icone { border-color: transparent; background: transparent; }
+.gaveta-topo .gaveta-ficticio[aria-pressed="true"] { background: #c9b8fa; color: #26164f; }
 .gaveta-topo strong { flex: 1; font-size: 17px; }
 /* Sol no tema claro e lua no escuro: o mesmo astro se transforma (partes em DESENHOS.tema, comum.js) */
 .gaveta-tema .desenho { transition: transform 0.5s cubic-bezier(0.3, 1.3, 0.5, 1); }
@@ -186,6 +188,7 @@ select {
   border: 0; border-radius: 12px; background: transparent; color: var(--text); font-size: 16px; font-weight: 500; text-decoration: none;
 }
 .gaveta a .desenho { color: var(--text2); }
+.gaveta .nota { opacity: 0; } /* só aparecem no leque */
 .gaveta a[aria-current] { background: var(--accent-fraco); color: var(--accent); font-weight: 600; }
 .gaveta a[aria-current] .desenho { color: inherit; }
 @media (hover: hover) { .gaveta a:not([aria-current]):hover { background: var(--surface2); } }
@@ -203,7 +206,13 @@ select {
   .gaveta [data-tela="metricas"]:hover .desenho :not(:first-child) { animation: crescer 0.45s ease-out var(--atraso, 0s) backwards; transform-origin: bottom; }
   [data-tela="metricas"]:hover .desenho :nth-child(3) { --atraso: 0.08s; }
   [data-tela="metricas"]:hover .desenho :nth-child(4) { --atraso: 0.16s; }
-  [data-tela="financeiro"]:hover .desenho circle { animation: moeda 0.6s ease-in-out; }
+  /* Duas notas abrem em leque atrás da primeira e voltam. O preenchimento, da cor do fundo, faz cada uma cobrir a de trás. */
+  [data-tela="financeiro"] .desenho { overflow: visible; }
+  [data-tela="financeiro"]:hover :is(.nota, .frente) { fill: var(--surface2); }
+  [data-tela="financeiro"][aria-current]:hover :is(.nota, .frente) { fill: var(--accent-fraco); }
+  .gaveta [data-tela="financeiro"] .desenho .nota { transform-origin: 50% 130%; }
+  [data-tela="financeiro"]:hover .nota { animation: leque 0.75s ease-in-out; --giro: 14deg; }
+  [data-tela="financeiro"]:hover .nota + .nota { --giro: -14deg; }
   /* O recibo sobe de baixo para cima e, no fim, é rasgado da esquerda para a direita. O recorte fica parado. */
   [data-tela="gastos"]:hover .cupom { animation: imprimir 0.35s cubic-bezier(0.3, 0.1, 0.4, 1); }
   .gaveta [data-tela="gastos"]:hover .desenho .rasgo { --atraso: 0.35s; animation-duration: 0.2s; animation-timing-function: linear; }
@@ -220,7 +229,7 @@ select {
 @keyframes balancar { 25% { transform: rotate(-12deg); } 60% { transform: rotate(9deg); } 85% { transform: rotate(-4deg); } }
 @keyframes pular { 35% { transform: translateY(-5px); } 70% { transform: translateY(0); } 85% { transform: translateY(-2px); } }
 @keyframes crescer { from { transform: scaleY(0); } }
-@keyframes moeda { 50% { transform: scaleX(0.1); } }
+@keyframes leque { 0%, 100% { opacity: 1; } 40%, 60% { opacity: 1; transform: translateY(-3px) rotate(var(--giro)); } }
 @keyframes imprimir { from { transform: translateY(20px); } }
 @keyframes arrancar { 65% { transform: rotate(6deg); } }
 @keyframes trilho { 50% { stroke-dasharray: var(--trilho); } }

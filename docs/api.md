@@ -23,6 +23,7 @@ As telas e a API seguem este documento. Mudou aqui, muda nos dois lados.
 | 409 | `ovo_indisponivel` | Um ovo da pronta entrega já foi vendido ou retirado |
 | 409 | `fila_atendida` | A pessoa da fila já comprou em outro pedido |
 | 415 | `tipo_invalido` | Escrita sem `Content-Type: application/json` |
+| 503 | `sem_dados_ficticios` | Pediu dados de teste e o banco deles não existe |
 | 500 | `erro_interno` | Sem detalhes na resposta |
 
 ### Edição simultânea
@@ -86,6 +87,8 @@ Objeto **cliente**: `id, nome, telefone, endereco, cidade, observacao, versao`.
 | `PATCH /api/clientes/:id` | `versao` + campos a mudar → `{ "cliente": {...} }` |
 
 **Telefone:** aceita formatação e grava só os dígitos. Remove o `55` inicial quando há 12 ou 13 dígitos. Depois disso, precisa ter 10 ou 11. Letras dão 400, pois podem ser um dígito trocado. Vale também para o cliente criado junto com o pedido.
+
+**Cidade:** só `Dores` ou `Divinópolis`, no cliente e no pedido, ou `null`. Registro antigo com outra continua como está enquanto o campo não for enviado.
 
 Mudar `endereco` ou `cidade` apaga as coordenadas do cliente.
 
@@ -247,7 +250,7 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
   "receita_centavos": 0, "recebido_centavos": 0, "a_receber_centavos": 0,
   "gastos_centavos": 0, "caixa_centavos": 0, "lucro_previsto_centavos": 0,
   "por_dia":     [{ "dia": "2027-03-26", "pedidos": 2, "ovos": 3, "total_centavos": 0, "recebido_centavos": 0, "faltante_centavos": 0 }],
-  "por_cidade":  [{ "cidade": "Cidade Teste", "pedidos": 3, "total_centavos": 0 }],
+  "por_cidade":  [{ "cidade": "Dores", "pedidos": 3, "total_centavos": 0 }],
   "por_recheio": [{ "nome": "Brigadeiro", "ovos": 1.5, "total_centavos": 0 }],
   "por_metodo":  [{ "metodo": "Pix", "total_centavos": 0 }],
   "gastos_por_categoria": [{ "categoria": "Embalagem", "total_centavos": 0 }],
@@ -268,7 +271,7 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
   "origem": { "lat": -19.0, "lon": -45.0 },
   "entregas": [{
     "pedido_id": 1, "numero": 1, "cliente": "Ana Exemplo", "telefone": "37900000001", "turno": "Tarde",
-    "endereco_entrega": "Rua Fictícia 10", "cidade": "Cidade Teste", "lat": null, "lon": null,
+    "endereco_entrega": "Rua Fictícia 10", "cidade": "Dores", "lat": null, "lon": null,
     "ovos": 2, "prontos": 1, "entregues": 0, "faltante_centavos": 10500, "observacao": null
   }]
 }
@@ -279,7 +282,7 @@ Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com ent
 
 ### `PUT /api/pedidos/:id/local`
 ```json
-{ "endereco_entrega": "Rua Fictícia 10", "cidade": "Cidade Teste", "lat": -19.123456, "lon": -45.123456 }
+{ "endereco_entrega": "Rua Fictícia 10", "cidade": "Dores", "lat": -19.123456, "lon": -45.123456 }
 ```
 Marca a posição no mapa; `lat` e `lon` `null` apagam. `endereco_entrega` e `cidade` são os que estavam na tela: se o pedido já tem outro endereço, 409 `versao_desatualizada`. Vale para todos os pedidos do mesmo cliente no mesmo endereço e para o cadastro dele, se for o mesmo. Não muda a `versao`. Resposta: `{ "lat": ..., "lon": ..., "pedidos": [1, 8] }`, com os pedidos daquele lugar.
 
@@ -312,6 +315,8 @@ A conta é feita no aparelho, em segundo plano, por `site/predicao_calculo.js`, 
 
 ## Login
 O `functions/api/_middleware.js` cobre todas as rotas. Em produção, valida o token do Cloudflare Access (`ACCESS_TEAM_DOMAIN` e `ACCESS_AUD`). Em `localhost`, usa `DEV_EMAIL`. Sem configuração, recusa. O e-mail chega em `context.data.email`.
+
+**Dados de teste (provisório).** Com o cabeçalho `X-Dados: ficticios`, o pedido usa só o banco `DB_FICTICIO`; sem ele configurado, 503 `sem_dados_ficticios`. O login continua obrigatório. As rotas usam sempre `context.data.db`, nunca `env.DB`.
 
 As chaves do Access ficam em cache por 1 hora. Se a busca falhar, as já conhecidas valem por até 24 horas desde a última busca que deu certo; sem chave conhecida, a resposta é 500. Token sem chave válida nunca é aceito.
 

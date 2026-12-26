@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const FONTE = ["comum.js", "local.js", "detalhe.js", "rotas.js"].map(n => fs.readFileSync(path.join(__dirname, "..", "site", n), "utf8")).join("\n");
 const limpo = v => JSON.parse(JSON.stringify(v));
 const entrega = (id, extra = {}) => ({ pedido_id: id, numero: id, cliente: `Cliente ${id}`, telefone: null, turno: "Tarde", endereco_entrega: "Rua Fictícia 10",
-  cidade: "Cidade Teste", lat: null, lon: null, ovos: 1, prontos: 1, entregues: 0, faltante_centavos: 0, observacao: null, ...extra });
+  cidade: "Dores", lat: null, lon: null, ovos: 1, prontos: 1, entregues: 0, faltante_centavos: 0, observacao: null, ...extra });
 
 async function aberto(entregas, responder = () => ({})) {
   const chamadas = [];
@@ -58,10 +58,10 @@ test("texto colado: link curto vai para a API; sem posição ou fora do Brasil, 
 
 test("marcar local: manda o endereço da tela e atualiza todas as entregas do lugar", async () => {
   const a = await aberto([entrega(1), entrega(2), entrega(3, { cidade: "Outra" })], () => ({ lat: -19, lon: -45, pedidos: [1, 2, 99] }));
-  assert.equal(a.html().match(/Marcar local/g).length, 3);
+  assert.equal(a.html().match(/Marcar local<\/button>/g).length, 3);
   assert.equal(await a.ent.marcarLocal(1, { lat: -19, lon: -45 }), null);
-  assert.deepEqual(a.chamadas, [["PUT pedidos/1/local", { endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste", lat: -19, lon: -45 }]]);
-  assert.equal(a.html().match(/Corrigir local/g).length, 2);
+  assert.deepEqual(a.chamadas, [["PUT pedidos/1/local", { endereco_entrega: "Rua Fictícia 10", cidade: "Dores", lat: -19, lon: -45 }]]);
+  assert.equal(a.html().match(/Marcar local<\/button>/g).length, 1, "só falta o de outra cidade");
   assert.match(a.html(), /1 entrega sem local no mapa/);
   await a.ent.marcarLocal(1, null);
   assert.deepEqual(a.chamadas[1][1].lat, null);

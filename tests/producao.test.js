@@ -23,7 +23,7 @@ const ovo = (id, extra = {}) => ({
 });
 const pedido = (id, extra = {}) => ({
   id, temporada: 2031, versao: 1, cliente: { id: 1, nome: "Ana Exemplo", telefone: "37900000001" },
-  dia_entrega: "2031-04-11", turno: "Tarde", modalidade: "entrega", endereco_entrega: "Rua Fictícia 10", cidade: "Cidade Teste",
+  dia_entrega: "2031-04-11", turno: "Tarde", modalidade: "entrega", endereco_entrega: "Rua Fictícia 10", cidade: "Dores",
   observacao: null, itens: [ovo(id * 10), ovo(id * 10 + 1, { status: "feito" })], pagamentos: [],
   total_centavos: 14000, pago_centavos: 14000, faltante_centavos: 0, pendencias: [], ...extra,
 });

@@ -4,6 +4,8 @@ import { data, lerCampos } from "../_lib/validacao.js";
 
 const ENTREGA = "p.excluido_em IS NULL AND p.modalidade = 'entrega' AND p.temporada = ?";
 
+const ORIGEM_FICTICIA = { lat: -19.463, lon: -45.602 }; // centro da cidade: a de verdade não aparece com dados de teste
+
 /** Ponto de partida, só do ambiente: o repositório é público. Valor ausente ou inválido vira null. */
 function lerOrigem({ ORIGEM_LAT, ORIGEM_LON }) {
   const [lat, lon] = [ORIGEM_LAT, ORIGEM_LON].map(v => (String(v ?? "").trim() ? Number(v) : NaN));
@@ -17,8 +19,7 @@ function diaPadrao(dias) {
   return datas.find(d => d >= hoje) ?? datas.at(-1) ?? null;
 }
 
-export async function onRequestGet({ request, env }) {
-  const db = env.DB;
+export async function onRequestGet({ request, env, data: { db, ficticio } }) {
   const filtros = new URL(request.url).searchParams;
   const { ano } = await lerTemporada(db, filtros.get("temporada"));
   const pedido = filtros.get("dia");
@@ -43,5 +44,5 @@ export async function onRequestGet({ request, env }) {
               p.cidade IS NULL, p.cidade, p.id`).bind(ano, dia).all();
 
   await completarLocais(db, entregas);
-  return json({ temporada: ano, dia, dias, origem: lerOrigem(env), entregas: entregas.map(({ cliente_id, ...x }) => x) });
+  return json({ temporada: ano, dia, dias, origem: ficticio ? ORIGEM_FICTICIA : lerOrigem(env), entregas: entregas.map(({ cliente_id, ...x }) => x) });
 }

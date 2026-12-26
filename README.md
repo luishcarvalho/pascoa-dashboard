@@ -14,7 +14,7 @@ Produzir ovos de Páscoa exige comprar ingredientes antes de saber a demanda. Co
 |---|---|
 | **Pedidos** | Lista com filtro por dia, busca e totais. O pedido abre num resumo só de leitura, com a edição à parte. Pedido novo em poucos toques, preço sugerido, pagamentos e confirmação pronta para o WhatsApp |
 | **Produção** | Ovos do dia por cidade e turno, com status de cada um e impressão para a cozinha |
-| **Entregas** | Entregas do dia por turno, com mapa por cores e detalhes do pedido no pin, local marcado uma vez por endereço, contato e aviso de valor a receber |
+| **Entregas** | Entregas do dia por turno, com mapa por cores sempre aberto, detalhes do pedido ao tocar no pin ou no cartão, local marcado uma vez por endereço, contato e aviso de valor a receber |
 | **Pronta entrega** | Fila por ordem de chegada para os ovos prontos sem dono: extras e de pedidos cancelados |
 | **Métricas** | Recheios, chocolates, docinhos, receitas e ingredientes dos pedidos feitos |
 | **Financeiro** | Receita, recebido, a receber, gastos, caixa e quem deve |
@@ -60,7 +60,7 @@ Anos mais antigos pesam menos, e o peso é escolhido testando o modelo contra os
 Requer Node (com `wrangler` instalado). Os testes do modelo e a importação usam Python com `numpy`.
 
 ```bash
-npm run banco                  # banco local com dados fictícios
+npm run banco                  # banco local com dados de teste
 npm run dev -- --port 8788     # site + API em http://localhost:8788
 npm test                       # testes de JavaScript
 python -m unittest discover -s tests
@@ -70,7 +70,7 @@ python -m unittest discover -s tests
 |---|---|
 | `site/` | Telas |
 | `functions/` | API |
-| `db/` | Migrações, dados fictícios e importação do histórico |
+| `db/` | Migrações, dados de teste e importação do histórico |
 | `scripts/` | Modelo de predição em Python, usado para conferir o da tela |
 | `data/historico/` | Vendas de 2024 e 2025, sem dados pessoais |
 | `tests/` | Testes |

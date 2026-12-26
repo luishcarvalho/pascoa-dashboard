@@ -1,7 +1,7 @@
 // Código comum às rotas de pedidos, pagamentos e itens. Contrato em docs/api.md.
 import { desatualizado, naoEncontrado } from "./http.js";
 import {
-  AGORA, aplicarRegras, centavos, data, ehObjeto, lerCampos, metodo, numero, obrigatorio, opcao, texto, versao,
+  AGORA, aplicarRegras, centavos, cidade, data, ehObjeto, lerCampos, metodo, numero, obrigatorio, opcao, texto, versao,
 } from "./validacao.js";
 
 // ── Regras dos campos ───────────────────────────────────────────────────────
@@ -15,7 +15,7 @@ export const REGRAS_PEDIDO = {
   turno: escolha(["Manhã", "Tarde", "Noite"]),
   modalidade: exigida(["entrega", "retirada"]),
   endereco_entrega: texto,
-  cidade: texto,
+  cidade,
   taxa_entrega_centavos: valor => centavos(valor) ?? 0,
   observacao: texto,
 };
