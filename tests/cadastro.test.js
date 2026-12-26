@@ -244,6 +244,7 @@ test("cliente novo: endereço acompanha até ser editado, e sem telefone oferece
   assert.equal(a.e.form.endereco, "Rua Nova 1");
   a.cad.digitar("endereco", "Rua do Trabalho 2");
   a.cad.digitar("cliente_novo.endereco", "Rua Nova 3");
+  a.cad.escolherCidade("cidade", "Dores");
   await a.cad.salvar();
   const { corpo } = a.escritas()[0];
   assert.deepEqual(corpo.cliente, { nome: "Bia Fictícia", telefone: null, endereco: "Rua Nova 3", cidade: null });
@@ -251,6 +252,22 @@ test("cliente novo: endereço acompanha até ser editado, e sem telefone oferece
   assert.equal(corpo.endereco_entrega, "Rua do Trabalho 2");
   assert.ok(!a.html().includes("wa.me"));
   assert.ok(a.html().includes("Copiar texto"));
+});
+
+test("entrega sem cidade não salva; retirada e entrega antiga sem cidade, sim", async () => {
+  const a = await preparado({ "POST pedidos": c => ok({ pedido: gravado(c) }, 201) });
+  a.cad.escolherCidade("cidade", "Dores"); // já era a escolhida: tira
+  await a.cad.salvar();
+  assert.deepEqual([a.escritas().length, a.e.campos.cidade], [0, "Escolha a cidade."]);
+  assert.match(a.html(), /Escolha a cidade\./);
+  a.cad.escolher("modalidade", "retirada");
+  await a.cad.salvar();
+  assert.equal(a.escritas().length, 1);
+  const semCidade = pedidoSalvo({ cidade: null });
+  const b = await editando({ "GET pedidos/10": ok({ pedido: semCidade }), "PATCH pedidos/10": ok({ pedido: { ...semCidade, versao: 4 } }) });
+  b.cad.digitar("observacao", "x");
+  await b.cad.salvar();
+  assert.equal(b.escritas().length, 1);
 });
 
 test("retirada não envia endereço nem taxa escondidos", async () => {
@@ -462,6 +479,7 @@ test("reenvio igual não acusa diferença por normalização da API", async () =
   a.cad.trocarCliente();
   a.cad.clienteNovo();
   a.cad.digitar("cliente_novo.nome", "  Bia Fictícia ");
+  a.cad.escolherCidade("cidade", "Dores");
   a.cad.digitar("cliente_novo.telefone", "+55 (37) 90000-0009");
   a.cad.digitar("observacao", " com espaço  ");
   a.cad.escolherPagamento("tipo", "total"); a.cad.escolherPagamento("metodo", "Pix");
@@ -477,6 +495,7 @@ test("reenvio com cliente trocado avisa quem foi gravado e o que foi digitado", 
   a.cad.trocarCliente();
   a.cad.clienteNovo();
   a.cad.digitar("cliente_novo.nome", "Caio Fictício");
+  a.cad.escolherCidade("cidade", "Dores");
   await a.cad.salvar();
   assert.match(a.e.aviso.mensagem, /gravado foi Ana Exemplo.*Caio Fictício/);
 });
@@ -510,6 +529,7 @@ test("telefone em uso: usa o cliente existente sem perder o endereço digitado",
   a.cad.digitar("cliente_novo.nome", "Ana");
   a.cad.digitar("cliente_novo.telefone", "37 90000-0001");
   a.cad.digitar("cliente_novo.endereco", "Rua Mudou 5");
+  a.cad.escolherCidade("cidade", "Dores");
   await a.cad.salvar();
   assert.ok(a.html().includes("Usar o cliente existente"));
   await a.cad.usarClienteExistente();
@@ -1167,7 +1187,7 @@ test("excluir: confirma com nome, valor e pagamento conferido na hora", async ()
   const a = await vendo({ "DELETE pedidos/10?versao=3": { status: 204 } }, { confirmar: m => { perguntas.push(m); return aceita; } });
   await a.cad.excluirPedido();
   assert.match(perguntas[0], /Ana Exemplo, no valor de R\$\s140,00/);
-  assert.match(perguntas[0], /R\$\s50,00 em pagamento/);
+  assert.match(perguntas[0], /devolva ao cliente os R\$\s50,00 já pagos/);
   assert.equal(a.escritas().length, 0);
   assert.equal(a.e.tela, "resumo");
   aceita = true;

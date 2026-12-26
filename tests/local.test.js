@@ -74,14 +74,14 @@ test("marcar local: erro volta como mensagem e nada muda na tela", async () => {
   assert.match(await a.ent.marcarLocal(77, null), /saiu da lista/);
 });
 
-test("filtro por turno: vale para lista, contas e mapa, sem mudar o número da parada", async () => {
+test("filtro por turno: vale para lista, contas e mapa", async () => {
   const a = await aberto([entrega(1, { turno: "Manhã", lat: -19, lon: -45 }), entrega(2, { faltante_centavos: 500 }), entrega(3, { turno: null })]);
   assert.match(a.html(), /id="turno-todos"[^>]*aria-pressed="true"/);
   a.ent.escolherTurno("Tarde");
   const h = a.html();
   assert.match(h, /id="turno-Tarde"[^>]*aria-pressed="true"/);
-  assert.deepEqual([...h.matchAll(/ent-numero [\w-]+">(\d+)</g)].map(m => m[1]), ["2"]);
-  assert.match(h, /1 entrega por fazer<\/strong> · a receber R\$\s5,00/);
+  assert.deepEqual([...h.matchAll(/ent-numero [^>]*>(\d+)</g)].map(m => m[1]), ["1"]);
+  assert.match(h, /1 entrega por fazer, 1 ovo<\/strong> · a receber R\$\s5,00/);
   a.ent.escolherTurno("sem");
   assert.match(a.html(), /Cliente 3/);
   assert.doesNotMatch((await aberto([entrega(1)])).html(), /ent-turnos/, "com um turno só não há o que filtrar");
@@ -90,7 +90,7 @@ test("filtro por turno: vale para lista, contas e mapa, sem mudar o número da p
 test("pontos: cor do turno que ainda falta entregar; tudo entregue fica apagado", async () => {
   const { ctx } = await aberto([]);
   const p = { lat: -19, lon: -45 };
-  const pontos = l => limpo(ctx.pontosDoMapa(l)).map(x => [x.turno, x.entregue, x.numeros]);
+  const pontos = l => limpo(ctx.pontosDoMapa(l)).map(x => [x.turno, x.entregue, x.entregas.map(y => y.pedido_id)]);
   assert.deepEqual(pontos([entrega(1, { ...p, turno: "Manhã", entregues: 1 }), entrega(2, p)]), [["Tarde", false, [1, 2]]]);
   assert.deepEqual(pontos([entrega(1, { ...p, entregues: 1 })]), [["Tarde", true, [1]]]);
 });

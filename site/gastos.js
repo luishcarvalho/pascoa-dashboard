@@ -495,7 +495,11 @@ function htmlFormGasto(e) {
       ${campo("valor", "Valor total (R$)", 'inputmode="decimal"')}
       ${campo("loja", "Loja (opcional)")}
       ${htmlGrupo("Método (opcional)", e.campos, "metodo", opcoes("metodo", METODOS))}
-      ${campo("data", "Data", 'type="date"')}</section>
+      <div class="cad-campo"><span class="cad-rotulo">Data</span>${htmlEscolhaDia({
+        id: "data-gasto", escolhido: f.data || undefined, unidade: ["gasto", "gastos"],
+        livre: { titulo: "Data do gasto", mes: hojeEmSaoPaulo().slice(0, 7), destaque: [], ate: hojeEmSaoPaulo() },
+        atributos: `aria-describedby="${idErro("data")}"`,
+      })}${htmlErro(e.campos, "data")}</div></section>
     <section><button type="button" class="largo" id="b-alternarDetalhes" data-acao="alternarDetalhes" aria-expanded="${f.detalhes}">Mais detalhes ${f.detalhes ? "▴" : "▾"}</button>${detalhes}</section>
     ${f.id ? htmlBotao("excluir", "Excluir gasto", { classe: "largo perigo" }) : ""}`;
   // Erro da API em campo que não está na tela ainda precisa ser lido.
@@ -567,6 +571,7 @@ function iniciarGastos() {
     else if (c.id === "filtro-categoria") { e.categoria = c.value || null; desenhar("lista"); }
     else if (c.dataset.campo) gas.digitar(c.dataset.campo, c.value);
   });
+  raiz.addEventListener("escolher-dia", ev => { gas.digitar("data", ev.detail); desenhar("tudo"); });
   window.addEventListener("popstate", () => {
     if (e.tela === "form" && !gas.voltar()) history.pushState({ gastos: true }, "");
   });

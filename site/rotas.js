@@ -38,32 +38,46 @@ function linkMapa(x) {
 const chaveDoTurno = turno => turno ?? "sem";
 const classeDoTurno = turno => `turno-${CLASSE_DO_TURNO[turno] ?? "sem"}`;
 
-/** As do turno escolhido (null: todas). O número da parada é o do dia inteiro: não muda com o filtro. */
-const entregasVisiveis = e => e.rota.entregas.map((x, i) => ({ ...x, parada: i + 1 })).filter(x => e.turno === null || chaveDoTurno(x.turno) === e.turno);
+/** As do turno escolhido (null: todas). */
+const entregasVisiveis = e => e.rota.entregas.filter(x => e.turno === null || chaveDoTurno(x.turno) === e.turno);
+const somarOvos = entregas => entregas.reduce((s, x) => s + x.ovos, 0);
+/** A carga: os ovos que ainda vão sair para entrega. */
+function ovosPorEntregar(entregas) { return entregas.reduce((s, x) => s + x.ovos - x.entregues, 0); }
 
-/** Entregas por turno, na ordem da API, com o número de cada parada. */
+/** Entregas por turno, na ordem da API. */
 function agruparPorTurno(entregas) {
   const turnos = new Map();
-  entregas.forEach((x, i) => {
+  for (const x of entregas) {
     if (!turnos.has(x.turno)) turnos.set(x.turno, []);
-    turnos.get(x.turno).push({ ...x, parada: x.parada ?? i + 1 });
-  });
+    turnos.get(x.turno).push(x);
+  }
   return [...turnos].map(([turno, lista]) => ({ nome: turno ?? "Turno a combinar", entregas: lista }));
 }
 
-/** Um ponto por lugar: pedidos do mesmo endereço dividem o marcador, na cor do primeiro turno que falta entregar. */
+/** "Rua A, 10" e "rua a 10" são o mesmo endereço. Sem número não dá para saber qual é a casa: null. */
+function chaveDaCasa(x) {
+  if (!/\d/.test(x.endereco_entrega ?? "")) return null;
+  return [x.endereco_entrega, x.cidade ?? ""].map(t =>
+    t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()).join("|");
+}
+const MESMA_CASA_M = 100; // folga do toque no mapa; mais longe que isso, um dos locais está errado e os dois aparecem
+const metrosEntre = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180)) * 111320;
+
+/**
+ * Um ponto por casa, na cor do primeiro turno que falta entregar. Quem decide é o endereço escrito, com folga na
+ * posição: vizinhos têm números diferentes e nunca se juntam por estarem perto, só se a posição for idêntica.
+ */
 function pontosDoMapa(entregas) {
-  const pontos = new Map();
-  entregas.forEach((x, i) => {
-    if (!temPonto(x)) return;
-    const chave = `${x.lat},${x.lon}`;
-    if (!pontos.has(chave)) pontos.set(chave, { lat: x.lat, lon: x.lon, numeros: [], entregas: [], turno: x.turno, entregue: true });
-    const p = pontos.get(chave), n = x.parada ?? i + 1;
-    p.numeros.push(n);
+  const pontos = [];
+  for (const x of entregas) {
+    if (!temPonto(x)) continue;
+    const casa = chaveDaCasa(x);
+    let p = pontos.find(q => q.lat === x.lat && q.lon === x.lon || casa && q.casa === casa && metrosEntre(q, x) <= MESMA_CASA_M);
+    if (!p) pontos.push(p = { lat: x.lat, lon: x.lon, casa, entregas: [], turno: x.turno, entregue: true });
     p.entregas.push(x);
     if (p.entregue && !entregue(x)) Object.assign(p, { entregue: false, turno: x.turno });
-  });
-  return [...pontos.values()];
+  }
+  return pontos;
 }
 
 /** Aviso antes de entregar, ou null se não há o que avisar. */
@@ -259,13 +273,16 @@ function htmlErro(erro) {
     <button type="button" data-acao="${entrar ? "entrar" : "atualizar"}">${entrar ? "Entrar de novo" : "Atualizar"}</button></div>`;
 }
 
-/** O básico da entrega, igual no cartão da lista e no balão do pin. `parada`: o número da ordem, só na lista. */
-function htmlResumo(x, parada = "") {
+/** O básico da entrega, igual no cartão da lista e no balão do pin. No cartão, os ovos vão na bolinha, como no pin. */
+function htmlResumo(x, noCartao = false) {
   const endereco = [x.endereco_entrega ?? "Endereço a combinar", x.cidade].filter(Boolean).join(", ");
-  const situacao = entregue(x) ? ' · <span class="ent-ok">✓ Entregue</span>' : x.entregues ? ` · ${plural(x.entregues, "já entregue", "já entregues")}` : "";
-  return `<span class="ent-balao-topo">${parada}<strong>${escapeHtml(x.cliente ?? "Cliente não informado")}</strong>${etiquetaPedido(x.numero)}</span>
+  const ovos = plural(x.ovos - (entregue(x) ? 0 : x.entregues), "ovo", "ovos");
+  const bolinha = noCartao ? `<span class="ent-numero ${entregue(x) ? "entregue" : classeDoTurno(x.turno)}" role="img" aria-label="${entregue(x) ? "Entregue" : ovos}" title="${ovos}">${entregue(x) ? "✓" : ovosPorEntregar([x])}</span>` : "";
+  const linha = [(!noCartao || entregue(x)) && ovos, escapeHtml(x.turno ?? "Turno a combinar"),
+    entregue(x) ? '<span class="ent-ok">✓ Entregue</span>' : x.entregues && plural(x.entregues, "já entregue", "já entregues")].filter(Boolean).join(" · ");
+  return `<span class="ent-balao-topo">${bolinha}<strong>${escapeHtml(x.cliente ?? "Cliente não informado")}</strong>${etiquetaPedido(x.numero)}</span>
       <span>${escapeHtml(endereco)}</span>
-      <span class="ent-balao-ovos">${plural(x.ovos, "ovo", "ovos")} · ${escapeHtml(x.turno ?? "Turno a combinar")}${situacao}</span>
+      <span class="ent-balao-ovos">${linha}</span>
       <span class="ent-balao-pe">${x.faltante_centavos > 0 ? `<span class="ent-falta">Falta ${reais(x.faltante_centavos)}</span>` : '<span class="ent-ok">Pago</span>'}
         <span class="ent-balao-abrir"><span>Detalhes</span>${icone("avancar")}</span></span>`;
 }
@@ -275,7 +292,7 @@ function htmlEntrega(e, x) {
   const id = x.pedido_id, gravando = e.gravando.has(id), falha = e.falhas.get(id);
   return `<li class="ent-cartao${entregue(x) ? " entregue" : ""}">
     <button type="button" id="entrega-${id}" class="ent-balao" data-acao="detalhe" data-id="${id}" aria-haspopup="dialog">
-      ${htmlResumo(x, `<span class="ent-numero ${entregue(x) ? "entregue" : classeDoTurno(x.turno)}">${x.parada}</span>`)}</button>
+      ${htmlResumo(x, true)}</button>
     ${gravando ? '<p class="ent-recado" role="status">Gravando…</p>' : falha ? `<p class="ent-recado ent-falta">${escapeHtml(falha)}</p>` : ""}
     ${temPonto(x) ? "" : `<button type="button" id="local-${id}" class="ent-local" data-acao="local" data-id="${id}">${icone("local")}Marcar local</button>`}
   </li>`;
@@ -290,9 +307,9 @@ function htmlCabecalho(e) {
 function htmlTurnos(e) {
   const turnos = agruparPorTurno(e.rota.entregas);
   if (turnos.length < 2) return "";
-  const botao = (valor, nome, n, classe = "") => `<button type="button" id="turno-${escapeHtml(valor || "todos")}" data-acao="turno" data-turno="${escapeHtml(valor)}" aria-pressed="${(e.turno ?? "") === valor}">${classe ? `<i class="${classe}"></i>` : ""}${escapeHtml(nome)} <span>${n}</span></button>`;
-  return `<div class="ent-turnos" role="group" aria-label="Turno">${botao("", "Todos", e.rota.entregas.length)}${turnos.map(t =>
-    botao(chaveDoTurno(t.entregas[0].turno), t.entregas[0].turno ?? "A combinar", t.entregas.length, classeDoTurno(t.entregas[0].turno))).join("")}</div>`;
+  const botao = (valor, nome, lista, classe = "") => `<button type="button" id="turno-${escapeHtml(valor || "todos")}" data-acao="turno" data-turno="${escapeHtml(valor)}" aria-pressed="${(e.turno ?? "") === valor}"><b>${classe ? `<i class="${classe}"></i>` : ""}${escapeHtml(nome)}</b> <span>${plural(lista.length, "entrega", "entregas")} · ${plural(somarOvos(lista), "ovo", "ovos")}</span></button>`;
+  return `<div class="ent-turnos" role="group" aria-label="Turno">${botao("", "Todos", e.rota.entregas)}${turnos.map(t =>
+    botao(chaveDoTurno(t.entregas[0].turno), t.entregas[0].turno ?? "A combinar", t.entregas, classeDoTurno(t.entregas[0].turno))).join("")}</div>`;
 }
 
 function htmlTopo(e) {
@@ -305,7 +322,7 @@ function htmlTopo(e) {
   const semPonto = entregas.filter(x => !temPonto(x)).length;
   html += `<div class="barra-filtros ent-filtros">${htmlEscolhaDia({ dias: e.rota.dias.map(d => ({ dia: d.dia, quantidade: d.entregas })), escolhido: dia ?? "sem", unidade: ["entrega", "entregas"] })}</div>
     ${htmlTurnos(e)}
-    <p><strong>${faltam ? `${plural(faltam, "entrega", "entregas")} por fazer` : "Nenhuma entrega por fazer"}</strong> · a receber ${reais(receber)}</p>
+    <p><strong>${faltam ? `${plural(faltam, "entrega", "entregas")} por fazer, ${plural(ovosPorEntregar(entregas), "ovo", "ovos")}` : "Nenhuma entrega por fazer"}</strong> · a receber ${reais(receber)}</p>
     <p class="ent-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
     ${semPonto ? `<p class="ent-sem-local">${plural(semPonto, "entrega", "entregas")} sem local no mapa.</p>` : ""}`;
   if (e.mapa.erro) html += `<div class="ent-aviso" role="status"><p>${escapeHtml(e.mapa.erro)}</p><button type="button" id="btn-mapa" data-acao="mapa">Tentar de novo</button></div>`;
@@ -316,7 +333,7 @@ function htmlLista(e) {
   if (!e.rota) return "";
   if (e.trocando) return '<p class="ent-vazio" role="status">Carregando…</p>';
   if (!e.rota.entregas.length) return '<p class="ent-vazio">Nenhuma entrega neste dia.</p>';
-  return agruparPorTurno(entregasVisiveis(e)).map(t => `<section><h2>${escapeHtml(t.nome)} <span class="ent-menor">${plural(t.entregas.length, "entrega", "entregas")}</span></h2>
+  return agruparPorTurno(entregasVisiveis(e)).map(t => `<section><h2>${escapeHtml(t.nome)} <span class="ent-menor">${plural(t.entregas.length, "entrega", "entregas")} · ${plural(somarOvos(t.entregas), "ovo", "ovos")}</span></h2>
     <ul>${t.entregas.map(x => htmlEntrega(e, x)).join("")}</ul></section>`).join("");
 }
 
@@ -367,6 +384,7 @@ const marcaDaOrigem = origem => L.marker([origem.lat, origem.lon], { icon: icone
 
 function criarMapa(caixa) {
   let mapa, marcas, desenhado, enquadrado;
+  const marcaDe = new Map(); // pedido_id → pin
   return {
     desenhar({ dia, turno, origem, entregas }) {
       const pontos = pontosDoMapa(entregas), chave = JSON.stringify([dia, turno, origem, pontos]);
@@ -382,12 +400,15 @@ function criarMapa(caixa) {
         L.control.zoom({ position: "bottomleft" }).addTo(mapa); // em cima, cobriria o balão no celular
       }
       marcas.clearLayers();
-      const marcar = (marca, html) => marca.bindPopup(html, { minWidth: 240, maxWidth: 270, maxHeight: 260 }).addTo(marcas);
+      marcaDe.clear();
+      const marcar = (marca, html) => marca.bindPopup(html, { minWidth: 260, maxWidth: 270, maxHeight: 260 }).addTo(marcas);
       if (origem) marcar(marcaDaOrigem(origem), '<strong class="ent-partida">Ponto de partida</strong>');
       for (const p of pontos) {
-        const rotulo = p.entregue ? "✓" : p.numeros.length > 2 ? `${p.numeros[0]}+` : p.numeros.join("·");
+        const ovos = ovosPorEntregar(p.entregas), rotulo = p.entregue ? "✓" : String(ovos);
         const nomes = p.entregas.map(x => x.cliente ?? "Cliente não informado").join(", ");
-        marcar(L.marker([p.lat, p.lon], { icon: iconePino(rotulo, p.entregue ? "entregue" : classeDoTurno(p.turno)), title: nomes }), htmlBalao(p.entregas));
+        const marca = L.marker([p.lat, p.lon], { icon: iconePino(rotulo, p.entregue ? "entregue" : classeDoTurno(p.turno)), title: `${nomes}: ${p.entregue ? "entregue" : plural(ovos, "ovo", "ovos")}` });
+        marcar(marca, htmlBalao(p.entregas));
+        for (const x of p.entregas) marcaDe.set(x.pedido_id, marca);
       }
       const todos = [...pontos, ...(origem ? [origem] : [])].map(p => [p.lat, p.lon]);
       // Entrega concluída não mexe no zoom que ela escolheu; dia, turno ou local novo, sim.
@@ -396,6 +417,13 @@ function criarMapa(caixa) {
       else if (!enquadrado) { mapa.setView(CENTRO_PADRAO, 14); enquadrado = area; }
     },
     ajustar() { mapa?.invalidateSize(); },
+    /** Centraliza o pin do pedido e abre o balão. */
+    mostrar(id) {
+      const marca = marcaDe.get(id);
+      if (!marca) return;
+      mapa.setView(marca.getLatLng(), Math.max(mapa.getZoom(), 16), { animate: false });
+      marca.openPopup();
+    },
   };
 }
 
@@ -458,6 +486,11 @@ function iniciar() {
   const acoes = {
     detalhe: d => detalhar(Number(d.id)),
     local: d => { fecharDetalhe(); marcarLocal(Number(d.id)); }, turno: d => ent.escolherTurno(d.turno || null),
+    verNoMapa: d => {
+      fecharDetalhe();
+      (caixa.hidden ? el("ent-topo") : caixa).scrollIntoView({ block: "center" }); // sem mapa, o aviso com "Tentar de novo"
+      mapa.mostrar(Number(d.id));
+    },
     atualizar: () => { if (!e.carregando) ent.carregar(); },
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
     mapa: abrirMapa, desfazer: ent.desfazer, fechar: ent.fecharDesfazer,

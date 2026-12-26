@@ -28,6 +28,7 @@ function htmlDetalhe(x, pedido, catalogo) {
       ${pedido.faltante_centavos > 0 ? conta("Falta receber", pedido.faltante_centavos, "ent-falta") : '<p class="ent-ok">Tudo pago</p>'}</section>
     <div class="det-acoes">
       ${mapa ? `<a class="botao" href="${escapeHtml(mapa)}" target="_blank" rel="noopener noreferrer">Ir até lá</a>` : ""}
+      ${marcado ? `<button type="button" data-acao="verNoMapa" data-id="${pedido.id}">Ver no mapa</button>` : ""}
       ${whats ? `<a class="botao" href="${escapeHtml(whats)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
       <button type="button" data-acao="local" data-id="${pedido.id}">${marcado ? "Corrigir local" : "Marcar local"}</button>
       <a class="botao" href="/cadastro?pedido=${pedido.id}">Abrir pedido</a>

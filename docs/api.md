@@ -136,7 +136,7 @@ Mesmos campos do objeto, sem `id`, `versao`, totais e `status`, mais:
 - **Cliente:** `cliente_id` de um existente **ou** `cliente: { nome, telefone, ... }` para criar junto. Exatamente um dos dois.
 - **`itens`:** ao menos um. **`pagamentos`:** opcional.
 
-Obrigatórios: `modalidade` e, em cada item, `tipo_ovo`, `chocolate_id`, `casca_id` e `recheio_id`. Ovo antigo gravado sem um deles pode ser alterado e continuar sem. O resto pode ser combinado depois. Quando omitidos ou `null`:
+Obrigatórios: `modalidade`, `cidade` quando for entrega e, em cada item, `tipo_ovo`, `chocolate_id`, `casca_id` e `recheio_id`. Ovo antigo gravado sem um deles pode ser alterado e continuar sem; o mesmo vale para entrega antiga sem cidade. O resto pode ser combinado depois. Quando omitidos ou `null`:
 - `data_pedido` vale hoje em `America/Sao_Paulo`;
 - `taxa_entrega_centavos` vale 0;
 - `infantil` segue o recheio: 1 se alguma das metades for infantil;

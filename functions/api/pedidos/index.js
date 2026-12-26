@@ -2,7 +2,7 @@ import { json, lerJson, lerTemporada } from "../../_lib/http.js";
 import { REGRAS_CLIENTE, donoDoTelefone, inserirCliente, telefoneEmUso } from "../../_lib/clientes.js";
 import { lerCompradorDaFila, lerOvosDaVenda, marcarAtendida } from "../../_lib/fila.js";
 import {
-  REGRAS_PEDIDO, buscarPedido, comandosLeitura, conferirAno, inserirItens, inserirPagamentos, lerItens, lerOpcoes,
+  REGRAS_PEDIDO, buscarPedido, comandosLeitura, conferirAno, conferirCidade, inserirItens, inserirPagamentos, lerItens, lerOpcoes,
   lerPagamentos, montarPedidos,
 } from "../../_lib/pedidos.js";
 import { aplicarRegras, data, ehObjeto, obrigatorio, recusarSeHouver } from "../../_lib/validacao.js";
@@ -79,6 +79,7 @@ export async function onRequestPost({ request, data: { email, db } }) {
 
   const p = aplicarRegras(corpo, REGRAS_PEDIDO, erros);
   conferirAno(p.dia_entrega, ano, erros);
+  conferirCidade(p, erros);
   p.data_pedido ??= new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const itens = lerItens(corpo.itens, erros, await lerOpcoes(db, ano), null, await lerOvosDaVenda(db, corpo.itens, ano));
   const pagamentos = lerPagamentos(corpo.pagamentos, erros);
