@@ -25,6 +25,12 @@ export function conferirAno(dia, temporada, erros) {
   if (dia && temporada && !dia.startsWith(`${temporada}-`)) erros.dia_entrega = `Escolha um dia de ${temporada}.`;
 }
 
+/** Entrega precisa da cidade. `atual` (ao alterar): entrega antiga gravada sem ela continua editável. */
+export function conferirCidade(p, erros, atual = null) {
+  const jaEraAssim = atual?.modalidade === "entrega" && !atual.cidade;
+  if (p.modalidade === "entrega" && !p.cidade && !jaEraAssim) erros.cidade ??= "Escolha Dores ou Divinópolis.";
+}
+
 const VALOR_PAGO = "Informe um valor maior que zero, em centavos.";
 export const REGRAS_PAGAMENTO = {
   valor_centavos: obrigatorio(numero(v => Number.isSafeInteger(v) && v > 0, VALOR_PAGO), VALOR_PAGO),

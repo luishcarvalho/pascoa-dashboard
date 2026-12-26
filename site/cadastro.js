@@ -346,6 +346,10 @@ function validar(f, original, catalogo) {
   if (f.turno === undefined) campos.turno = "Escolha o turno ou “A combinar”.";
   if (!original && f.pagamento.tipo === undefined) campos.pagamento = "Escolha se já pagou.";
   if (!f.modalidade) campos.modalidade = "Escolha entrega ou retirada.";
+  // Entrega antiga gravada sem cidade continua editável.
+  if (f.modalidade === "entrega" && !textoOuNull(f.cidade) && !(original?.modalidade === "entrega" && !original.cidade)) {
+    campos.cidade = "Escolha a cidade.";
+  }
   if (Number.isNaN(lerCentavos(f.taxa))) campos.taxa_entrega_centavos = "Digite um valor, como 5 ou 5,50.";
   if (!f.itens.length) campos.itens = "Adicione ao menos um ovo.";
   const antes = original ? formDoPedido(original, catalogo).itens : [];
@@ -874,7 +878,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
         e.aviso = { codigo: "conferir", mensagem: "Este pedido mudou desde que você abriu. Confira como ficou antes de cancelar." };
       } else {
         const nome = pedido.cliente?.nome ?? "sem cliente";
-        const pago = pedido.pagamentos.length ? `\n\nATENÇÃO: há ${reais(pedido.pago_centavos)} em pagamento registrado neste pedido.` : "";
+        const pago = pedido.pagamentos.length ? `\n\nATENÇÃO: devolva ao cliente os ${reais(pedido.pago_centavos)} já pagos.` : "";
         const nFeitos = pedido.itens.filter(i => i.status === "feito").length;
         const feitos = nFeitos ? `\n\n${nFeitos === 1 ? "1 ovo já feito vai" : `${nFeitos} ovos já feitos vão`} para a Pronta entrega.` : "";
         const nAFazer = pedido.itens.filter(i => i.status === "a_fazer").length;

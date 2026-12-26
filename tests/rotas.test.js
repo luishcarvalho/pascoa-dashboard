@@ -73,7 +73,7 @@ test("link do mapa usa coordenadas ou endereço codificado; WhatsApp só com tel
 test("cartão com o básico, que abre os detalhes; mapa sem botão de abrir", async () => {
   const a = await aberto(rota([entrega(1), entrega(2, { turno: null, telefone: null, endereco_entrega: null, faltante_centavos: -100 })]));
   const html = a.html();
-  for (const t of [/Rua Fictícia 10, Dores/, /2 ovos · Tarde/, /Falta R\$\s45,00/, /id="entrega-1"[^>]*data-acao="detalhe" data-id="1"/,
+  for (const t of [/Rua Fictícia 10, Dores/, /aria-label="2 ovos"[^>]*>2</, />Tarde</, /Falta R\$\s45,00/, /id="entrega-1"[^>]*data-acao="detalhe" data-id="1"/,
     /Turno a combinar/, /Endereço a combinar/, />Pago</, /a receber R\$\s45,00/, /data-menu="rotas"/]) assert.match(html, t);
   assert.doesNotMatch(html, /90000-0001|wa\.me|data-acao="(entregar|mapa)"/, "contato e Entregue ficam nos detalhes");
   a.e.mapa.erro = "O mapa não carregou.";
@@ -84,7 +84,20 @@ test("cartão com o básico, que abre os detalhes; mapa sem botão de abrir", as
 test("mapa só com coordenadas; mesmo lugar divide o ponto", async () => {
   const lista = [entrega(1, { lat: -10, lon: -20 }), entrega(2), entrega(3, { lat: -10, lon: -20 }), entrega(4, { lat: 0, lon: 0 })];
   const a = await aberto(rota(lista));
-  assert.deepEqual(limpo(a.ctx.pontosDoMapa(lista)).map(p => p.numeros), [[1, 3], [4]]);
+  assert.deepEqual(limpo(a.ctx.pontosDoMapa(lista)).map(p => p.entregas.map(x => x.pedido_id)), [[1, 3], [4]]);
+});
+
+test("mesma casa: decide o endereço escrito, com folga na posição; vizinho nunca se junta", () => {
+  const { ctx } = ambiente();
+  const grupos = l => limpo(ctx.pontosDoMapa(l)).map(p => p.entregas.map(x => x.pedido_id));
+  const em = (id, metros, extra) => entrega(id, { lat: -10 + metros / 111320, lon: -20, ...extra });
+  assert.deepEqual(grupos([em(1, 0), em(2, 30, { endereco_entrega: "rua ficticia, 10" })]), [[1, 2]], "clique torto");
+  assert.deepEqual(grupos([em(1, 0), em(2, 3, { endereco_entrega: "Rua Fictícia 12" })]), [[1], [2]], "vizinho colado");
+  assert.deepEqual(grupos([em(1, 0), em(2, 3, { cidade: "Divinópolis" })]), [[1], [2]], "outra cidade");
+  assert.deepEqual(grupos([em(1, 0), em(2, 400)]), [[1], [2]], "longe: um dos locais está errado");
+  const semNumero = { endereco_entrega: "Rua Fictícia" };
+  assert.deepEqual(grupos([em(1, 0, semNumero), em(2, 30, semNumero)]), [[1], [2]], "sem número não dá para saber");
+  assert.equal(ctx.ovosPorEntregar([entrega(1, { ovos: 3, entregues: 1 }), entrega(2)]), 4);
 });
 
 test("os endereços não saem do site: nenhuma busca em outros serviços", async () => {
@@ -132,7 +145,7 @@ test("status mudou no meio da entrega: não sobrescreve, relê e avisa", async (
   assert.deepEqual(dados[0].itens.map(i => i.status), ["entregue", "a_fazer"]);
   assert.equal(a.chamadas.at(-1), "GET pedidos/1");
   assert.match(a.html(), /O status já tinha mudado/);
-  assert.match(a.html(), /2 ovos · Tarde · 1 já entregue/);
+  assert.match(a.html(), /aria-label="1 ovo"[^>]*>1<[\s\S]*Tarde · 1 já entregue/);
 });
 
 test("queda no meio não mostra como entregue", async () => {
@@ -140,7 +153,7 @@ test("queda no meio não mostra como entregue", async () => {
   await a.ent.entregar(1);
   const html = a.html();
   assert.doesNotMatch(html, /✓ Entregue/);
-  assert.match(html, /2 ovos · Tarde · 1 já entregue/);
+  assert.match(html, /Tarde · 1 já entregue/);
   assert.match(html, /Sem confirmação\. Tente de novo/);
   assert.match(html, /entregue \(1 de 2 ovos\)/);
 });
@@ -174,11 +187,11 @@ test("dados maliciosos são escapados e não mudam a estrutura", async () => {
   assert.doesNotMatch(hostil, /<img|&amp;lt;/);
 });
 
-test("cartão mostra a ordem da parada e, separado, o número do pedido", async () => {
-  const a = ambiente(rota([entrega(1, { numero: 37 }), entrega(2, { numero: 71 })]));
+test("cartão mostra a quantidade de ovos e, separado, o número do pedido", async () => {
+  const a = ambiente(rota([entrega(1, { numero: 37, ovos: 3 }), entrega(2, { numero: 71, ovos: 1 })]));
   await a.ent.carregar();
   const html = a.html();
-  assert.deepEqual([...html.matchAll(/ent-numero [\w-]+">(\d+)</g)].map(m => m[1]), ["1", "2"]);
+  assert.deepEqual([...html.matchAll(/ent-numero [^>]*>(\d+)</g)].map(m => m[1]), ["3", "1"]);
   assert.deepEqual([...html.matchAll(/numero-pedido"[^>]*>(\d+)</g)].map(m => m[1]), ["37", "71"]);
 });
 
@@ -221,10 +234,11 @@ test("detalhes do pedido: tudo escapado, com Entregue e o local", async () => {
   assert.match(h, /Pago · Pix<\/span><span>R\$\s40,00[\s\S]*Pago · &lt;b&gt;<[\s\S]*Pago · tipo não informado<\/span><span>R\$\s20,00/);
   assert.match(a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, pagamentos: [] }, catalogo), /<span>Pago<\/span><span>R\$\s0,00/);
   assert.doesNotMatch(h, /<img|<input/);
-  assert.match(h, /Corrigir local[\s\S]*data-acao="entregar" data-id="1"/);
+  assert.match(h, /data-acao="verNoMapa" data-id="1"[\s\S]*Corrigir local[\s\S]*data-acao="entregar" data-id="1"/);
   const mudou = a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, endereco_entrega: "Rua Nova 5", faltante_centavos: 0 }, catalogo);
   assert.doesNotMatch(mudou, /-10%2C-20/, "endereço mudou: a posição antiga não vale");
   assert.match(mudou, /Marcar local/);
+  assert.doesNotMatch(mudou, /verNoMapa/);
   assert.match(mudou, /Tudo pago/);
   const pronto = a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, itens: lido.itens.map(i => ({ ...i, status: "entregue" })) }, catalogo);
   assert.match(pronto, /✓ Entregue/);

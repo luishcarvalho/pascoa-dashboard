@@ -164,12 +164,23 @@ test("cria o pedido completo com cliente novo, itens e pagamentos", async () => 
 test("pedido incompleto é salvo com pendências na ordem do contrato", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-02-11T01:30:00Z") }); // ainda dia 10 em São Paulo
   const env = criarEnv();
-  const { status, corpo: { pedido } } = await criar(env, novo({ modalidade: "entrega" }));
+  const { status, corpo: { pedido } } = await criar(env, novo({ modalidade: "entrega", cidade: "Dores" }));
   assert.equal(status, 201);
   assert.deepEqual(pedido.pendencias, ["dia_entrega", "turno", "endereco_entrega"]);
   assert.deepEqual([pedido.data_pedido, pedido.taxa_entrega_centavos, pedido.temporada], ["2027-02-10", 0, 2027]);
   const r = await alterar(env, pedido.id, { versao: 1, modalidade: "retirada", turno: "Noite" });
   assert.deepEqual(r.corpo.pedido.pendencias, ["dia_entrega"]);
+});
+
+test("entrega exige cidade; retirada e entrega antiga sem cidade, não", async () => {
+  const env = criarEnv();
+  conferirErro(await criar(env, novo({ modalidade: "entrega" })), "cidade");
+  const { id } = (await criar(env, novo())).corpo.pedido;
+  conferirErro(await alterar(env, id, { versao: 1, modalidade: "entrega" }), "cidade");
+  assert.equal((await alterar(env, id, { versao: 1, modalidade: "entrega", cidade: "Divinópolis" })).status, 200);
+  conferirErro(await alterar(env, id, { versao: 2, cidade: null }), "cidade");
+  env.DB.sqlite.exec(`UPDATE pedidos SET cidade = NULL WHERE id = ${id}`);
+  assert.equal((await alterar(env, id, { versao: 2, turno: "Noite" })).status, 200);
 });
 
 test("preço automático: faixa do recheio, premium no meio a meio e desconto", async () => {

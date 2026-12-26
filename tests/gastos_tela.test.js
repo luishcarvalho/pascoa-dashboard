@@ -244,6 +244,8 @@ test("dois gastos iguais de propósito são dois lançamentos", async () => {
 test("corrigir: PATCH só com o que mudou; sem mudança não chama a API", async () => {
   const a = await corrigindo({ "PATCH gastos/1": c => ok({ gasto: { ...LEITE, ...c, versao: 3 } }) });
   assert.equal(a.e.form.detalhes, true);
+  assert.match(a.html(), /id="data-gasto"[^>]*data-calendario/);
+  assert.doesNotMatch(a.html(), /type="date"/);
   await a.gas.salvar();
   assert.equal(a.escritas().length, 0);
   a.gas.abrir(1);
