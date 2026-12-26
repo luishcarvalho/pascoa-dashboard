@@ -668,8 +668,9 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
 
   // ── Carga e lista ──
 
-  /** pedidoId: o de /cadastro?pedido=ID, ou { fila, ovos } de /cadastro?fila=ID&ovos=1,2. Fica guardado até abrir, para sobreviver ao login e à falta de conexão. */
-  async function carregarInicio(pedidoId = null) {
+  /** pedidoId: o de /cadastro?pedido=ID, ou { fila, ovos } de /cadastro?fila=ID&ovos=1,2. Fica guardado até abrir, para sobreviver ao login e à falta de conexão.
+   * chegou: veio de outra tela, e não de recarregar a aba. O pedido que estava só aberto fica para trás: começa na lista. */
+  async function carregarInicio(pedidoId = null, chegou = false) {
     apagarRascunhosVencidos(guarda, agora());
     if (pedidoId) gravar(CHAVE_ABRIR, pedidoId);
     Object.assign(e, { tela: "carregando", aviso: null });
@@ -693,7 +694,8 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
       if (aberto) e.tela = "lista"; // o resumo abre por cima; o rascunho continua à mão
     } else e.tela = "lista";
     aoMudar("tudo");
-    await Promise.all([carregarLista(), abrirDoLink(aberto)]);
+    if (chegou) gravar(CHAVE_TELA, null);
+    await Promise.all([carregarLista(), abrirDoLink(chegou ? null : aberto)]);
   }
 
   async function abrirDoLink(aberto) {
@@ -2035,7 +2037,12 @@ function iniciar() {
   });
 
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") cad.voltouAoApp(); });
-  window.addEventListener("pageshow", ev => { if (ev.persisted) cad.voltouAoApp(); });
+  // O navegador pode guardar a página inteira e devolvê-la no "voltar": pedido só aberto também dá lugar à lista.
+  window.addEventListener("pageshow", ev => {
+    if (!ev.persisted) return;
+    if (["salvo", "resumo"].includes(e.tela) && !e.enviando) cad.voltar();
+    else cad.voltouAoApp();
+  });
   window.addEventListener("storage", ev => { if (!ev.key || ev.key === CHAVE_RASCUNHO) cad.conferirAba(); });
 
   // O link vale uma vez: sai do endereço para não reabrir o pedido a cada recarga.
@@ -2043,7 +2050,8 @@ function iniciar() {
   if (pedido !== null || fila !== null) history.replaceState(history.state, "", location.pathname);
   const ehId = v => /^[1-9]\d{0,14}$/.test(v ?? "");
   cad.carregarInicio(ehId(pedido) ? Number(pedido)
-    : ehId(fila) && ovos?.split(",").every(ehId) ? { fila: Number(fila), ovos: ovos.split(",").map(Number) } : null);
+    : ehId(fila) && ovos?.split(",").every(ehId) ? { fila: Number(fila), ovos: ovos.split(",").map(Number) } : null,
+  performance.getEntriesByType("navigation")[0]?.type !== "reload");
 }
 
 if (typeof document !== "undefined" && document.getElementById("cadastro")) iniciar();

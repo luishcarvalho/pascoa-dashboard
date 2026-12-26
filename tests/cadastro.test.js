@@ -1278,6 +1278,30 @@ test("resumo: sair da edição sem salvar mostra o que vale e guarda as mudança
   assert.deepEqual([b.e.tela, b.e.form, b.guarda.cadastro_rascunho], ["resumo", null, undefined]);
 });
 
+test("chegar de outra tela abre a lista; recarregar mantém o pedido; o que não foi salvo não se perde", async () => {
+  const rotas = { "GET pedidos/20": ok({ pedido: pedidoSalvo({ id: 20 }) }), "GET pedidos/10": ok({ pedido: pedidoSalvo() }) };
+  const a = await preparado({ "POST pedidos": c => ok({ pedido: gravado(c) }, 201) });
+  await a.cad.salvar();
+  assert.equal(a.e.tela, "salvo");
+  const recarregou = ambiente(rotas, { guarda: { ...a.guarda } });
+  await recarregou.cad.carregarInicio();
+  assert.equal(recarregou.e.tela, "salvo");
+  const abrir = async (guarda, id = null) => { const x = ambiente(rotas, { guarda }); await x.cad.carregarInicio(id, true); return x; };
+  const chegou = await abrir(a.guarda);
+  assert.deepEqual([chegou.e.tela, chegou.e.salvo], ["lista", null]);
+  assert.match(chegou.html(), /Novo pedido/);
+  await chegou.cad.carregarInicio();
+  assert.equal(chegou.e.tela, "lista", "recarregar depois não traz o pedido de volta");
+  assert.equal((await abrir((await vendo()).guarda)).e.tela, "lista");
+  assert.equal((await abrir({}, 10)).e.tela, "resumo", "o link de um pedido continua abrindo o pedido");
+  const mudado = await editando();
+  mudado.cad.escolher("turno", "Noite");
+  mudado.cad.verResumo();
+  const b = await abrir(mudado.guarda);
+  assert.equal(b.e.tela, "lista");
+  assert.match(b.html(), /Continuar rascunho/);
+});
+
 test("resumo: ao voltar ao app mostra o que mudou em outro aparelho, e a edição parte daí", async () => {
   const novo = pedidoSalvo({ versao: 4, turno: "Manhã" });
   const a = await vendo({ "GET pedidos/10": [ok({ pedido: pedidoSalvo() }), ok({ pedido: novo })] });
