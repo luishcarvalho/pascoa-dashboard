@@ -96,9 +96,9 @@ test("agrupa por cidade, turno e modalidade, juntando grafias da mesma cidade", 
 
 test("descrição completa do ovo, com meio a meio e opção fora do catálogo", () => {
   const { ctx } = ambiente([]);
-  assert.deepEqual(limpo(ctx.descreverOvo(ovo(1, { recheio2_id: 5, casca_id: 2, docinho_id: 2, chocolate_id: 3 }), CATALOGO)),
+  assert.deepEqual(limpo(ctx.ovoPorExtenso(ovo(1, { recheio2_id: 5, casca_id: 2, docinho_id: 2, chocolate_id: 3 }), CATALOGO)),
     { principal: "Colher · ½ Brigadeiro + ½ Maracujá", detalhes: "chocolate Preto · casca Oreo · docinho Ninho" });
-  assert.deepEqual(limpo(ctx.descreverOvo(ovo(1, { recheio_id: 99, chocolate_id: null }), CATALOGO)),
+  assert.deepEqual(limpo(ctx.ovoPorExtenso(ovo(1, { recheio_id: 99, chocolate_id: null }), CATALOGO)),
     { principal: "Colher · Fora do catálogo (nº 99)", detalhes: "chocolate não informado · sem docinho" });
 });
 

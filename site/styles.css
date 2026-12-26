@@ -74,6 +74,9 @@ h1 { font-size: 19px; font-weight: 600; line-height: 1.2; }
 h2 { font-size: 17px; font-weight: 600; line-height: 1.3; }
 h3 { font-size: 15px; font-weight: 600; line-height: 1.3; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[data-ponteiro] :focus-visible:not(input, select, textarea) { outline: none; } /* tocou ou clicou: ver comum.js */
+:is(a, button) { -webkit-tap-highlight-color: transparent; }
+:is(button, .botao):not(:disabled, .topo .icone):active { opacity: 0.75; }
 
 /* ── BOTÕES (alvo de toque de 44 px ou mais) ──────────────────────────── */
 button, .botao {
@@ -100,8 +103,10 @@ button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
 @media (hover: hover) {
   :is(button, .botao):not(:disabled, [aria-pressed="true"], .principal, .interruptor):hover { background: var(--surface2); border-color: var(--text3); }
   .principal:not(:disabled):hover { filter: brightness(0.93); }
+  button:hover .desenho:has(.giro) { rotate: 35deg; }
 }
 .desenho { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.desenho:has(.giro) { transition: rotate 0.25s ease-out; }
 
 /* ── CAMPOS (16 px: abaixo disso o iPhone dá zoom ao tocar) ───────────── */
 input:not([type="radio"]), textarea, select {
@@ -148,12 +153,19 @@ select {
   width: min(300px, 86vw); max-width: none; height: 100%; max-height: none;
   background: var(--surface); color: var(--text); border: 0; border-right: 1px solid var(--border2);
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
-  overflow-y: auto; overscroll-behavior: contain;
+  overflow-y: auto; overscroll-behavior: contain; z-index: 100;
+  /* Entra e sai deslizando. allow-discrete segura a gaveta na tela até o fim da saída; navegador antigo só fecha na hora. */
+  flex-direction: column; transform: translateX(-100%); pointer-events: none;
+  transition: transform 0.22s ease-in, display 0.22s allow-discrete, overlay 0.22s allow-discrete;
 }
-.gaveta[open] { display: flex; flex-direction: column; animation: gaveta 0.18s ease-out; }
-.gaveta::backdrop { background: rgba(0,0,0,0.45); }
+.gaveta[open] { display: flex; transform: none; pointer-events: auto; transition-timing-function: ease-out; }
+.gaveta::backdrop { background: rgba(0,0,0,0.45); opacity: 0; transition: opacity 0.22s, display 0.22s allow-discrete, overlay 0.22s allow-discrete; }
+.gaveta[open]::backdrop { opacity: 1; }
+@starting-style {
+  .gaveta[open] { transform: translateX(-100%); }
+  .gaveta[open]::backdrop { opacity: 0; }
+}
 @media (hover: none) { html:has(.gaveta[open]) { overflow: hidden; } } /* no toque, a tela de trás não rola */
-@keyframes gaveta { from { transform: translateX(-100%); } }
 .gaveta-topo { display: flex; align-items: center; gap: 8px; min-height: var(--topo); padding: 0 8px; border-bottom: 1px solid var(--border); }
 .gaveta-topo .icone { border-color: transparent; background: transparent; }
 .gaveta-topo strong { flex: 1; font-size: 17px; }
@@ -174,7 +186,6 @@ select {
   border: 0; border-radius: 12px; background: transparent; color: var(--text); font-size: 16px; font-weight: 500; text-decoration: none;
 }
 .gaveta a .desenho { color: var(--text2); }
-.gaveta .fenda { opacity: 0; }
 .gaveta a[aria-current] { background: var(--accent-fraco); color: var(--accent); font-weight: 600; }
 .gaveta a[aria-current] .desenho { color: inherit; }
 @media (hover: hover) { .gaveta a:not([aria-current]):hover { background: var(--surface2); } }
@@ -193,9 +204,10 @@ select {
   [data-tela="metricas"]:hover .desenho :nth-child(3) { --atraso: 0.08s; }
   [data-tela="metricas"]:hover .desenho :nth-child(4) { --atraso: 0.16s; }
   [data-tela="financeiro"]:hover .desenho circle { animation: moeda 0.6s ease-in-out; }
-  /* O papel desce de trás da fenda, que só existe durante a impressão. O recorte em volta dele fica parado. */
-  [data-tela="gastos"]:hover .cupom { animation: imprimir 0.55s cubic-bezier(0.3, 0.1, 0.4, 1); }
-  [data-tela="gastos"]:hover .fenda { animation: fenda 0.7s; }
+  /* O recibo sobe de baixo para cima e, no fim, é rasgado da esquerda para a direita. O recorte fica parado. */
+  [data-tela="gastos"]:hover .cupom { animation: imprimir 0.35s cubic-bezier(0.3, 0.1, 0.4, 1); }
+  .gaveta [data-tela="gastos"]:hover .desenho .rasgo { --atraso: 0.35s; animation-duration: 0.2s; animation-timing-function: linear; }
+  .gaveta [data-tela="gastos"]:hover .recibo { animation: arrancar 0.3s ease-out 0.35s; transform-origin: 100% 100%; }
   [data-tela="predicao"]:hover .desenho :not(:first-child) { --atraso: 0.35s; }
   [data-tela="parametros"]:hover .desenho circle:nth-of-type(1) { animation: ajustar 0.6s ease-in-out; --ida: -6px; }
   [data-tela="parametros"]:hover .desenho circle:nth-of-type(2) { animation: ajustar 0.6s ease-in-out; --ida: 6px; }
@@ -209,8 +221,8 @@ select {
 @keyframes pular { 35% { transform: translateY(-5px); } 70% { transform: translateY(0); } 85% { transform: translateY(-2px); } }
 @keyframes crescer { from { transform: scaleY(0); } }
 @keyframes moeda { 50% { transform: scaleX(0.1); } }
-@keyframes imprimir { from { transform: translateY(-20px); } }
-@keyframes fenda { 0%, 70% { opacity: 1; } }
+@keyframes imprimir { from { transform: translateY(20px); } }
+@keyframes arrancar { 65% { transform: rotate(6deg); } }
 @keyframes trilho { 50% { stroke-dasharray: var(--trilho); } }
 @keyframes ajustar { 50% { transform: translateX(var(--ida)); } }
 

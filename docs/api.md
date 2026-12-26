@@ -275,6 +275,17 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
 ```
 Só pedidos com `modalidade = 'entrega'`. Sem `dia`, vale o primeiro dia com entrega a partir de hoje (`America/Sao_Paulo`); se não houver, o último. `dia=sem` traz as entregas sem dia. `origem` vem das variáveis `ORIGEM_LAT` e `ORIGEM_LON` do ambiente, ou `null`; nunca fica no código. `prontos` conta ovos `feito` ou `entregue`. Ordem: turno (Manhã, Tarde, Noite, sem turno), cidade, id.
 
+`lat` e `lon` são do pedido; sem elas, valem as já marcadas para o mesmo cliente no mesmo endereço (ignorando acento, maiúscula e pontuação), em outro pedido ou no cadastro. Se nunca foram marcadas, `null`.
+
+### `PUT /api/pedidos/:id/local`
+```json
+{ "endereco_entrega": "Rua Fictícia 10", "cidade": "Cidade Teste", "lat": -19.123456, "lon": -45.123456 }
+```
+Marca a posição no mapa; `lat` e `lon` `null` apagam. `endereco_entrega` e `cidade` são os que estavam na tela: se o pedido já tem outro endereço, 409 `versao_desatualizada`. Vale para todos os pedidos do mesmo cliente no mesmo endereço e para o cadastro dele, se for o mesmo. Não muda a `versao`. Resposta: `{ "lat": ..., "lon": ..., "pedidos": [1, 8] }`, com os pedidos daquele lugar.
+
+### `POST /api/rotas/link`
+`{ "link": "https://maps.app.goo.gl/..." }` → `{ "url": "https://www.google.com/maps/..." }`. Abre o link curto do Google Maps, porque o navegador não consegue. Só aceita endereços do Google; outro ou sem resposta dá 400 em `campos.link`.
+
 ### `GET /api/predicao`
 Tudo o que o cálculo da predição precisa → `{ "entrada": { "temporada", "ovos", "escolhas", "opcoes", "consumo", "usado", "ingredientes", "receitas" } }`. São só contagens por ano e as regras do catálogo: nenhum nome de cliente, telefone, endereço, observação, data ou id de pedido. `temporada` é a mais recente. `ovos` vazio quer dizer que não há base para calcular.
 

@@ -64,23 +64,6 @@ function agrupar(pedidos) {
     }));
 }
 
-/** Tudo o que a cozinha precisa saber do ovo: { principal, detalhes }. */
-function descreverOvo(i, catalogo) {
-  const nome = (grupo, id) => [...catalogo[grupo], ...(catalogo.inativos?.[grupo] ?? [])].find(o => o.id === id)?.nome
-    ?? `Fora do catálogo (nº ${id})`;
-  const recheio = !i.recheio_id ? "recheio não informado"
-    : i.recheio2_id ? `½ ${nome("recheios", i.recheio_id)} + ½ ${nome("recheios", i.recheio2_id)}`
-    : nome("recheios", i.recheio_id);
-  return {
-    principal: `${i.tipo_ovo} · ${recheio}`,
-    detalhes: [
-      i.chocolate_id ? `chocolate ${nome("chocolates", i.chocolate_id)}` : "chocolate não informado",
-      i.casca_id && `casca ${nome("cascas", i.casca_id)}`,
-      i.docinho_id ? `docinho ${nome("docinhos", i.docinho_id)}` : "sem docinho",
-    ].filter(Boolean).join(" · "),
-  };
-}
-
 function contarStatus(pedidos) {
   const total = { a_fazer: 0, feito: 0, entregue: 0 };
   for (const p of pedidos) for (const i of p.itens) total[i.status]++;
@@ -277,7 +260,7 @@ const codigoDoOvo = (p, i) => (p.numero ? `${p.numero}-${p.itens.indexOf(i) + 1}
 
 function htmlOvo(e, p, i) {
   const codigo = codigoDoOvo(p, i);
-  const d = descreverOvo(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
+  const d = ovoPorExtenso(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
   return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
     <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}
       <span class="so-impressao">[${escapeHtml(nomeDoStatus(i.status))}] ${reais(i.preco_centavos)}</span></p>

@@ -1,4 +1,5 @@
 import { json, lerTemporada } from "../_lib/http.js";
+import { completarLocais } from "../_lib/locais.js";
 import { data, lerCampos } from "../_lib/validacao.js";
 
 const ENTREGA = "p.excluido_em IS NULL AND p.modalidade = 'entrega' AND p.temporada = ?";
@@ -29,7 +30,7 @@ export async function onRequestGet({ request, env }) {
   const dia = pedido === "sem" ? null : escolhido ?? diaPadrao(dias);
 
   const { results: entregas } = await db.prepare(`
-    SELECT p.id AS pedido_id, p.numero, c.nome AS cliente, c.telefone, p.turno, p.endereco_entrega, p.cidade, p.lat, p.lon,
+    SELECT p.id AS pedido_id, p.numero, p.cliente_id, c.nome AS cliente, c.telefone, p.turno, p.endereco_entrega, p.cidade, p.lat, p.lon,
            (SELECT COUNT(*) FROM itens i WHERE i.pedido_id = p.id) AS ovos,
            (SELECT COUNT(*) FROM itens i WHERE i.pedido_id = p.id AND i.status IN ('feito', 'entregue')) AS prontos,
            (SELECT COUNT(*) FROM itens i WHERE i.pedido_id = p.id AND i.status = 'entregue') AS entregues,
@@ -41,5 +42,6 @@ export async function onRequestGet({ request, env }) {
      ORDER BY CASE p.turno WHEN 'Manhã' THEN 1 WHEN 'Tarde' THEN 2 WHEN 'Noite' THEN 3 ELSE 4 END,
               p.cidade IS NULL, p.cidade, p.id`).bind(ano, dia).all();
 
-  return json({ temporada: ano, dia, dias, origem: lerOrigem(env), entregas });
+  await completarLocais(db, entregas);
+  return json({ temporada: ano, dia, dias, origem: lerOrigem(env), entregas: entregas.map(({ cliente_id, ...x }) => x) });
 }
