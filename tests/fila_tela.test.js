@@ -60,9 +60,25 @@ test("lista: só a próxima tem os botões de atender, e todo dado sai escapado"
   assert.doesNotMatch(html, /<img/);
   assert.equal(html.match(/data-acao="vender"/g).length, 1);
   assert.equal(html.match(/data-acao="passar"/g).length, 1);
-  for (const t of [/Dá para atender/, /Só dá 1 de 2/, /Sem ovo por enquanto/, /Passou a vez/, /data-acao="voltarVez"/, /2 × Colher/, /Comprou, pedido 5/, /wa\.me\/5537900000001/]) assert.match(html, t);
-  assert.match((await aberta({ "GET fila": dados([], [ovo(3, { pedido_origem_numero: 12 })]) })).html(), /Do pedido 12, cancelado/);
+  for (const t of [/Dá para atender/, /Só dá 1 de 2/, /Sem ovo por enquanto/, /Passou a vez/, /data-acao="voltarVez"/, /Comprou, pedido 5/, /wa\.me\/5537900000001/]) assert.match(html, t);
   assert.match((await aberta({ "GET fila": dados([pessoa(1, { passou: 1 })], [ovo(1)]) })).html(), /Todos passaram a vez/);
+});
+
+test("abas: a fila abre primeiro, os ovos ficam na outra, e sair do formulário volta para a mesma aba", async () => {
+  const mau = "<img src=x>";
+  const a = await aberta({ "GET fila": dados([pessoa(1)], [ovo(1), ovo(2), ovo(3, { pedido_origem_numero: 12, observacao: mau })], [{ ...pessoa(9), motivo: "desistiu", pedido: null }]) });
+  assert.match(a.html(), /data-valor="fila" aria-pressed="true"/);
+  assert.match(a.html(), /data-acao="novaPessoa"[\s\S]*Já saíram da fila/);
+  assert.doesNotMatch(a.html(), /data-acao="(novoOvo|retirar)"/);
+  a.fila.abrirAba("ovos");
+  const html = a.html();
+  assert.match(html, /data-valor="ovos" aria-pressed="true"/);
+  for (const t of [/2 × Colher/, /Do pedido 12, cancelado/, /data-acao="novoOvo"/]) assert.match(html, t);
+  assert.doesNotMatch(html, /<img|data-acao="(novaPessoa|vender)"|Já saíram/);
+  a.fila.novoOvo();
+  await a.fila.voltar();
+  assert.equal(a.e.tela, "lista");
+  assert.match(a.html(), /data-acao="novoOvo"/);
 });
 
 test("mensagem da vez junta os ovos iguais", () => {
@@ -101,14 +117,14 @@ test("ovo extra: nada pré-marcado, preço da tabela, meio a meio e quantidade",
   assert.equal(a.envios().length, 0);
   assert.ok(a.e.campos["itens.0.casca_id"] && !a.e.campos.cliente_id);
   a.fila.mudarOvo({ infantil: 0 }); a.fila.mudarOvo({ tipo_ovo: "Colher" }); a.fila.mudarOvo({ chocolate_id: 1 });
-  a.fila.mudarOvo({ casca_id: 1 }); a.fila.mudarOvo({ docinho_id: null }); a.fila.mudarOvo({ meio: true });
-  a.fila.mudarRecheioDoOvo(1); a.fila.mudarRecheioDoOvo(2);
+  a.fila.mudarOvo({ casca_id: 1 }); a.fila.mudarOvo({ meio: true });
+  a.fila.mudarRecheioDoOvo(1); a.fila.mudarRecheioDoOvo(2); a.fila.semDocinhosNoOvo(); a.fila.mudarDocinhoDoOvo(4, 1);
   assert.equal(a.e.form.itens[0].preco, "80,00");
   a.fila.digitar("itens.1.preco", "70");
   a.fila.contar(1);
   await a.fila.salvar();
   const { corpo } = a.envios()[0];
-  assert.deepEqual([corpo.quantidade, corpo.ovo.recheio_id, corpo.ovo.recheio2_id, corpo.ovo.preco_centavos], [2, 1, 2, 7000]);
+  assert.deepEqual([corpo.quantidade, corpo.ovo.recheio_id, corpo.ovo.recheio2_id, corpo.ovo.preco_centavos, corpo.ovo.docinhos], [2, 1, 2, 7000, { 4: 1 }]);
 });
 
 test("passar a vez, desistir e retirar mandam a versão e releem a fila; conflito avisa", async () => {

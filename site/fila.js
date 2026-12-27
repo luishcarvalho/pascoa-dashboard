@@ -77,6 +77,7 @@ const validarOvo = (f, catalogo) =>
 function criarFila({ aoMudar = () => {}, confirmar = () => true, chave = gerarChave, limiteMs = LIMITE_MS } = {}) {
   const e = {
     tela: "lista", // "lista", "pessoa", "ovo" ou "escolher"
+    aba: "fila", // na lista: "fila" ou "ovos"
     dados: null, catalogo: null, carregando: false, erroLista: null, enviando: false, aviso: null, campos: {},
     form: null, inicial: null, // o formulário aberto e como ele estava ao abrir
     pessoa: null, escolhidos: [], // em "escolher": quem compra e os ids dos ovos
@@ -110,6 +111,10 @@ function criarFila({ aoMudar = () => {}, confirmar = () => true, chave = gerarCh
 
   function abrir(tela, form) {
     Object.assign(e, { tela, form, inicial: JSON.stringify(form), aviso: null, campos: {} });
+    mudou();
+  }
+  function abrirAba(aba) {
+    e.aba = aba;
     mudou();
   }
   const acharPessoa = id => e.dados.pessoas.find(p => p.id === id);
@@ -162,11 +167,16 @@ function criarFila({ aoMudar = () => {}, confirmar = () => true, chave = gerarCh
     const i = e.form.itens[0];
     Object.assign(i, novos);
     if (novos.meio === false) i.recheio2_id = null;
+    seguirRecheio(i, novos, e.catalogo);
+    if (i.docinhos !== undefined) delete e.campos["itens.0.docinhos"];
     aplicarPreco(i);
     for (const c of [...Object.keys(novos), ...("meio" in novos ? ["recheio_id", "recheio2_id"] : [])]) delete e.campos[`itens.0.${c}`];
     if (i.preco) delete e.campos["itens.0.preco_centavos"];
     mudou();
   }
+
+  const mudarDocinhoDoOvo = (id, passo) => mudarOvo(somarDocinho(e.form.itens[0], id, passo, e.catalogo));
+  const semDocinhosNoOvo = () => mudarOvo(trocarDocinhos(e.form.itens[0], {}, e.catalogo));
 
   /** Como no Cadastro: no meio a meio, a lista marca até 2 e um terceiro troca o segundo. */
   function mudarRecheioDoOvo(id) {
@@ -268,7 +278,7 @@ function criarFila({ aoMudar = () => {}, confirmar = () => true, chave = gerarCh
   }
 
   return {
-    estado: e, carregar, voltar, novaPessoa, editarPessoa, novoOvo, digitar, contar, mudarOvo, mudarRecheioDoOvo, salvar,
+    estado: e, carregar, voltar, abrirAba, novaPessoa, editarPessoa, novoOvo, digitar, contar, mudarOvo, mudarRecheioDoOvo, mudarDocinhoDoOvo, semDocinhosNoOvo, salvar,
     passar, desistir, devolver, retirar, vender, marcarOvo,
     /** Endereço do pedido já preenchido, ou null se falta escolher. */
     linkDoPedido: () => (e.pessoa && e.escolhidos.length ? `/cadastro?fila=${e.pessoa.id}&ovos=${e.escolhidos.join(",")}` : null),
@@ -337,14 +347,17 @@ function htmlTelaDaFila(e) {
   const pedidos = pessoas.reduce((s, p) => s + p.quantidade, 0);
   const numero = (nome, valor) => `<div><dt>${nome}</dt><dd>${valor}</dd></div>`;
   const todosPassaram = ovos.length && pessoas.length && proxima === null;
-  return `${topo}<main class="cad-corpo"${e.enviando ? " inert" : ""}>${erro}${htmlAvisoDaFila(e.aviso)}
-    <dl class="cad-numeros fila-numeros">${numero("Ovos prontos", ovos.length)}${numero("Na fila", pessoas.length)}${numero("Ovos pedidos", pedidos)}</dl>
-    <div class="fila-colunas"><section><div class="fila-titulo"><h2>Fila</h2>${htmlBotao("novaPessoa", "+ Pessoa", { classe: "cad-adicionar" })}</div>
+  const aba = (id, nome) => htmlBotao("aba", nome, { valor: id, marcado: e.aba === id });
+  const partePessoas = `<section><div class="fila-titulo"><h2>Fila</h2>${htmlBotao("novaPessoa", "+ Pessoa", { classe: "cad-adicionar" })}</div>
       ${todosPassaram ? '<p class="cad-dica" role="status">Todos passaram a vez. Toque em “Voltar a vez” para oferecer de novo.</p>' : ""}
       ${lista.length ? `<ol>${lista.map(p => htmlPessoa(p, p.id === proxima, e)).join("")}</ol>` : '<p class="cad-dica">Ninguém na fila.</p>'}</section>
-    <section><div class="fila-titulo"><h2>Ovos prontos</h2>${htmlBotao("novoOvo", "+ Ovo extra", { classe: "cad-adicionar" })}</div>
-      ${ovos.length ? `<ul>${htmlOvos(e)}</ul>` : '<p class="cad-dica">Nenhum ovo pronto sem dono. Ovo feito de pedido cancelado entra aqui sozinho.</p>'}</section></div>
-    ${htmlSairam(sairam)}</main>`;
+    ${htmlSairam(sairam)}`;
+  const parteOvos = `<section><div class="fila-titulo"><h2>Ovos prontos</h2>${htmlBotao("novoOvo", "+ Ovo extra", { classe: "cad-adicionar" })}</div>
+      ${ovos.length ? `<ul>${htmlOvos(e)}</ul>` : '<p class="cad-dica">Nenhum ovo pronto sem dono. Ovo feito de pedido cancelado entra aqui sozinho.</p>'}</section>`;
+  return `${topo}<main class="cad-corpo estreito"${e.enviando ? " inert" : ""}>${erro}${htmlAvisoDaFila(e.aviso)}
+    <dl class="cad-numeros fila-numeros">${numero("Ovos prontos", ovos.length)}${numero("Na fila", pessoas.length)}${numero("Ovos pedidos", pedidos)}</dl>
+    <div class="fila-abas" role="group" aria-label="O que mostrar">${aba("fila", "Fila")}${aba("ovos", "Ovos prontos")}</div>
+    ${e.aba === "ovos" ? parteOvos : partePessoas}</main>`;
 }
 
 function htmlContador(e, rotulo) {
@@ -391,7 +404,7 @@ function iniciarFila() {
   const el = id => document.getElementById(id);
   const fila = criarFila({ aoMudar: desenhar, confirmar: perguntar });
   const e = fila.estado;
-  let telaAnterior = "lista", avisoAnterior, htmlAnterior;
+  let telaAnterior = "lista", abaAnterior = e.aba, avisoAnterior, htmlAnterior;
   if (history.state?.fila) history.replaceState(null, ""); // recarregou com um formulário aberto: volta na lista
 
   function desenhar(parte) {
@@ -415,6 +428,8 @@ function iniciarFila() {
       if (e.tela === "lista" && history.state?.fila) history.back();
       if (e.tela === "pessoa" && !e.form.id) el("campo-nome")?.focus();
     } else if (foco) el(foco)?.focus({ preventScroll: true });
+    if (e.aba !== abaAnterior) window.scrollTo(0, 0);
+    abaAnterior = e.aba;
     if (e.aviso && e.aviso !== avisoAnterior) mostrarPrimeiroErro(raiz);
     avisoAnterior = e.aviso;
   }
@@ -422,7 +437,7 @@ function iniciarFila() {
   const numeroOuNull = v => (v === "" ? null : Number(v));
   const acoes = {
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
-    atualizar: fila.carregar, voltar: () => fila.voltar(), salvar: fila.salvar, desistir: fila.desistir,
+    atualizar: fila.carregar, voltar: () => fila.voltar(), aba: d => fila.abrirAba(d.valor), salvar: fila.salvar, desistir: fila.desistir,
     novaPessoa: fila.novaPessoa, novoOvo: fila.novoOvo,
     editarPessoa: d => fila.editarPessoa(Number(d.valor)),
     contar: d => fila.contar(Number(d.valor)),
@@ -432,6 +447,9 @@ function iniciarFila() {
     // Do formulário do ovo, em cadastro.js
     mudarItem: d => fila.mudarOvo({ [d.campo]: d.campo === "tipo_ovo" ? d.valor : numeroOuNull(d.valor) }),
     mudarRecheio: d => fila.mudarRecheioDoOvo(Number(d.valor)),
+    mudarDocinho: d => fila.mudarDocinhoDoOvo(Number(d.valor), Number(d.campo)),
+    semDocinhos: () => fila.semDocinhosNoOvo(),
+    docinhosPadrao: () => fila.mudarOvo({ docinhos_manual: false }),
     ligarItem: d => fila.mudarOvo({ [d.campo]: !e.form.itens[0][d.campo] }),
     alternarItem: () => fila.mudarOvo({ aberto: !e.form.itens[0].aberto }),
     usarPreco: () => fila.mudarOvo({ preco_manual: false }),

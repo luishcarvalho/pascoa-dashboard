@@ -2,7 +2,12 @@
 .cad .fila-numeros { grid-template-columns: repeat(3, 1fr); }
 .fila-numeros > div { padding-inline: 10px; }
 .cad ol { list-style: none; } /* o lugar já aparece no círculo */
-@media (min-width: 900px) { .fila-colunas { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--vao); align-items: start; } }
+/* Presas abaixo da barra do topo, como em Parâmetros. A sombra sem desfoque estende o fundo até as bordas da tela. */
+.fila-abas {
+  position: sticky; top: calc(var(--topo) + env(safe-area-inset-top)); z-index: 9;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-block: var(--vao);
+  background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax);
+}
 
 .fila-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .fila-pessoa, .fila-ovo { padding: 12px 0; border-top: 1px solid var(--border); }

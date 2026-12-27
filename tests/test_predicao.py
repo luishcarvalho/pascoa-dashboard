@@ -95,6 +95,17 @@ class EntradaTest(unittest.TestCase):
         coluna = modelo["itens"].index(("ingrediente", 11))
         self.assertAlmostEqual(modelo["usado"][2027][coluna], 2 + 5)  # docinho Ferrero + casca Oreo
 
+    def test_docinhos_por_quantidade_batem_com_as_views(self):
+        # Um igual ao combinado Brigadeiro (id 2), um montado à mão e um sem docinho, nos dois cálculos.
+        banco = criar_banco(HISTORICO + VENDIDOS)
+        for docinhos in ('{"1":7}', '{"1":6,"4":1}', '{}'):
+            banco.execute("INSERT INTO itens (pedido_id, tipo_ovo, chocolate_id, recheio_id, docinhos) VALUES (2027, 'Colher', 1, 1, ?)", (docinhos,))
+        dados = extrair(banco)
+        modelo = predicao.preparar(dados)
+        coluna = modelo["itens"].index(("ingrediente", 11))
+        self.assertAlmostEqual(modelo["usado"][2027][coluna], 1)
+        self.assertEqual(calcular_na_tela(dados)["vendidos"], 13)
+
     def test_para_se_a_conta_divergir_das_views(self):
         dados = extrair(criar_banco(seed=True))
         dados["consumo"][0]["quantidade"] *= 2

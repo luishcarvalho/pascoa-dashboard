@@ -3,7 +3,8 @@
 //   1. Funções puras: dias, agrupamento e descrição do ovo
 //   2. criarProducao(): estado e gravação, sem DOM (testável com fetch simulado)
 //   3. html*(): estado → HTML; todo dado passa por escapeHtml()
-//   4. iniciar(): liga o estado à página
+//   4. htmlFolha(): o que sai na impressora
+//   5. iniciar(): liga o estado à página
 
 const STATUS = [["a_fazer", "A fazer"], ["feito", "Feito"], ["entregue", "Entregue"]];
 const TURNOS = ["Manhã", "Tarde", "Noite"];
@@ -262,14 +263,13 @@ function htmlOvo(e, p, i) {
   const codigo = codigoDoOvo(p, i);
   const d = ovoPorExtenso(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
   return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
-    <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}
-      <span class="so-impressao">[${escapeHtml(nomeDoStatus(i.status))}] ${reais(i.preco_centavos)}</span></p>
+    <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}</p>
     <p class="prod-menor">${escapeHtml(d.detalhes)}</p>
     ${i.observacao ? `<p class="prod-obs">${escapeHtml(i.observacao)}</p>` : ""}
     <div class="prod-status" role="group" aria-label="Status do ovo${codigo ? ` ${escapeHtml(codigo)}` : ""}" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>
       `<button type="button" id="ovo-${i.id}-${s}" data-acao="status" data-id="${i.id}" data-valor="${s}" aria-pressed="${i.status === s}"${gravando ? ' aria-disabled="true"' : ""}>${nome}</button>`).join("")}</div>
-    ${gravando ? '<p class="prod-menor sem-impressao">Gravando…</p>' : falha ? `<p class="prod-falha">${escapeHtml(falha)}</p>`
-      : e.soAFazer && i.status !== "a_fazer" ? `<p class="prod-menor sem-impressao">✓ ${escapeHtml(nomeDoStatus(i.status))}. Sai desta lista ao atualizar.</p>` : ""}
+    ${gravando ? '<p class="prod-menor">Gravando…</p>' : falha ? `<p class="prod-falha">${escapeHtml(falha)}</p>`
+      : e.soAFazer && i.status !== "a_fazer" ? `<p class="prod-menor">✓ ${escapeHtml(nomeDoStatus(i.status))}. Sai desta lista ao atualizar.</p>` : ""}
   </li>`;
 }
 
@@ -285,8 +285,7 @@ function htmlPedido(e, p) {
     <ul>${visiveis.map(i => htmlOvo(e, p, i)).join("")}</ul>
     ${escondidos ? `<p class="prod-menor">Mais ${ovos(escondidos)} deste pedido, já ${escondidos === 1 ? "feito ou entregue" : "feitos ou entregues"}.</p>` : ""}
     <div class="prod-rodape">
-      <p><span class="so-impressao">Total ${reais(p.total_centavos)} · Recebido ${reais(p.pago_centavos)} · </span>${
-        falta ? `<strong class="prod-falta">Falta ${reais(p.faltante_centavos)}</strong>` : "Pago"}</p>
+      <p>${falta ? `<strong class="prod-falta">Falta ${reais(p.faltante_centavos)}</strong>` : "Pago"}</p>
       ${p.itens.some(i => i.status !== "entregue") ? `<button type="button" id="entregar-${p.id}" data-acao="entregar" data-id="${p.id}"${ocupado ? ' aria-disabled="true"' : ""}>Entregar pedido todo</button>` : '<p class="prod-entregue">✓ Tudo entregue</p>'}
     </div>
   </article>`;
@@ -301,10 +300,6 @@ function htmlLista(e) {
   return agrupar(visiveis).map(c => `<section class="prod-cidade">
     <h2>${escapeHtml(c.nome)} <span class="prod-menor">${plural(c.total, "pedido", "pedidos")}</span></h2>
     ${c.turnos.map(t => `<section class="prod-turno">
-      <div class="so-impressao prod-cabecalho">
-        <p><strong>Pedidos · ${escapeHtml(nomeDoDia(e.dia))}</strong> Páscoa ${escapeHtml(e.catalogo.temporada)}${e.soAFazer ? " · só a fazer" : ""}</p>
-        <p>${escapeHtml(c.nome)}</p>
-      </div>
       <h3>${escapeHtml(t.nome)}</h3>
       ${t.grupos.map(g => `<div class="prod-grupo">
         <h4><span class="prod-selo ${g.modalidade}">${g.nome}</span> ${plural(g.pedidos.length, "pedido", "pedidos")}</h4>
@@ -351,7 +346,91 @@ function htmlTela(e) {
   return html;
 }
 
-// ── 4. PÁGINA ────────────────────────────────────────────────────────────────
+// ── 4. FOLHA IMPRESSA ────────────────────────────────────────────────────────
+// Para a cozinha: o resumo do dia na primeira página e, em seguida, uma tabela por cidade e turno. Sem valores nem endereço.
+
+/** O ovo em colunas. No meio a meio, a ordem dos sabores não importa: sai sempre a do catálogo. */
+function colunasDoOvo(i, catalogo) {
+  const nome = (grupo, id, vazio) => (id ? nomeNoCatalogo(catalogo, grupo, id) : vazio);
+  const sabores = [i.recheio_id, i.recheio2_id].filter(Boolean).sort((a, b) => a - b).map(id => nome("recheios", id));
+  return {
+    tipo: i.tipo_ovo, chocolate: nome("chocolates", i.chocolate_id, "não informado"), casca: nome("cascas", i.casca_id, "não informada"),
+    recheio: sabores.length > 1 ? sabores.map(s => `½\u00a0${s}`).join(" + ") : sabores[0] ?? "não informado",
+    docinho: textoDocinhos(catalogo, i).replace(/(\d) /g, "$1\u00a0") || "sem docinho", embalagem: i.infantil ? "Infantil" : "Normal",
+  };
+}
+
+/** Os pedidos do dia só com os ovos que vão para a folha. Com "Só a fazer", os já feitos ficam de fora. */
+function pedidosDaFolha(e) {
+  return e.pedidos.filter(p => p.dia_entrega === e.dia)
+    .map(p => ({ ...p, folha: p.itens.filter(i => !e.soAFazer || i.status === "a_fazer") })).filter(p => p.folha.length);
+}
+
+/** Quantos ovos de cada, e quantas unidades de cada docinho: { linhas: [{ tipo, recheio, total, cascas: Map }], cascas: Map, docinhos: Map, embalagens: Map }. */
+function resumirOvos(itens, catalogo) {
+  const somar = (mapa, chave, n = 1) => mapa.set(chave, (mapa.get(chave) ?? 0) + n);
+  const emOrdem = mapa => new Map([...mapa].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  const linhas = new Map(), cascas = new Map(), docinhos = new Map(), embalagens = new Map();
+  for (const i of itens) {
+    const o = colunasDoOvo(i, catalogo), casca = `${o.chocolate} · ${o.casca}`, chave = JSON.stringify([o.tipo, o.recheio]);
+    if (!linhas.has(chave)) linhas.set(chave, { tipo: o.tipo, recheio: o.recheio, total: 0, cascas: new Map() });
+    const linha = linhas.get(chave);
+    linha.total++;
+    somar(linha.cascas, casca);
+    somar(cascas, casca);
+    const quantidades = quantidadesDocinhos(catalogo, i);
+    if (!quantidades) somar(docinhos, o.docinho); // combinado antigo sem quantidade conhecida: conta o combinado
+    else for (const [id, n] of Object.entries(quantidades)) somar(docinhos, textoDocinhos(catalogo, { docinhos: { [id]: n } }).replace(/^\d+ /, ""), n);
+    somar(embalagens, o.embalagem);
+  }
+  return {
+    linhas: [...linhas.values()].sort((a, b) => a.tipo.localeCompare(b.tipo) || b.total - a.total || a.recheio.localeCompare(b.recheio)),
+    cascas: new Map([...cascas].sort((a, b) => a[0].localeCompare(b[0]))), docinhos: emOrdem(docinhos), embalagens: emOrdem(embalagens),
+  };
+}
+
+function htmlResumoDaFolha(pedidos, catalogo) {
+  const itens = pedidos.flatMap(p => p.folha), r = resumirOvos(itens, catalogo), colunas = [...r.cascas.keys()];
+  const contagem = (titulo, mapa) => `<div><h3>${titulo}</h3><ul>${[...mapa].map(([nome, n]) => `<li><span>${escapeHtml(nome)}</span><b>${n}</b></li>`).join("")}</ul></div>`;
+  const destinos = new Map(agrupar(pedidos).flatMap(c => c.turnos.map(t => [`${c.nome} · ${t.nome}`, t.grupos.flatMap(g => g.pedidos).reduce((s, p) => s + p.folha.length, 0)])));
+  return `<div class="folha-resumo"><div><h2>Recheio × casca</h2>
+    <table class="folha-matriz"><thead><tr><th>Recheio</th>${colunas.map(c => `<th>${c.split(" · ").map(escapeHtml).join("<br>")}</th>`).join("")}<th>Total</th></tr></thead>
+      <tbody>${r.linhas.map(l => `<tr><th>${escapeHtml(l.tipo)} · ${escapeHtml(l.recheio)}</th>${colunas.map(c => `<td>${l.cascas.get(c) ?? ""}</td>`).join("")}<td><b>${l.total}</b></td></tr>`).join("")}
+      <tr class="folha-total"><th>Total</th>${colunas.map(c => `<td>${r.cascas.get(c)}</td>`).join("")}<td>${itens.length}</td></tr></tbody></table></div>
+    <div class="folha-contagens">${r.docinhos.size ? contagem("Docinhos (unidades)", r.docinhos) : ""}${contagem("Embalagem", r.embalagens)}${contagem("Cidade e turno", destinos)}</div></div>`;
+}
+
+/** A observação tem coluna própria: a do pedido na linha do nome, a do ovo na linha do ovo. Sem nenhuma, um traço. */
+const obsDaFolha = texto => `<td class="folha-obs">${texto ? escapeHtml(texto) : "—"}</td>`;
+
+function htmlPedidoDaFolha(p, catalogo) {
+  return `<tbody><tr class="folha-pedido"><th colspan="8"><span>${p.numero ? `<b>${escapeHtml(p.numero)}</b> · ` : ""}${escapeHtml(p.cliente?.nome ?? "Cliente não informado")}</span>
+      <small>${p.modalidade === "retirada" ? "Retirada" : "Entrega"} · ${ovos(p.folha.length)}${p.folha.length < p.itens.length ? ` de ${p.itens.length}` : ""}</small></th>${obsDaFolha(p.observacao)}</tr>
+    ${p.folha.map(i => {
+      const o = colunasDoOvo(i, catalogo);
+      return `<tr><td><i class="folha-caixa">${i.status === "a_fazer" ? "" : "✓"}</i></td><td>${escapeHtml(codigoDoOvo(p, i))}</td>${[o.tipo, o.chocolate, o.casca].map(v => `<td>${escapeHtml(v)}</td>`).join("")}<td><b>${escapeHtml(o.recheio)}</b></td>
+        <td>${escapeHtml(o.docinho)}</td><td>${i.infantil ? "<b>Infantil</b>" : "Normal"}</td>${obsDaFolha(i.observacao)}</tr>`;
+    }).join("")}</tbody>`;
+}
+
+// Caixinha, código, tipo, chocolate, casca, recheio, docinho, embalagem e observação.
+const LARGURAS_DA_FOLHA = `<colgroup>${[3, 5, 6, 7, 8, 18, 22, 7, 24].map(n => `<col style="width:${n}%">`).join("")}</colgroup>`;
+
+function htmlFolha(e) {
+  if (!e.pedidos) return "<p>Os pedidos ainda não carregaram. Feche a impressão e tente de novo.</p>";
+  const pedidos = pedidosDaFolha(e), dia = `${escapeHtml(nomeDoDia(e.dia))}${e.soAFazer ? " · só a fazer" : ""}`;
+  const topo = `<header><h1>Produção · ${dia}</h1><p>Páscoa ${escapeHtml(e.catalogo.temporada)} · ${plural(pedidos.length, "pedido", "pedidos")} · ${ovos(pedidos.reduce((s, p) => s + p.folha.length, 0))}</p></header>`;
+  if (!pedidos.length) return `${topo}<p>${e.soAFazer ? "Nenhum ovo a fazer neste dia." : "Nenhum pedido neste dia."}</p>`;
+  return `<section>${topo}${htmlResumoDaFolha(pedidos, e.catalogo)}</section>${agrupar(pedidos).map(c => `<section>${c.turnos.map(t => {
+    const contar = lista => ovos(lista.reduce((s, p) => s + p.folha.length, 0));
+    // O título vai no cabeçalho da tabela: se ela passar de uma página, ele se repete.
+    return `<table class="folha-turno">${LARGURAS_DA_FOLHA}<thead><tr><th colspan="9"><span>${escapeHtml(c.nome)} · ${escapeHtml(t.nome)}</span><small>${dia} · ${contar(t.grupos.flatMap(g => g.pedidos))}</small></th></tr>
+      <tr>${["", "Ovo", "Tipo", "Chocolate", "Casca", "Recheio", "Docinhos", "Embalagem", "Observação"].map(n => `<th>${n}</th>`).join("")}</tr></thead>${t.grupos.map(g => // entregas primeiro, depois retiradas
+      `<tbody class="folha-grupo"><tr><th colspan="9">${g.nome} · ${plural(g.pedidos.length, "pedido", "pedidos")} · ${contar(g.pedidos)}</th></tr></tbody>${g.pedidos.map(p => htmlPedidoDaFolha(p, e.catalogo)).join("")}`).join("")}</table>`;
+  }).join("")}</section>`).join("")}`;
+}
+
+// ── 5. PÁGINA ────────────────────────────────────────────────────────────────
 
 function iniciar() {
   const raiz = document.getElementById("producao");
@@ -376,10 +455,20 @@ function iniciar() {
     if (e.dia !== undefined) history.replaceState(history.state, "", `?dia=${e.dia ?? "sem"}${e.soAFazer ? "&filtro=a_fazer" : ""}`);
   }
 
+  const montarFolha = () => { document.getElementById("folha").innerHTML = htmlFolha(e); };
+  function imprimir() {
+    montarFolha();
+    if (!matchMedia("(hover: none) and (prefers-reduced-motion: no-preference)").matches) return window.print(); // com mouse, já animou
+    const botao = document.getElementById("btn-imprimir");
+    botao.classList.add("imprimindo");
+    setTimeout(() => { botao.classList.remove("imprimindo"); window.print(); }, 700);
+  }
+  window.addEventListener("beforeprint", montarFolha); // também pelo menu do navegador
+
   const acoes = {
     atualizar: () => { if (!e.carregando) prod.carregar(); },
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
-    imprimir: () => window.print(),
+    imprimir,
     filtro: prod.alternarFiltro, desfazer: prod.desfazer, fechar: prod.fecharDesfazer,
     status: d => prod.mudarStatus(Number(d.id), d.valor),
     entregar: d => prod.entregarPedido(Number(d.id)),

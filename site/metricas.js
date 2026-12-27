@@ -53,9 +53,9 @@ function htmlPorTipo(titulo, linhas) {
 }
 
 /** Barras de uma cor só, para comparar itens da mesma lista. */
-function htmlSimples(titulo, linhas) {
+function htmlSimples(titulo, linhas, coluna = "Ovos") {
   if (!linhas.length) return `<p class="con-dica">Nenhum.</p>`;
-  return htmlTabelaBarras(titulo, ["Ovos"], linhas.map(l => ({
+  return htmlTabelaBarras(titulo, [coluna], linhas.map(l => ({
     nome: nomeOu(l.nome), partes: [{ nome: l.nome ?? "Não informado", valor: l.quantidade, cor: "neutra" }], celulas: [contagem(l.quantidade)],
   })), contagem);
 }
@@ -81,7 +81,7 @@ function htmlMetricas(m, filtro = {}) {
       (dias.length ? htmlCartaoGrafico("Ovos por dia de entrega", `${htmlColunas(dias)}${filtro.status || filtro.dia ? '<p class="con-dica">Este gráfico mostra todos os ovos de cada dia, sem os filtros.</p>' : ""}`) : ""), "duas")}
     ${htmlBloco("O que foi pedido", `${m.tipos.map(t => `${contagem(t.quantidade)} de ${escapeHtml(t.nome.toLowerCase())}`).join(" e ")}. Do mais pedido para o menos.`,
       htmlCartaoGrafico("Recheios", `${htmlPorTipo("Recheio", m.recheios)}<p class="con-dica">No meio a meio, cada metade conta 0,5.</p>`) +
-      htmlCartaoGrafico("Docinhos", htmlSimples("Docinho", m.docinhos)) +
+      htmlCartaoGrafico("Docinhos", `${htmlSimples("Docinho", m.docinhos, "Unidades")}<p class="con-dica">Quantos docinhos ao todo, e não quantos ovos.</p>`) +
       htmlCartaoGrafico("Chocolates", htmlPorTipo("Chocolate", m.chocolates)) +
       htmlCartaoGrafico("Cascas", htmlSimples("Casca", m.cascas)), "duas")}
     ${htmlBloco(filtro.temporada ? "Receitas e ingredientes" : "O que fazer e comprar", filtro.temporada ? "Para os ovos acima, com as receitas de hoje. Não é o que foi comprado na época."

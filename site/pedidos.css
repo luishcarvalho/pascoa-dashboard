@@ -38,32 +38,42 @@
 /* Mesma altura do botão: a lista não sobe quando ele sai */
 .prod-entregue { min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--green); }
 
-.so-impressao { display: none; }
-
-/* Impressão: uma página por turno, só com o que vai para a parede da cozinha */
+/* Folha impressa: resumo do dia na primeira página e uma tabela por cidade e turno, tudo seguido, para gastar menos papel. Um pedido nunca se divide entre páginas. */
+.folha { display: none; }
 @media print {
-  @page { margin: 1.2cm 1.5cm; }
-  :root, [data-theme="dark"] {
-    color-scheme: light; --bg: #fff; --surface: #fff; --surface2: #fff; --text: #000; --text2: #333; --green: #000; --red: #b00000;
-    --border2: #aaa; --azul: #1d4ed8; --ambar: #8a4b08; --rosa: #9d174d;
-  }
-  .topo, .gaveta, .prod-topo, .prod-barra, .prod button, .prod-status, .prod-falha, .prod-entregue, .sem-impressao, .prod h2 { display: none !important; }
-  .so-impressao { display: revert; }
+  @page { size: A4 landscape; margin: 0.8cm; }
+  :root, [data-theme="dark"] { color-scheme: light; }
   body { min-height: 0; background: #fff; }
-  .prod .corpo { padding: 0; }
-  .prod { font-size: 11px; line-height: 1.3; }
-  .prod-turno { break-before: page; }
-  .prod-cidade:first-of-type > .prod-turno:first-of-type { break-before: auto; }
-  .prod-cabecalho { border-bottom: 2px solid #000; margin-bottom: 8px; padding-bottom: 4px; font-size: 12px; }
-  .prod-cabecalho strong { font-size: 15px; margin-right: 8px; }
-  .prod h3 { font-size: 13px; margin: 6px 0; }
-  .prod h3, .prod h4 { break-after: avoid; }
-  .prod h4 { margin: 4px 0; }
-  .prod h4, .prod-menor, .prod-obs, .prod-selo { font-size: 10px; }
-  .prod-cartoes { display: block; }
-  .prod-pedido { box-shadow: none; border: 0; border-bottom: 1px solid #aaa; border-radius: 0; padding: 4px 0; break-inside: avoid; }
-  .prod-cliente a { min-height: 0; font-size: 12px; text-decoration: none; }
-  .prod-ovo { border-top: 1px dotted #aaa; margin-top: 3px; padding-top: 3px; }
-  .prod-obs { margin-top: 2px; padding: 1px 6px; }
-  .prod-rodape { margin-top: 3px; padding-top: 3px; }
+  body > :not(.folha) { display: none !important; }
+  .folha { display: block; color: #000; font-size: 9.5pt; line-height: 1.2; }
+  .folha section + section, .folha-turno + .folha-turno { margin-top: 12px; }
+  .folha header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; padding-bottom: 3px; border-bottom: 2px solid #000; }
+  .folha h1 { font-size: 14pt; }
+  .folha h2 { margin-bottom: 3px; font-size: 11pt; }
+  .folha h3 { margin-bottom: 1px; font-size: 10.5pt; }
+  .folha table { width: 100%; border-collapse: collapse; }
+  .folha :is(th, td) { padding: 1.5px 5px; text-align: left; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+  .folha b { font-weight: 600; }
+  .folha tr { break-inside: avoid; }
+
+  .folha-matriz :is(th, td) { padding: 1px 4px; border: 1px solid #999; }
+  .folha-matriz thead th { font-size: 9pt; overflow-wrap: normal; }
+  .folha-matriz :is(td, thead th:not(:first-child)) { text-align: center; }
+  .folha-matriz thead th, .folha .folha-total > * { background: #eee; font-weight: 600; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .folha-resumo { display: grid; grid-template-columns: minmax(0, 1fr) 6cm; gap: 24px; align-items: start; }
+  .folha-contagens { display: grid; gap: 8px; }
+  .folha-contagens ul { list-style: none; padding: 0; }
+  .folha-contagens li { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted #999; }
+
+  .folha-turno { table-layout: fixed; }
+  .folha-turno thead tr:first-child th { padding: 0 0 2px; border-bottom: 2px solid #000; font-size: 12pt; font-weight: 600; }
+  .folha-turno thead tr:last-child th { font-size: 8.5pt; color: #333; border-bottom: 1px solid #999; }
+  .folha-turno small { float: right; font-size: 9pt; font-weight: 400; }
+  .folha-turno tbody { break-inside: avoid; border-bottom: 1.5px solid #555; }
+  .folha-pedido > * { border-bottom: 1px solid #ccc; }
+  .folha-pedido th { font-size: 10pt; font-weight: 600; }
+  .folha .folha-obs { border-left: 1px dotted #999; font-style: italic; white-space: pre-line; }
+  .folha-turno .folha-grupo { break-after: avoid; }
+  .folha-grupo th { background: #eee; font-weight: 600; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .folha-caixa { display: block; width: 12px; height: 12px; border: 1.5px solid #000; border-radius: 2px; font: 600 11px/10px sans-serif; text-align: center; }
 }

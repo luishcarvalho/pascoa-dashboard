@@ -52,16 +52,18 @@ export function lerPagamentos(lista, erros) {
 
 /** Catálogo completo (inclusive opções inativas) e os preços da temporada. */
 export async function lerOpcoes(db, temporada) {
-  const [chocolates, cascas, recheios, docinhos, precos] = (await db.batch([
+  const [chocolates, cascas, recheios, docinhos, unidades, precos] = (await db.batch([
     db.prepare("SELECT id, ativo FROM chocolates"),
     db.prepare("SELECT id, ativo FROM cascas"),
     db.prepare("SELECT id, ativo, faixa, infantil FROM recheios"),
     db.prepare("SELECT id, ativo FROM docinhos"),
+    db.prepare("SELECT id FROM docinho_unidades"),
     db.prepare("SELECT tipo_ovo, faixa, preco_centavos FROM precos WHERE temporada = ?").bind(temporada),
   ])).map(r => r.results);
   const porId = linhas => new Map(linhas.map(l => [l.id, l]));
   return {
     chocolates: porId(chocolates), cascas: porId(cascas), recheios: porId(recheios), docinhos: porId(docinhos),
+    docinho_unidades: porId(unidades),
     // Temporada desconhecida já é um erro; sem ela, não há preço para cobrar.
     precos: temporada === null ? null : new Map(precos.map(p => [`${p.tipo_ovo}/${p.faixa}`, p.preco_centavos])),
   };
@@ -80,7 +82,18 @@ const REGRAS_ITEM = {
   preco_centavos: centavos,
   observacao: texto,
 };
-const COLUNAS_ITEM = ["tipo_ovo", ...OPCOES_ITEM.map(o => o[0]), "infantil", "preco_centavos", "observacao"];
+const COLUNAS_ITEM = ["tipo_ovo", ...OPCOES_ITEM.map(o => o[0]), "docinhos", "infantil", "preco_centavos", "observacao"];
+
+/** Quantos docinhos de cada, por id: { "1": 6, "3": 3 }. Zero sai da conta; {} é sem docinho. */
+function lerDocinhos(valor, unidades) {
+  if (!ehObjeto(valor)) return null;
+  const pares = Object.entries(valor);
+  const certo = ([id, n]) => /^[1-9]\d*$/.test(id) && unidades.has(Number(id)) && Number.isSafeInteger(n) && n >= 0 && n <= 99;
+  return pares.every(certo) ? Object.fromEntries(pares.filter(([, n]) => n)) : null;
+}
+
+/** A coluna docinhos guarda o JSON como texto. */
+export const comDocinhos = linha => ({ ...linha, docinhos: linha.docinhos === null ? null : JSON.parse(linha.docinhos) });
 
 /**
  * Valida a lista de itens. `atuais` são os itens gravados do pedido (null ao criar): item com id
@@ -131,6 +144,12 @@ function lerItem(item, atual, prefixo, erros, opcoes) {
     }
     novo[campo] = id;
   }
+  // As quantidades substituem o combinado antigo (docinho_id), e vice-versa.
+  if ((item.docinhos ?? null) !== null) {
+    novo.docinhos = lerDocinhos(item.docinhos, opcoes.docinho_unidades);
+    if (novo.docinhos === null) erros[`${prefixo}docinhos`] = "Informe de 0 a 99 de cada docinho.";
+    novo.docinho_id = null;
+  } else if (item.docinhos === null || item.docinho_id !== undefined) novo.docinhos = null;
   if (novo.recheio2_id !== null && novo.recheio_id === null) {
     erros[`${prefixo}recheio_id`] = "Escolha o recheio.";
   }
@@ -153,7 +172,7 @@ function lerItem(item, atual, prefixo, erros, opcoes) {
 /** Itens com id que realmente mudaram em relação ao que está gravado. */
 export const itensAlterados = (itens, atuais) => itens.filter(n => {
   const atual = atuais.find(a => a.id === n.id);
-  return atual && COLUNAS_ITEM.some(c => n[c] !== atual[c]);
+  return atual && COLUNAS_ITEM.some(c => (c === "docinhos" ? JSON.stringify(n[c]) !== JSON.stringify(atual[c]) : n[c] !== atual[c]));
 });
 
 // A lista vai inteira em um parâmetro JSON: um comando só, longe dos limites de parâmetros e de
@@ -200,7 +219,7 @@ export function comandosLeitura(db, where, args) {
        ORDER BY p.dia_entrega IS NULL, p.dia_entrega,
                 CASE p.turno WHEN 'Manhã' THEN 1 WHEN 'Tarde' THEN 2 WHEN 'Noite' THEN 3 ELSE 4 END, p.id`),
     db.prepare(`
-      SELECT pedido_id, id, tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, infantil,
+      SELECT pedido_id, id, tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, docinhos, infantil,
              preco_centavos, status, observacao
         FROM itens WHERE ${filhos} ORDER BY id`),
     db.prepare(`
@@ -220,7 +239,7 @@ export function montarPedidos(resultados) {
     }
     return grupos;
   };
-  const itensDe = agrupar(itens), pagamentosDe = agrupar(pagamentos);
+  const itensDe = agrupar(itens.map(comDocinhos)), pagamentosDe = agrupar(pagamentos);
   return pedidos.map(({ id, numero, temporada, versao, cliente_id, nome, telefone,
     total_centavos, pago_centavos, faltante_centavos, ...resto }) => ({
     id, numero, temporada, versao,

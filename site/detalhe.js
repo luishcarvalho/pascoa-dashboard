@@ -8,7 +8,7 @@ function htmlDetalhe(x, pedido, catalogo) {
   // A posição só vale se o endereço ainda for o mesmo da lista.
   const mesmoLugar = pedido.endereco_entrega === x.endereco_entrega && pedido.cidade === x.cidade;
   const entregou = pedido.itens.every(i => i.status === "entregue"), marcado = mesmoLugar && temPonto(x);
-  const mapa = linkMapa({ ...pedido, lat: mesmoLugar ? x.lat : null, lon: mesmoLugar ? x.lon : null });
+  const numero = telefone && escapeHtml(mostrarTelefone(telefone)), corrigir = marcado ? "Corrigir local" : "Marcar local";
   const ovos = pedido.itens.map(i => {
     const { principal, detalhes } = ovoPorExtenso(i, catalogo);
     return `<div class="det-ovo"><div><strong>${escapeHtml(principal)}</strong><span class="det-selo${i.status === "a_fazer" ? "" : " pronto"}">${escapeHtml(NOME_DO_STATUS[i.status] ?? i.status)}</span></div>
@@ -20,19 +20,16 @@ function htmlDetalhe(x, pedido, catalogo) {
   for (const p of pedido.pagamentos) porMetodo.set(p.metodo, (porMetodo.get(p.metodo) ?? 0) + p.valor_centavos);
   const pagos = [...porMetodo].map(([metodo, valor]) => conta(`Pago · ${escapeHtml(metodo ?? "tipo não informado")}`, valor)).join("");
   return `<section><h3>${plural(pedido.itens.length, "ovo", "ovos")}</h3>${ovos}</section>
-    <section><h3>Entrega</h3><p><strong>${escapeHtml([pedido.endereco_entrega ?? "Endereço a combinar", pedido.cidade].filter(Boolean).join(", "))}</strong></p>
+    <section><h3>Entrega</h3><div class="det-endereco"><p><strong>${escapeHtml([pedido.endereco_entrega ?? "Endereço a combinar", pedido.cidade].filter(Boolean).join(", "))}</strong></p>
+        <button type="button" class="icone" data-acao="local" data-id="${pedido.id}" aria-label="${corrigir}" title="${corrigir}">${icone("lapis")}</button></div>
       <p>${escapeHtml(nomeDoDia(pedido.dia_entrega))} · ${escapeHtml(pedido.turno ?? "Turno a combinar")}</p>
-      ${telefone ? `<a class="ent-telefone" href="tel:${escapeHtml(telefone)}">${escapeHtml(mostrarTelefone(telefone))}</a>` : '<p class="ent-menor">Sem telefone</p>'}</section>
+      ${whats ? `<a class="ent-telefone" href="${escapeHtml(whats)}" target="_blank" rel="noopener noreferrer">${numero} · WhatsApp</a>` : `<p class="ent-menor">${numero || "Sem telefone"}</p>`}</section>
     <section><h3>Observações</h3>${pedido.observacao ? `<p class="det-obs">${escapeHtml(pedido.observacao)}</p>` : '<p class="ent-menor">Nenhuma</p>'}</section>
     <section><h3>Pagamento</h3>${conta("Total", pedido.total_centavos)}${pagos || conta("Pago", 0)}
       ${pedido.faltante_centavos > 0 ? conta("Falta receber", pedido.faltante_centavos, "ent-falta") : '<p class="ent-ok">Tudo pago</p>'}</section>
     <div class="det-acoes">
-      ${mapa ? `<a class="botao" href="${escapeHtml(mapa)}" target="_blank" rel="noopener noreferrer">Ir até lá</a>` : ""}
-      ${marcado ? `<button type="button" data-acao="verNoMapa" data-id="${pedido.id}">Ver no mapa</button>` : ""}
-      ${whats ? `<a class="botao" href="${escapeHtml(whats)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
-      <button type="button" data-acao="local" data-id="${pedido.id}">${marcado ? "Corrigir local" : "Marcar local"}</button>
       <a class="botao" href="/cadastro?pedido=${pedido.id}">Abrir pedido</a>
-      ${!pedido.itens.length ? "" : entregou ? '<p class="ent-ok det-entregue">✓ Entregue</p>'
+      ${!pedido.itens.length ? "" : entregou ? `<button type="button" class="det-entregue det-desfazer" data-acao="desfazerEntrega" data-id="${pedido.id}"><span class="ent-ok">✓ Entregue</span><span>Desfazer</span></button>`
         : `<button type="button" class="principal det-entregue" data-acao="entregar" data-id="${pedido.id}">Entregue</button>`}</div>`;
 }
 

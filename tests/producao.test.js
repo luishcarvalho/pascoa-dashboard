@@ -340,14 +340,42 @@ test("cada ovo tem o código da etiqueta, que não muda quando o filtro esconde 
   assert.doesNotMatch(a.html(), /undefined/);
 });
 
-test("impressão: cada turno tem dia, cidade e o ano da temporada", async () => {
-  const a = await aberto([pedido(1, { observacao: "Observação longa fictícia" }), pedido(2, { turno: "Noite" })]);
-  const html = a.html();
-  assert.equal(html.match(/prod-cabecalho/g).length, 2);
-  assert.equal(html.match(/Pedidos · sex 11\/04<\/strong> Páscoa 2031/g).length, 2);
-  assert.match(html, /Observação longa fictícia/);
-  assert.doesNotMatch(html, /<details/);
-  assert.match(fonte("pedidos.css"), /\.prod-turno \{ break-before: page; \}/);
+test("folha: resumo cruza recheio e casca, juntando o meio a meio em qualquer ordem", async () => {
+  const itens = [ovo(1, { casca_id: 2 }), ovo(2, { casca_id: 2, infantil: 1 }), ovo(3, { chocolate_id: 3, docinho_id: 2 }),
+    ovo(4, { recheio_id: 5, recheio2_id: 1 }), ovo(5, { recheio_id: 1, recheio2_id: 5 })];
+  const { ctx } = ambiente([]), r = ctx.resumirOvos(itens, CATALOGO);
+  assert.deepEqual([...r.linhas].map(l => [l.recheio, l.total, limpo([...l.cascas])]), [
+    ["Brigadeiro", 3, [["Blend · Oreo", 2], ["Preto · não informada", 1]]], ["½\u00a0Brigadeiro + ½\u00a0Maracujá", 2, [["Blend · não informada", 2]]]]);
+  assert.deepEqual(limpo([[...r.docinhos], [...r.embalagens]]), [[["Ninho", 1]], [["Normal", 4], ["Infantil", 1]]]);
+  assert.equal([...r.cascas.values()].reduce((s, n) => s + n), itens.length);
+});
+
+test("folha: só o dia escolhido, por cidade e turno, com código, observações e sem valores nem endereço", async () => {
+  const a = await aberto([pedido(1, { numero: 12, observacao: "Observação fictícia" }), pedido(2, { turno: "Noite", modalidade: "retirada" }),
+    pedido(3, { cidade: "Divinópolis" }), pedido(4, { dia_entrega: "2031-04-12", cliente: { id: 2, nome: "Outro Dia" } })]);
+  const html = a.ctx.htmlFolha(a.e);
+  assert.deepEqual([...html.matchAll(/<th colspan="9"><span>([^<]+ · (?:Manhã|Tarde|Noite))</g)].map(m => m[1]), ["Dores · Tarde", "Dores · Noite", "Divinópolis · Tarde"]);
+  for (const t of [/Produção · sex 11\/04/, /Páscoa 2031 · 3 pedidos · 6 ovos/, /<b>12<\/b> · Ana Exemplo/, /<td>12-2<\/td>/, /folha-obs">Observação fictícia</, /folha-obs">—</, /Retirada · 2 ovos/, /folha-caixa">✓</]) assert.match(html, t);
+  assert.doesNotMatch(html, /R\$|Rua Fictícia|37900000001|Outro Dia|undefined/);
+  a.prod.alternarFiltro();
+  const aFazer = a.ctx.htmlFolha(a.e);
+  assert.match(aFazer, /só a fazer[\s\S]*3 pedidos · 3 ovos[\s\S]*1 ovo de 2/);
+  assert.doesNotMatch(aFazer, /12-2|>✓</);
+  a.prod.escolherDia("2031-05-01");
+  assert.match(a.ctx.htmlFolha(a.e), /Nenhum ovo a fazer/);
+});
+
+test("folha: em cada turno, as entregas vêm antes das retiradas, cada grupo com título", async () => {
+  const a = await aberto([pedido(1, { numero: 1, modalidade: "retirada" }), pedido(2, { numero: 2 }), pedido(3, { numero: 3, modalidade: "retirada" }), pedido(4, { numero: 4 })]);
+  const html = a.ctx.htmlFolha(a.e);
+  assert.deepEqual([...html.matchAll(/<th colspan="9">([^<]+)<|<span><b>(\d)</g)].map(m => m[1] ?? m[2]),
+    ["Entrega · 2 pedidos · 4 ovos", "2", "4", "Retirada · 2 pedidos · 4 ovos", "1", "3"]);
+});
+
+test("folha: antes de carregar avisa, e dado malicioso sai escapado", async () => {
+  assert.match(ambiente([]).ctx.htmlFolha({ pedidos: null }), /ainda não carregaram/);
+  const a = await aberto([pedido(1, { numero: ATAQUE, cidade: ATAQUE, observacao: ATAQUE, cliente: { id: 1, nome: ATAQUE }, itens: [ovo(10, { tipo_ovo: ATAQUE, observacao: ATAQUE })] })]);
+  assert.doesNotMatch(a.ctx.htmlFolha(a.e), /<img|&amp;lt;/);
 });
 
 test("dados maliciosos são escapados uma vez e não mudam a estrutura", async () => {
@@ -360,8 +388,8 @@ test("dados maliciosos são escapados uma vez e não mudam a estrutura", async (
   await hostil.prod.mudarStatus(10, "feito");
   const html = hostil.html();
   assert.deepEqual(tags(html), tags(normal.html()));
-  // cliente, endereço, 2 cidades, 2 observações, tipo e barra de desfazer
-  assert.equal(html.split(ESCAPADO).length - 1, 8);
+  // cliente, endereço, cidade, 2 observações, tipo e barra de desfazer
+  assert.equal(html.split(ESCAPADO).length - 1, 7);
   assert.doesNotMatch(html, /&amp;lt;|<img/);
 });
 

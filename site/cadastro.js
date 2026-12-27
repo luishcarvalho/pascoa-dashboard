@@ -13,7 +13,7 @@ const METODOS = ["Pix", "Dinheiro", "Cartão"];
 const SITUACOES = [["a_fazer", "A fazer"], ["feito", "Feito"], ["entregue", "Entregue"]]; // as mesmas da Produção
 const CIDADES = ["Dores", "Divinópolis"]; // as mesmas de functions/_lib/validacao.js
 const NOME_PENDENCIA = { dia_entrega: "dia", turno: "turno", endereco_entrega: "endereço" };
-const CAMPOS_ITEM = ["tipo_ovo", "chocolate_id", "casca_id", "recheio_id", "recheio2_id", "docinho_id", "infantil", "preco_centavos", "observacao"];
+const CAMPOS_ITEM = ["tipo_ovo", "chocolate_id", "casca_id", "recheio_id", "recheio2_id", "docinhos", "infantil", "preco_centavos", "observacao"];
 const CHAVE_RASCUNHO = "cadastro_rascunho";
 const CHAVE_RASCUNHO_GASTO = "gastos_rascunho";
 const VALIDADE_RASCUNHO_MS = 48 * 3600e3;
@@ -151,10 +151,45 @@ function precoASugerir(item, original, catalogo) {
   return sugerido;
 }
 
+// ── Docinhos: quantidades por ovo, sugeridas pelo recheio ──
+
+const MAXIMO_DE_DOCINHOS = 99; // de cada tipo, igual à API
+const mesmosDocinhos = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Quantidades sugeridas: as do recheio no ovo de colher (no meio a meio, as do primeiro) e nenhuma no trufado. undefined = sem sugestão. */
+function docinhosPadrao(i, catalogo) {
+  if (i.tipo_ovo === "Trufado") return {};
+  if (!i.tipo_ovo || !i.recheio_id) return undefined;
+  const combinado = acharOpcao(catalogo, "recheios", i.recheio_id)?.docinho_id;
+  return acharOpcao(catalogo, "docinhos", combinado)?.quantidades;
+}
+
+/** Mudança de quantidades feita por quem cadastra. Voltar ao sugerido deixa o ovo seguir o recheio de novo. */
+const trocarDocinhos = (i, docinhos, catalogo) => ({ docinhos, docinhos_manual: !mesmosDocinhos(docinhos, docinhosPadrao(i, catalogo)) });
+
+/** Ovo salvo: diz se as quantidades são as sugeridas ou se foram mudadas à mão. */
+const comDocinhosDoOvo = (i, catalogo) => ({ ...i, ...trocarDocinhos(i, i.docinhos, catalogo) });
+
+function somarDocinho(i, id, passo, catalogo) {
+  const n = Math.min(Math.max((i.docinhos?.[id] ?? 0) + passo, 0), MAXIMO_DE_DOCINHOS);
+  const { [id]: _, ...outros } = i.docinhos ?? {};
+  return trocarDocinhos(i, n ? { ...outros, [id]: n } : outros, catalogo);
+}
+
+/** Chamar depois de gravar `novos` no ovo. O que foi mudado à mão não se perde ao trocar o recheio: a seção abre para conferir. */
+function seguirRecheio(i, novos, catalogo) {
+  const trocou = ["tipo_ovo", "recheio_id", "recheio2_id"].some(c => c in novos);
+  if (!trocou && novos.docinhos_manual !== false) return;
+  if (i.docinhos_manual) { i.docinhos_aberto = true; return; }
+  if (!trocou && "docinhos" in novos) return;
+  i.docinhos = docinhosPadrao(i, catalogo);
+  if (trocou) i.docinhos_aberto = i.docinhos === undefined && !!i.tipo_ovo && !!i.recheio_id;
+}
+
 function itemVazio(uid) {
   return {
     uid, id: null, tipo_ovo: null, chocolate_id: null, casca_id: null, recheio_id: null, recheio2_id: null,
-    docinho_id: undefined, infantil: null, observacao: null, preco: "", preco_manual: false, meio: false, aberto: true,
+    docinhos: undefined, docinhos_manual: false, docinhos_aberto: false, infantil: null, observacao: null, preco: "", preco_manual: false, meio: false, aberto: true,
   };
 }
 
@@ -186,26 +221,26 @@ function formDoPedido(p, catalogo) {
     endereco: p.endereco_entrega ?? "", endereco_manual: true, cidade: p.cidade ?? "", cidade_manual: true,
     taxa: p.taxa_entrega_centavos ? textoCentavos(p.taxa_entrega_centavos) : "",
     observacao: p.observacao ?? "",
-    itens: p.itens.map((i, n) => ({
+    itens: p.itens.map((i, n) => comDocinhosDoOvo({
       ...itemVazio(n + 1), id: i.id,
       tipo_ovo: i.tipo_ovo, chocolate_id: i.chocolate_id ?? null, casca_id: i.casca_id ?? null,
-      recheio_id: i.recheio_id ?? null, recheio2_id: i.recheio2_id ?? null, docinho_id: i.docinho_id ?? null,
+      recheio_id: i.recheio_id ?? null, recheio2_id: i.recheio2_id ?? null, docinhos: quantidadesDocinhos(catalogo, i), docinho_id: i.docinho_id ?? null,
       infantil: i.infantil ? 1 : 0, observacao: i.observacao ?? null,
       preco: textoCentavos(i.preco_centavos), preco_manual: true, meio: i.recheio2_id != null, aberto: false,
-    })),
+    }, catalogo)),
     proximo_uid: p.itens.length + 1,
   };
 }
 
 /** Pedido novo para quem está na fila: cliente e ovos prontos preenchidos; o resto se combina na hora. */
-function formDaFila(pessoa, ovos, cliente, chave) {
+function formDaFila(pessoa, ovos, cliente, chave, catalogo) {
   const vazio = formVazio(chave);
   return {
     ...vazio, fila_id: pessoa.id,
     cliente, cliente_novo: cliente ? null : { nome: pessoa.nome, telefone: mostrarTelefone(pessoa.telefone), endereco: "", cidade: "" },
     endereco: cliente?.endereco ?? "", cidade: cidadeDaLista(cliente?.cidade),
     itens: ovos.map(({ id, pedido_origem_numero, preco_centavos, ...ovo }, n) => ({
-      ...itemVazio(n + 1), ...ovo, ovo_pronto_id: id,
+      ...itemVazio(n + 1), ...ovo, docinhos: quantidadesDocinhos(catalogo, ovo), ovo_pronto_id: id,
       preco: textoCentavos(preco_centavos), preco_manual: true, meio: ovo.recheio2_id != null, aberto: false,
     })),
     proximo_uid: ovos.length + 1,
@@ -218,7 +253,9 @@ const ovoJaPronto = i => !i.id && i.ovo_pronto_id != null;
 function camposDoItem(i) {
   return {
     tipo_ovo: i.tipo_ovo, chocolate_id: i.chocolate_id, casca_id: i.casca_id,
-    recheio_id: i.recheio_id, recheio2_id: i.recheio2_id, docinho_id: i.docinho_id,
+    recheio_id: i.recheio_id, recheio2_id: i.recheio2_id, docinhos: i.docinhos,
+    // Combinado antigo sem quantidades conhecidas: segue como estava.
+    ...(i.docinhos === null && i.docinho_id ? { docinho_id: i.docinho_id } : {}),
     infantil: i.infantil, preco_centavos: lerCentavos(i.preco), observacao: textoOuNull(i.observacao),
   };
 }
@@ -273,7 +310,7 @@ function montarCriacao(f, temporada) {
 }
 
 function diferenca(novo, antigo) {
-  return Object.fromEntries(Object.entries(novo).filter(([c, v]) => !Object.is(v, antigo[c])));
+  return Object.fromEntries(Object.entries(novo).filter(([c, v]) => !Object.is(v, antigo[c]) && !(c === "docinhos" && mesmosDocinhos(v, antigo[c]))));
 }
 
 /**
@@ -367,7 +404,7 @@ function validar(f, original, catalogo) {
     if (!i.recheio_id && (i.meio || !(antigo && !antigo.recheio_id))) campos[`itens.${n}.recheio_id`] = i.meio ? "Escolha 2 recheios." : "Escolha o recheio.";
     else if (i.meio && !i.recheio2_id) campos[`itens.${n}.recheio2_id`] = "Escolha mais um recheio.";
     else if (i.meio && i.recheio2_id === i.recheio_id) campos[`itens.${n}.recheio2_id`] = "Os dois recheios são iguais. Escolha outro.";
-    if (i.docinho_id === undefined) campos[`itens.${n}.docinho_id`] = "Escolha o docinho ou “Nenhum”.";
+    if (i.docinhos === undefined) campos[`itens.${n}.docinhos`] = "Informe os docinhos ou toque em “Sem docinhos”.";
   });
   if (!original && f.pagamento.tipo) Object.assign(campos, validarPagamento(f, null));
   if (original && f.pagamento.tipo) campos.pagamento = "Toque em “Adicionar pagamento” ou cancele antes de salvar.";
@@ -410,7 +447,7 @@ function resumoDoItem(i, catalogo) {
     i.tipo_ovo, i.chocolate_id && nomeOpcao(catalogo, "chocolates", i.chocolate_id),
     [i.recheio_id, i.recheio2_id].filter(Boolean).map(id => nomeOpcao(catalogo, "recheios", id)).join(" + "),
     i.casca_id && `casca ${nomeOpcao(catalogo, "cascas", i.casca_id)}`,
-    i.docinho_id && `docinho ${nomeOpcao(catalogo, "docinhos", i.docinho_id)}`,
+    textoDocinhos(catalogo, i),
     i.infantil && "infantil",
   ];
   return partes.filter(Boolean).join(" · ") || "Escolha as opções";
@@ -446,7 +483,8 @@ function descreverOvo(i, catalogo) {
   if (i.recheio2_id) partes.push(`meio ${nome("recheios", i.recheio_id)} e meio ${nome("recheios", i.recheio2_id)}`);
   else if (i.recheio_id) partes.push(`recheio ${nome("recheios", i.recheio_id)}`);
   if (i.casca_id) partes.push(`casca ${nome("cascas", i.casca_id)}`);
-  if (i.docinho_id) partes.push(`docinho ${nome("docinhos", i.docinho_id)}`);
+  if (i.docinhos && textoDocinhos(catalogo, i)) partes.push(`docinhos: ${textoDocinhos(catalogo, i)}`);
+  else if (i.docinho_id) partes.push(`docinho ${nome("docinhos", i.docinho_id)}`);
   if (i.infantil) partes.push("infantil");
   return partes.join(", ");
 }
@@ -720,7 +758,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
         e.aviso = { codigo: "fila_mudou", mensagem: "A fila mudou: a pessoa já saiu ou o ovo já foi vendido. Volte à Pronta entrega e confira." };
       } else {
         const achados = pessoa.telefone ? (await chamar("GET", `clientes?busca=${pessoa.telefone}`)).clientes : [];
-        abrirForm(formDaFila(pessoa, escolhidos, achados.find(c => c.telefone === pessoa.telefone) ?? null, chave()), null, e.catalogoAtual);
+        abrirForm(formDaFila(pessoa, escolhidos, achados.find(c => c.telefone === pessoa.telefone) ?? null, chave(), e.catalogoAtual), null, e.catalogoAtual);
       }
     } catch (erro) {
       mostrarErro(erro);
@@ -1148,12 +1186,17 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     const n = e.form.itens.indexOf(i);
     Object.assign(i, novos);
     if (novos.meio === false) i.recheio2_id = null;
+    seguirRecheio(i, novos, e.catalogo);
     aplicarPreco(i);
+    if (i.docinhos !== undefined) delete e.campos[`itens.${n}.docinhos`];
     for (const campo of Object.keys(novos)) delete e.campos[`itens.${n}.${campo}`];
     if ("meio" in novos) for (const campo of ["recheio_id", "recheio2_id"]) delete e.campos[`itens.${n}.${campo}`];
     if (i.preco) delete e.campos[`itens.${n}.preco_centavos`];
     mudou();
   }
+
+  const mudarDocinho = (uid, id, passo) => mudarCampos(uid, somarDocinho(acharItem(uid), id, passo, e.catalogo));
+  const semDocinhos = uid => mudarCampos(uid, trocarDocinhos(acharItem(uid), {}, e.catalogo));
 
   function usarPrecoDaTabela(uid) {
     const i = acharItem(uid);
@@ -1478,7 +1521,7 @@ function criarCadastro({ guarda, sessao = guarda, aoMudar = () => {}, confirmar 
     abrirCliente, fecharCliente, recarregarCliente, salvarCliente,
     buscarClientes, escolherCliente, clienteNovo, trocarCliente, usarClienteExistente,
     escolher, escolherPagamento, escolherCidade, pagarSinal, digitar,
-    mudarSituacao, mudarItem, mudarRecheio, usarPrecoDaTabela, adicionarItem, duplicarItem, removerItem, alternarItem,
+    mudarSituacao, mudarItem, mudarRecheio, mudarDocinho, semDocinhos, usarPrecoDaTabela, adicionarItem, duplicarItem, removerItem, alternarItem,
     salvar, salvarComoNovo, adicionarPagamento, removerPagamento,
   };
 }
@@ -1679,6 +1722,29 @@ function htmlDicaPreco(i, original, catalogo) {
 }
 
 /** `acoes`: Duplicar e Remover. A tela Pronta entrega usa o mesmo formulário, sem elas. */
+/** Recolhida, mostra só o resumo. Aberta, um contador por docinho. */
+function htmlDocinhos(e, i, campoErro) {
+  const cat = e.catalogo, padrao = docinhosPadrao(i, cat), aberta = i.docinhos_aberto || !!e.campos[campoErro];
+  const total = Object.values(i.docinhos ?? {}).reduce((s, n) => s + n, 0);
+  const resumo = i.docinhos !== undefined ? textoDocinhos(cat, i) || "Sem docinhos"
+    : i.tipo_ovo && i.recheio_id ? "Escolha as quantidades" : "Vêm com o tipo e o recheio";
+  const linha = ({ id, nome }) => {
+    const q = i.docinhos?.[id] ?? 0;
+    return `<div class="cad-docinho${q ? " tem" : ""}" role="group" aria-label="${escapeHtml(nome)}"><span>${escapeHtml(nome)}</span>
+      ${htmlBotao("mudarDocinho", "−", { uid: i.uid, campo: -1, valor: id, rotulo: `Menos ${nome}`, desligado: q <= 0 })}<output aria-live="polite">${q}</output>
+      ${htmlBotao("mudarDocinho", "+", { uid: i.uid, campo: 1, valor: id, rotulo: `Mais ${nome}`, desligado: q >= MAXIMO_DE_DOCINHOS })}</div>`;
+  };
+  const acoes = [
+    i.docinhos === undefined || total ? htmlBotao("semDocinhos", "Sem docinhos", { uid: i.uid }) : "",
+    i.docinhos_manual && padrao ? htmlBotao("docinhosPadrao", "Usar o padrão do recheio", { uid: i.uid }) : "",
+  ].join("");
+  return `<div class="cad-campo cad-docinhos" role="group" aria-label="Docinhos" aria-describedby="${idErro(campoErro)}">
+    <button type="button" id="b-ligarItem-${i.uid}-docinhos_aberto" class="cad-docinhos-topo" data-acao="ligarItem" data-campo="docinhos_aberto" data-uid="${i.uid}" aria-expanded="${aberta}">
+      <span><span class="cad-rotulo">Docinhos${i.docinhos_manual && padrao ? " · mudado à mão" : ""}</span>${escapeHtml(resumo)}</span><span>${aberta ? "▴" : "▾"}</span></button>
+    ${aberta ? `<div class="cad-docinhos-lista">${(cat.docinho_unidades ?? []).map(linha).join("")}</div>${acoes && `<div class="cad-ovo-acoes">${acoes}</div>`}` : ""}
+    ${htmlErro(e.campos, campoErro)}</div>`;
+}
+
 function htmlItem(e, i, n, original, acoes = true) {
   const cat = e.catalogo;
   const campo = c => `itens.${n}.${c}`;
@@ -1697,14 +1763,13 @@ function htmlItem(e, i, n, original, acoes = true) {
     return `<div class="cad-ovo">${titulo}<p class="cad-dica">Ovo já pronto, da Pronta entrega: só o preço muda.</p>${campoPreco}${observacao}${remover && `<div class="cad-ovo-acoes">${remover}</div>`}</div>`;
   }
 
-  const opcoes = (grupo, c, nenhum) => {
+  const opcoes = (grupo, c) => {
     const botao = (id, nome) => htmlBotao("mudarItem", nome, { uid: i.uid, campo: c, valor: id ?? "", marcado: i[c] === id });
     const lista = cat[grupo].map(o => botao(o.id, o.nome));
     // Opção que saiu do catálogo continua visível e marcada. A salva fica à mão mesmo depois de trocar.
     for (const id of new Set([i[c], original?.[c]])) {
       if (id != null && !acharOpcao(cat, grupo, id)) lista.push(botao(id, nomeOpcao(cat, grupo, id)));
     }
-    if (nenhum) lista.unshift(botao(null, nenhum));
     return lista;
   };
   // Uma lista só para os dois recheios. Os que saíram do catálogo continuam à mão, como em opcoes().
@@ -1720,7 +1785,7 @@ function htmlItem(e, i, n, original, acoes = true) {
     ${htmlGrupo("Casca", e.campos, campo("casca_id"), opcoes("cascas", "casca_id"))}
     ${htmlGrupo(i.meio ? `${marcados.length} de 2 recheios` : "Recheio", e.campos, campo("recheio_id"), recheios, htmlErro(e.campos, campo("recheio2_id")),
       htmlInterruptor("ligarItem", "Meio a meio", { uid: i.uid, campo: "meio", ligado: i.meio }))}
-    ${htmlGrupo("Docinho", e.campos, campo("docinho_id"), opcoes("docinhos", "docinho_id", "Nenhum"))}
+    ${htmlDocinhos(e, i, campo("docinhos"))}
     ${campoPreco}${observacao}
     ${acoes ? `<div class="cad-ovo-acoes">${htmlBotao("duplicarItem", "Duplicar", { uid: i.uid, rotulo: `Duplicar ovo ${n + 1}` })}${remover}</div>` : ""}</div>`;
 }
@@ -1987,6 +2052,9 @@ function iniciar() {
     mudarSituacao: d => cad.mudarSituacao(Number(d.uid), d.valor),
     mudarItem: d => cad.mudarItem(Number(d.uid), d.campo, valorDoBotao(d)),
     mudarRecheio: d => cad.mudarRecheio(Number(d.uid), Number(d.valor)),
+    mudarDocinho: d => cad.mudarDocinho(Number(d.uid), Number(d.valor), Number(d.campo)),
+    semDocinhos: d => cad.semDocinhos(Number(d.uid)),
+    docinhosPadrao: d => cad.mudarItem(Number(d.uid), "docinhos_manual", false),
     ligarItem: d => {
       const i = e.form.itens.find(x => x.uid === Number(d.uid));
       cad.mudarItem(i.uid, d.campo, !i[d.campo]);

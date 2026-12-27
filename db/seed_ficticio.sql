@@ -16,10 +16,10 @@ SELECT value ->> 0, value ->> 1, '379000001' || printf('%02d', value ->> 0), 'Ru
     [21,"Úrsula Fictícia","da Trufa"],[22,"Vítor Inventado","do Chocolate"],[23,"Wanda Teste","das Amostras"],[24,"Yago Amostra","do Coelho"]]');
 
 -- Pedidos: 1000+ em 2024, 2000+ em 2025, 3000+ em 2026 (tudo entregue) e 4000+ em 2027.
-WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 64),
-anos (ano, base, total, primeiro_dia) AS (VALUES (2024, 1000, 40, '2024-03-27'), (2025, 2000, 52, '2025-04-16'), (2026, 3000, 64, '2026-04-01'), (2027, 4000, 42, '2027-03-24'))
+WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 90),
+anos (ano, base, total, primeiro_dia) AS (VALUES (2024, 1000, 40, '2024-03-27'), (2025, 2000, 52, '2025-04-16'), (2026, 3000, 64, '2026-04-01'), (2027, 4000, 90, '2027-03-24'))
 INSERT INTO pedidos (id, temporada, cliente_id, data_pedido, dia_entrega, turno, modalidade, endereco_entrega, cidade, lat, lon, taxa_entrega_centavos, observacao)
-SELECT a.base + n.i, a.ano, c.id, iif(a.ano = 2027, date('2026-12-01', '+' || (n.i / 2) || ' days'), NULL),
+SELECT a.base + n.i, a.ano, c.id, iif(a.ano = 2027, date('2026-12-01', '+' || (n.i / 4) || ' days'), NULL),
        iif(a.ano = 2027 AND n.i % 14 = 0, NULL, date(a.primeiro_dia, '+' || (n.i * 5 % 17 % 6) || ' days')),
        iif(n.i % 11 = 0, NULL, json_extract('["Manhã","Tarde","Noite"]', '$[' || (n.i % 3) || ']')),
        iif(n.i % 4 = 0, 'retirada', 'entrega'), iif(n.i % 4 = 0, NULL, c.endereco), c.cidade,
@@ -33,14 +33,18 @@ WITH ovos AS (
     FROM pedidos p JOIN json_each('[0,1,2]') v ON v.value <= CASE WHEN p.id % 5 = 0 THEN 2 WHEN p.id % 2 = 0 THEN 1 ELSE 0 END),
 escolhas AS (
   SELECT *, iif(k % 4 = 1, 'Trufado', 'Colher') AS tipo, json_extract('[3,1,2,3,5,4,1,6,7,3,2,8,4]', '$[' || (k % 13) || ']') AS recheio FROM ovos)
-INSERT INTO itens (pedido_id, tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, infantil, preco_centavos, status, observacao)
-SELECT e.pedido, e.tipo, iif(k % 5 = 0, 2, 1), k % 4 + 1, r.id, iif(k % 10 = 0 AND r.id <> 1, 1, NULL),
-       CASE WHEN e.tipo = 'Trufado' THEN NULL WHEN r.infantil = 1 THEN r.id ELSE k % 6 + 1 END, r.infantil,
+INSERT INTO itens (pedido_id, tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, docinhos, infantil, preco_centavos, status, observacao)
+SELECT e.pedido, e.tipo, iif(k % 5 = 0, 2, 1), (k * 3 + k / 4) % 4 + 1, r.id, iif(k % 10 = 0 AND r.id <> 1, 1, NULL),
+       -- Até 2026, o combinado do recheio. Em 2027, as quantidades dele, com um Ferrero a mais de vez em quando. Prestígio não tem padrão.
+       iif(e.tipo = 'Trufado' OR e.temporada = 2027, NULL, COALESCE(r.docinho_id, 2)),
+       CASE WHEN e.temporada < 2027 THEN NULL WHEN e.tipo = 'Trufado' THEN '{}'
+            WHEN k % 12 = 7 THEN json_set(COALESCE(q.docinhos, '{"1":7}'), '$."4"', 1) ELSE COALESCE(q.docinhos, '{"1":7}') END,
+       iif(r.infantil = 1 OR k % 17 = 3, 1, 0),
        COALESCE(t.preco_centavos, iif(e.temporada = 2024, 6000, 6500)),
        CASE WHEN e.temporada < 2027 THEN 'entregue' WHEN e.dia_entrega = '2027-03-24' THEN json_extract('["entregue","feito","feito"]', '$[' || (i % 3) || ']')
             WHEN e.dia_entrega = '2027-03-25' AND k % 2 = 0 THEN 'feito' ELSE 'a_fazer' END,
        CASE WHEN e.temporada = 2027 AND k % 9 = 2 THEN 'Escrever o nome na caixa' END
-  FROM escolhas e JOIN recheios r ON r.id = e.recheio
+  FROM escolhas e JOIN recheios r ON r.id = e.recheio LEFT JOIN v_docinho_quantidades q ON q.docinho_id = r.docinho_id
   LEFT JOIN precos t ON t.temporada = e.temporada AND t.tipo_ovo = e.tipo AND t.faixa = r.faixa;
 
 -- Anos anteriores pagos. Em 2027: tudo pago, só o sinal, sinal mais o resto, ou nada ainda.
@@ -59,8 +63,8 @@ SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->
     [2027,"2026-12-15","Marketing","Cartões","Gráfica Inventada",200,35,"Pix"],[2026,"2026-03-05","Matéria Prima","Compra do mês","Mercado Exemplo",1,142000,"Cartão"],
     [2026,"2026-03-10","Embalagem","Caixas de ovo","Embalagens Teste",110,260,"Pix"],[2026,"2026-03-20","Matéria Prima","Morangos","Feira Modelo",20,1200,"Dinheiro"]]');
 
-INSERT INTO ovos_prontos (temporada, tipo_ovo, chocolate_id, casca_id, recheio_id, docinho_id, preco_centavos) VALUES
-  (2027, 'Colher', 1, 1, 3, 2, 8000), (2027, 'Colher', 1, 3, 1, 1, 7500), (2027, 'Trufado', 2, 2, 5, NULL, 8000);
+INSERT INTO ovos_prontos (temporada, tipo_ovo, chocolate_id, casca_id, recheio_id, docinhos, preco_centavos) VALUES
+  (2027, 'Colher', 1, 1, 3, '{"2":7}', 8000), (2027, 'Colher', 1, 3, 1, '{"1":6,"3":3}', 7500), (2027, 'Trufado', 2, 2, 5, '{}', 8000);
 INSERT INTO fila (temporada, nome, telefone, quantidade, observacao, chave_envio) VALUES
   (2027, 'Zeca Exemplo', '37900000191', 2, 'Quer um de Ninho com Nutella', '00000000-0000-4000-8000-000000000001'),
   (2027, 'Bela Teste', '37900000192', 1, NULL, '00000000-0000-4000-8000-000000000002'),

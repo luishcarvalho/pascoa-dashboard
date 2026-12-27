@@ -36,7 +36,7 @@ test("meio a meio: 0,5 de cada recheio e consumo conferido à mão", async () =>
   ]);
   assert.deepEqual(m.chocolates, [{ tipo_ovo: "Colher", nome: "Blend", quantidade: 1 }]);
   assert.deepEqual(m.cascas, [{ nome: "Oreo", quantidade: 1 }]);
-  assert.deepEqual(m.docinhos, [{ nome: "Ninho e Brigadeiros", quantidade: 1 }]);
+  assert.deepEqual(m.docinhos, [{ nome: "Ninho", quantidade: 4 }, { nome: "Brigadeiro", quantidade: 3 }]);
   // Colher leva 1/3 de receita; metade disso é 1/6. Docinhos: 3 e 4 de uma receita de 20.
   conferir(m.receitas, {
     "Recheio de Brigadeiro": 1 / 6, "Recheio de Maracujá": 1 / 6, "Docinho de Brigadeiro": 0.15, "Docinho de Ninho": 0.2,
@@ -81,7 +81,7 @@ test("dados de exemplo: formato do contrato e partes iguais ao total", async () 
   ]);
   assert.deepEqual(m.tipos, [{ nome: "Colher", quantidade: 4 }, { nome: "Trufado", quantidade: 2 }]);
   for (const lista of ["status", "tipos", "recheios", "chocolates"]) quase(soma(m[lista]), 6, lista);
-  assert.equal(soma(m.docinhos), 4); // dois ovos sem docinho
+  assert.equal(soma(m.docinhos), 28); // em unidades: 7 + 8 (Kids) + 7 + 6 (Ferrero)
   for (const lista of ["recheios", "chocolates", "docinhos", "receitas", "ingredientes"]) {
     m[lista].forEach((l, i) => i && assert.ok(m[lista][i - 1].quantidade >= l.quantidade - 1e-9, lista));
   }

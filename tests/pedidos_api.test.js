@@ -57,9 +57,9 @@ test("pedido vem no formato do contrato", async () => {
     modalidade: "entrega", endereco_entrega: "Rua Fictícia 10", cidade: "Dores",
     taxa_entrega_centavos: 500, observacao: null,
     itens: [
-      { id: 1, tipo_ovo: "Colher", chocolate_id: 1, casca_id: null, recheio_id: 3, recheio2_id: null, docinho_id: 2,
+      { id: 1, tipo_ovo: "Colher", chocolate_id: 1, casca_id: null, recheio_id: 3, recheio2_id: null, docinho_id: 2, docinhos: null,
         infantil: 0, preco_centavos: 7500, status: "a_fazer", observacao: null },
-      { id: 2, tipo_ovo: "Trufado", chocolate_id: 2, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null,
+      { id: 2, tipo_ovo: "Trufado", chocolate_id: 2, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null, docinhos: null,
         infantil: 0, preco_centavos: 7500, status: "feito", observacao: null },
     ],
     pagamentos: [{ id: 1, valor_centavos: 5000, data: "2027-02-15", metodo: "Pix", observacao: null, chave_envio: null }],

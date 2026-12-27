@@ -50,10 +50,29 @@ function dataBr(iso) {
   return `${semana} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
+/** Nome de uma opção do catálogo, inclusive das que saíram de linha. */
+const nomeNoCatalogo = (catalogo, grupo, id) => [...catalogo[grupo], ...(catalogo.inativos?.[grupo] ?? [])].find(o => o.id === id)?.nome
+  ?? `Fora do catálogo (nº ${id})`;
+
+/** Quantos docinhos de cada: { id: n }. Ovo antigo guarda só um combinado; null se não der para saber as quantidades. */
+function quantidadesDocinhos(catalogo, i) {
+  if (i.docinhos) return i.docinhos;
+  if (!i.docinho_id) return {};
+  return [...catalogo.docinhos, ...(catalogo.inativos?.docinhos ?? [])].find(d => d.id === i.docinho_id)?.quantidades ?? null;
+}
+
+/** "6 Brigadeiro + 3 Morango", o nome do combinado num ovo antigo, ou "" sem docinho. */
+function textoDocinhos(catalogo, i) {
+  if (!i.docinhos) return i.docinho_id ? nomeNoCatalogo(catalogo, "docinhos", i.docinho_id) : "";
+  const unidades = catalogo.docinho_unidades ?? [];
+  const lugar = id => { const n = unidades.findIndex(u => u.id === Number(id)); return n < 0 ? unidades.length : n; };
+  return Object.entries(i.docinhos).sort((a, b) => lugar(a[0]) - lugar(b[0]))
+    .map(([id, n]) => `${n} ${unidades[lugar(id)]?.nome ?? "docinho"}`).join(" + ");
+}
+
 /** O ovo por extenso, na Produção e nas Entregas: { principal, detalhes }. */
 function ovoPorExtenso(i, catalogo) {
-  const nome = (grupo, id) => [...catalogo[grupo], ...(catalogo.inativos?.[grupo] ?? [])].find(o => o.id === id)?.nome
-    ?? `Fora do catálogo (nº ${id})`;
+  const nome = (grupo, id) => nomeNoCatalogo(catalogo, grupo, id);
   const recheio = !i.recheio_id ? "recheio não informado"
     : i.recheio2_id ? `½ ${nome("recheios", i.recheio_id)} + ½ ${nome("recheios", i.recheio2_id)}`
     : nome("recheios", i.recheio_id);
@@ -62,7 +81,7 @@ function ovoPorExtenso(i, catalogo) {
     detalhes: [
       i.chocolate_id ? `chocolate ${nome("chocolates", i.chocolate_id)}` : "chocolate não informado",
       i.casca_id && `casca ${nome("cascas", i.casca_id)}`,
-      i.docinho_id ? `docinho ${nome("docinhos", i.docinho_id)}` : "sem docinho",
+      textoDocinhos(catalogo, i) ? `${i.docinhos ? "docinhos" : "docinho"} ${textoDocinhos(catalogo, i)}` : "sem docinho",
     ].filter(Boolean).join(" · "),
   };
 }
@@ -94,9 +113,13 @@ const DESENHOS = {
   fechar: '<path d="M6 6l12 12M18 6L6 18"/>',
   voltar: '<path d="M15 5l-7 7 7 7"/>',
   atualizar: '<path class="giro" d="M19.7 15.6A8.5 8.5 0 1 1 12 3.5c2.4 0 4.6.95 6.3 2.6L20.5 8.3M20.5 3.5v4.8h-4.8"/>',
-  imprimir: '<path d="M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z"/>',
+  // O papel entra por cima e sai impresso por baixo; os recortes escondem o que ainda está dentro da impressora.
+  imprimir: '<clipPath id="papel-entra"><path d="M0-2h24V9H0z"/></clipPath><clipPath id="papel-sai"><path d="M0 14h24v12H0z"/></clipPath>' +
+    '<g clip-path="url(#papel-entra)"><path class="papel-entrando" d="M7 12V3h10v9"/></g><path d="M7 17H4v-8h16v8h-3M7 14h10"/>' +
+    '<g clip-path="url(#papel-sai)"><path class="papel-saindo" d="M7 12v9h10v-9"/></g>',
   calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
   feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
+  lapis: '<path d="M4 20l1-4.5L16 4.5l3.5 3.5-11 11zM13.5 7l3.5 3.5"/>',
   avancar: '<path d="M9 5l7 7-7 7"/>',
   local: '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   ficticio: '<path d="M9.5 3h5M10.5 3v6.2L5 18.6A1.6 1.6 0 0 0 6.4 21h11.2a1.6 1.6 0 0 0 1.4-2.4L13.5 9.2V3"/><path d="M7.6 14.5h8.8"/>', // frasco de laboratório

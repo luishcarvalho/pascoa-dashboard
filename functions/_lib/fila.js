@@ -1,12 +1,12 @@
 // Pronta entrega: a fila de espera e os ovos prontos sem dono. Contrato em docs/api.md.
 import { ErroApi, invalido, lerTemporada, naoEncontrado } from "./http.js";
-import { lerItens, lerOpcoes } from "./pedidos.js";
+import { comDocinhos, lerItens, lerOpcoes } from "./pedidos.js";
 import {
   AGORA, aplicarRegras, chaveEnvio, erroDeVersao, lerCampos, lerChave, numero, obrigatorio, recusarSeHouver, telefone,
   texto, versao,
 } from "./validacao.js";
 
-const CAMPOS_OVO = `tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, infantil, preco_centavos, observacao`;
+const CAMPOS_OVO = `tipo_ovo, chocolate_id, casca_id, recheio_id, recheio2_id, docinho_id, docinhos, infantil, preco_centavos, observacao`;
 /** Ainda à venda. `o` = ovos_prontos. */
 const DISPONIVEL = "o.excluido_em IS NULL AND NOT EXISTS (SELECT 1 FROM itens i WHERE i.ovo_pronto_id = o.id)";
 
@@ -53,7 +53,7 @@ export async function lerFila(db, valor) {
       motivo: p.pedido_id === null ? "desistiu" : p.pedido_excluido_em ? "pedido_cancelado" : "comprou",
       pedido: p.pedido_id === null || p.pedido_excluido_em ? null : { id: p.pedido_id, numero: p.pedido_numero },
     })),
-    ovos,
+    ovos: ovos.map(comDocinhos),
   };
 }
 
@@ -160,7 +160,7 @@ export async function lerOvosDaVenda(db, itens, ano) {
      WHERE o.temporada = ? AND o.id IN (SELECT value FROM json_each(?)) AND ${DISPONIVEL}`)
     .bind(ano, JSON.stringify(ids)).all();
   if (results.length < ids.length) throw ovoVendido();
-  return new Map(results.map(o => [o.id, o]));
+  return new Map(results.map(o => [o.id, comDocinhos(o)]));
 }
 
 /** Confere quem está comprando; null se o pedido não veio da fila. */
