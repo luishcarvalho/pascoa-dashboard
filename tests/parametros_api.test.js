@@ -88,6 +88,15 @@ test("valores e cardápio chegam ao catálogo do cadastro", async () => {
   assert.equal((await mudar(env, { versao: 2, taxa_entrega_centavos: null })).corpo.taxa_entrega_centavos, null);
 });
 
+test("preço: começa a conferir; enviado, mesmo igual, passa a conferido; temporada passada já está", async () => {
+  const env = criarEnv(), conferidos = p => p.precos.filter(x => x.confirmado).map(x => `${x.tipo_ovo}.${x.faixa}`);
+  assert.deepEqual(conferidos(await ler(env)), []);
+  const antigos = await ler(env, "2026");
+  assert.equal(conferidos(antigos).length, antigos.precos.length);
+  const r = await mudar(env, { versao: 1, precos: [{ tipo_ovo: "Colher", faixa: "normal", preco_centavos: 7500 }] });
+  assert.deepEqual([r.status, conferidos(r.corpo)], [200, ["Colher.normal"]]);
+});
+
 test("chave Pix: grava sem espaços nas pontas, vale para qualquer temporada e vazia vira null", async () => {
   const env = criarEnv();
   assert.equal((await ler(env)).pix_chave, null);

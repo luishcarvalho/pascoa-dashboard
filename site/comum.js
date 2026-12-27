@@ -142,9 +142,10 @@ function menu(atual) {
   return `<button type="button" id="btn-menu" class="icone" data-menu="${escapeHtml(atual)}" aria-haspopup="dialog" aria-label="Abrir menu">${icone("menu")}</button>`;
 }
 
-/** Regras ainda provisórias em Parâmetros: ["receitas.1", "consumo.23"]. */
+/** Valores ainda provisórios em Parâmetros: ["precos.Colher.normal", "receitas.1", "consumo.23"]. */
 function caminhosAConferir(p) {
-  return [...p.receitas.filter(r => !r.confirmado).map(r => `receitas.${r.id}`), ...p.consumo.filter(c => !c.confirmado).map(c => `consumo.${c.id}`)];
+  return [...p.precos.filter(x => !x.confirmado).map(x => `precos.${x.tipo_ovo}.${x.faixa}`),
+    ...p.receitas.filter(r => !r.confirmado).map(r => `receitas.${r.id}`), ...p.consumo.filter(c => !c.confirmado).map(c => `consumo.${c.id}`)];
 }
 
 /** Só as que aparecem na tela: regra de opção fora do cardápio não conta como pendência. */

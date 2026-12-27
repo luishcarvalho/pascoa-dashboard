@@ -75,7 +75,7 @@ function validarParametros(campos, mudados) {
   return erros;
 }
 
-/** Corpo do PATCH só com o que mudou e o que foi conferido ("receitas.1", "consumo.23"). */
+/** Corpo do PATCH só com o que mudou e o que foi conferido ("precos.Colher.normal", "receitas.1"). */
 function corpoDosParametros(p, campos, mudados, conferidos) {
   const corpo = { versao: p.versao, temporada: p.temporada };
   const valor = c => lerParametro(c, campos[c]);
@@ -85,7 +85,7 @@ function corpoDosParametros(p, campos, mudados, conferidos) {
     if (!achado) corpo[lista].push(achado = { id });
     return achado;
   };
-  for (const c of [...mudados, ...conferidos]) {
+  for (const c of new Set([...mudados, ...conferidos])) { // conferido e depois mudado: vai uma vez só
     const [grupo, a, campo, b] = c.split(".");
     if (["taxa_entrega_centavos", "sinal_percentual", "pix_chave"].includes(grupo)) corpo[grupo] = valor(c);
     else if (grupo === "precos") (corpo.precos ??= []).push({ tipo_ovo: a, faixa: campo, preco_centavos: valor(c) });
@@ -255,7 +255,7 @@ function htmlNumero(e, caminho, rotulo, unidade, teclado = "decimal") {
 
 const htmlLinha = (nome, controles, ...caminhosEErros) => `<li><span class="par-nome">${escapeHtml(nome)}</span>${controles}${caminhosEErros.join("")}</li>`;
 
-/** Cabeça do cartão. Regra provisória: título em vermelho, com o alerta, e ao lado o botão que confirma sem mudar. */
+/** Cabeça do cartão. Valor provisório: título em vermelho, com o alerta, e ao lado o botão que confirma sem mudar. */
 function htmlCabeca(e, titulo, dica, caminhos) {
   const pendentes = caminhosAConferir(e.dados).filter(c => caminhos.includes(c)), mudados = caminhosMudados(e.campos, e.salvos);
   const mudou = c => (c.startsWith("receitas") ? mudados.some(m => m.startsWith(`${c}.`)) : mudados.includes(c));
@@ -318,7 +318,7 @@ function htmlGrupoValores(e) {
   const reaisCampo = (caminho, rotulo) => `<span class="par-numero reais"><span>R$</span>${htmlNumero(e, caminho, rotulo, "")}</span>`;
   const preco = (faixa, nome) => {
     const sabores = recheios.filter(r => e.campos[`recheios.${r.id}.faixa`] === faixa).map(r => r.nome);
-    return `<section><h2>Sabores ${nome === "Normal" ? "normais" : "premium"}</h2><p class="cad-dica">${sabores.length ? escapeHtml(listaDeNomes(sabores)) : "Nenhum sabor nesta faixa"}.</p>
+    return `<section>${htmlCabeca(e, `Sabores ${nome === "Normal" ? "normais" : "premium"}`, `${sabores.length ? listaDeNomes(sabores) : "Nenhum sabor nesta faixa"}.`, TIPOS_OVO.map(t => `precos.${t}.${faixa}`))}
       <ul class="par-linhas">${TIPOS_OVO.map(t => { const c = `precos.${t}.${faixa}`; return htmlLinha(NOME_DO_OVO[t], reaisCampo(c, `Ovo ${t}, sabores ${nome}`), htmlErro(e.erros, c)); }).join("")}</ul></section>`;
   };
   const faixas = recheios.map(r => { const c = `recheios.${r.id}.faixa`; return htmlLinha(r.nome, `<span class="par-faixas" role="group" aria-label="Faixa de ${escapeHtml(r.nome)}">${FAIXAS_PRECO.map(([v, n]) => htmlBotao("escolher", n, { campo: c, valor: v, marcado: e.campos[c] === v })).join("")}</span>`, htmlErro(e.erros, c)); }).join("");
