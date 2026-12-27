@@ -37,21 +37,22 @@
 .prod-selo { flex: none; }
 .prod-selo.entrega { color: var(--azul); }
 .prod-selo.retirada { color: var(--ambar); }
-.prod-selo.infantil { margin-left: 4px; color: var(--rosa); }
+.prod-selo.infantil { color: var(--rosa); }
 
 .prod-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--vao); align-items: start; }
-.prod-pedido { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--sombra); padding: 8px 16px 14px; min-width: 0; }
+.prod-pedido { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--sombra); padding: 8px 16px 16px; min-width: 0; }
 .prod-cliente { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .prod-cliente a { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; color: var(--text); font-size: 17px; font-weight: 600; text-underline-offset: 3px; }
 .prod-cliente span { flex: none; }
-.prod-ovo { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
-.prod-ovo-nome { font-weight: 600; }
-.prod-ovo-nome .numero-pedido { margin-right: 4px; }
+.prod-ovo { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
+.prod-ovo-nome { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; line-height: 1.35; }
+.prod-ovo-nome > span:not([class]) { flex: 0 1 auto; min-width: 0; }
+.prod-ovo-nome + .prod-menor { margin-top: 8px; line-height: 1.5; }
 .prod-pedido > ul + .prod-menor { margin-top: 10px; }
 .prod-falha { font-size: 14px; margin-top: 6px; }
-.prod-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.prod-status { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
 .prod-status button { min-height: 48px; padding: 4px; font-size: 15px; }
-.prod-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.prod-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 /* Mesma altura do botão: a lista não sobe quando ele sai */
 .prod-entregue { min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--green); }
 

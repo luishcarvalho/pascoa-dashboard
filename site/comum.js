@@ -467,12 +467,15 @@ function deslizar(el, sentido) {
 /**
  * Troca o HTML e mostra o que mudou: a parte que abriu ou fechou estica ou encolhe, e a chave desliza.
  * Vale para botões com id e aria-expanded, ou role="switch"; o que abre fica no mesmo elemento que o botão.
+ * Vale também para id com data-parte: campos que uma escolha põe ou tira. O elemento fica na tela mesmo vazio.
  */
 function redesenhar(raiz, html) {
   if (!podeMover()) { raiz.innerHTML = html; return; }
   const estado = b => b.getAttribute("aria-expanded") ?? b.getAttribute("aria-checked");
   const antes = [...raiz.querySelectorAll('[id][aria-expanded], [id][role="switch"]')].map(b => [b.id, estado(b), b.parentElement.offsetHeight]);
+  const partes = [...raiz.querySelectorAll("[id][data-parte]")].map(p => [p.id, p.offsetHeight]);
   raiz.innerHTML = html;
+  for (const [id, altura] of partes) moverParte(document.getElementById(id), altura);
   for (const [id, valor, altura] of antes) {
     const b = document.getElementById(id);
     if (!b || estado(b) === valor) continue;
@@ -490,6 +493,20 @@ function redesenhar(raiz, html) {
     if (valor === "true") continue;
     for (let parte = b.nextElementSibling; parte; parte = parte.nextElementSibling) parte.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
   }
+}
+
+/** Empurra ou puxa o que vem depois, em vez de pular. Campos novos entram de leve e, se ficarem fora da vista, a página desce até eles. */
+function moverParte(parte, altura) {
+  if (!parte || Math.abs(parte.offsetHeight - altura) < 2) return;
+  const estica = parte.animate([{ height: `${altura}px`, overflow: "clip" }, { height: `${parte.offsetHeight}px`, overflow: "clip" }], { duration: 300, easing: FREADA });
+  if (altura) return;
+  for (const filho of parte.children) filho.animate([{ opacity: 0, transform: "translateY(-10px)" }, { opacity: 1, transform: "none" }], { duration: 300, delay: 60, easing: "ease-out", fill: "backwards" });
+  estica.onfinish = () => {
+    if (!parte.isConnected) return;
+    const fim = document.querySelector(".cad-rodape")?.getBoundingClientRect().top ?? innerHeight;
+    const falta = parte.getBoundingClientRect().bottom + 16 - fim;
+    if (falta > 0) scrollBy({ top: falta, behavior: "smooth" });
+  };
 }
 
 /**
