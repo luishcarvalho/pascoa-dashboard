@@ -1,18 +1,20 @@
 /* Tela Pronta entrega. A base (cad-*) vem de cadastro.css. */
-.cad .fila-numeros { grid-template-columns: repeat(3, 1fr); }
-.fila-numeros > div { padding-inline: 10px; }
+@media (max-width: 479px) { .fila-numeros > div { padding-inline: 10px; } }
+/* Mesma grade de cartões das outras listas: uma coluna no celular, até três no computador */
+.cad ol, .fila-ovos ul, .fila-sairam ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--vao); }
 .cad ol { list-style: none; } /* o lugar já aparece no círculo */
 /* Presas abaixo da barra do topo, como em Parâmetros. A sombra sem desfoque estende o fundo até as bordas da tela. */
 .fila-abas {
   position: sticky; top: calc(var(--topo) + env(safe-area-inset-top)); z-index: 9;
-  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-block: var(--vao);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; padding-block: calc(var(--vao) - 4px) var(--vao); /* sem encostar no cartão de cima */
   background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg); clip-path: inset(0 -100vmax);
 }
 
 .fila-titulo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.fila-pessoa, .fila-ovo { padding: 12px 0; border-top: 1px solid var(--border); }
-.fila-pessoa.proxima { margin: 0 -8px 12px; padding: 12px; border: 2px solid var(--accent); border-radius: 14px; }
-.fila-pessoa.proxima + .fila-pessoa { border-top: 0; }
+/* Um quadro por pessoa, como os ovos de um pedido; o da próxima tem a cor de destaque */
+.fila-pessoa { padding: 12px; border: 1px solid var(--border2); border-radius: 14px; }
+.fila-ovo { padding: 12px; border: 1px solid var(--border2); border-radius: 14px; }
+.fila-pessoa.proxima { grid-column: 1 / -1; padding: 11px; border: 2px solid var(--accent); }
 .fila-nome { display: flex; align-items: center; gap: 10px; }
 .fila-nome > div { flex: 1; min-width: 0; }
 .fila-nome strong { display: block; font-size: 17px; }
@@ -28,6 +30,17 @@
 .fila-acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .fila-acoes .principal { grid-column: 1 / -1; }
 .fila-acoes > :only-child { grid-column: 1 / -1; }
+@media (max-width: 349px) { .fila-acoes > * { padding-inline: 6px; } }
+@media (min-width: 760px) {
+  .fila-acoes { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .fila-acoes :is(.principal, :only-child) { grid-column: auto; }
+  .fila-acoes > :only-child { justify-self: start; }
+}
+/* Ovo extra: é um só, então sai a caixa que separa um ovo do outro no pedido */
+.fila-extra .cad-ovo { padding: 0; margin: 0; border: 0; border-radius: 0; }
+.fila-extra .cad-ovo-titulo { display: none; }
+.fila-extra .cad-ovo-titulo + .cad-campo, .fila-extra .cad-ovo-titulo + .cad-pares > .cad-campo:first-child { margin-top: 0; }
+.fila-extra .cad-ovo-titulo + .cad-pares { margin-top: 0; }
 
 .fila-ovo { display: flex; align-items: center; gap: 12px; }
 .fila-ovo > div { flex: 1; min-width: 0; }
@@ -36,6 +49,6 @@
 .fila-contador output { font-size: 21px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .fila-escolha { display: grid; gap: 8px; margin-top: 12px; }
 .fila-escolha .cad-cartao { border-color: var(--border2); }
-.fila-escolha .cad-cartao[aria-pressed="true"] .menor { color: inherit; }
-.fila-sairam summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.fila-escolha .cad-cartao[aria-pressed="true"] .menor { color: inherit; font-weight: 400; }
+.fila-sairam summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; font-size: 17px; font-weight: 600; }
 .fila-sairam a { color: inherit; text-underline-offset: 3px; }

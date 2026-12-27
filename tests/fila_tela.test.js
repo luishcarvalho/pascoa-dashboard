@@ -176,7 +176,7 @@ test("o pedido abre com o cliente do telefone e os ovos travados, e salva ligado
   assert.equal(e.tela, "form");
   assert.equal(e.form.cliente.id, 3);
   const html = a.ctx.htmlTela(e, cad.itemOriginal);
-  assert.match(html, /Ovo 1<span class="resumo">Colher · Blend · Ninho/);
+  assert.match(html, /Ovo 1<span class="resumo">Colher\s· Blend\s· Ninho/);
   cad.alternarItem(1);
   assert.match(a.ctx.htmlTela(e, cad.itemOriginal), /só o preço muda/);
   assert.doesNotMatch(a.ctx.htmlTela(e, cad.itemOriginal), /data-acao="(mudarRecheio|duplicarItem)"/);

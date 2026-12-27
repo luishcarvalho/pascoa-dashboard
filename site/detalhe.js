@@ -11,8 +11,8 @@ function htmlDetalhe(x, pedido, catalogo) {
   const numero = telefone && escapeHtml(mostrarTelefone(telefone)), corrigir = marcado ? "Corrigir local" : "Marcar local";
   const ovos = pedido.itens.map(i => {
     const { principal, detalhes } = ovoPorExtenso(i, catalogo);
-    return `<div class="det-ovo"><div><strong>${escapeHtml(principal)}</strong><span class="det-selo${i.status === "a_fazer" ? "" : " pronto"}">${escapeHtml(NOME_DO_STATUS[i.status] ?? i.status)}</span></div>
-      <p class="ent-menor">${escapeHtml(detalhes)}${i.infantil ? " · infantil" : ""}</p>${i.observacao ? `<p class="det-obs">Obs.: ${escapeHtml(i.observacao)}</p>` : ""}</div>`;
+    return `<div class="det-ovo"><div><strong>${escapeHtml(principal)}</strong><span class="selo-situacao" data-valor="${escapeHtml(i.status)}">${escapeHtml(NOME_DO_STATUS[i.status] ?? i.status)}</span></div>
+      <p class="ent-menor">${prender(escapeHtml(detalhes))}${i.infantil ? " · infantil" : ""}</p>${i.observacao ? `<p class="det-obs">Obs.: ${escapeHtml(i.observacao)}</p>` : ""}</div>`;
   }).join("");
   const conta = (nome, valor, classe = "") => `<p class="det-conta ${classe}"><span>${nome}</span><span>${reais(valor)}</span></p>`;
   // Uma linha por tipo de pagamento: sinal no Pix e resto em dinheiro aparecem separados.

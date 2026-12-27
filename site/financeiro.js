@@ -43,7 +43,7 @@ function htmlPorDia(dias) {
   return htmlTabelaBarras("Dia", [`${quadradinho("concluido")}Recebido`, `${quadradinho("falta")}Falta`], dias.map(d => ({
     nome: `${escapeHtml(nomeDoDia(d.dia))} <small>${plural(d.ovos, "ovo", "ovos")}</small>`,
     partes: [{ nome: "Recebido", valor: d.recebido_centavos, cor: "concluido" }, { nome: "Falta", valor: d.faltante_centavos, cor: "falta" }],
-    celulas: [d.recebido_centavos, d.faltante_centavos].map(v => (v ? escapeHtml(reais(v)) : '<span class="nada">–</span>')),
+    celulas: [d.recebido_centavos, d.faltante_centavos].map(v => (v ? escapeHtml(reais(v)) : '<span class="nada">—</span>')),
   })), reais);
 }
 

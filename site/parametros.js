@@ -262,7 +262,8 @@ function htmlCabeca(e, titulo, dica, caminhos) {
   const provisorio = !pendentes.every(c => e.conferidos.includes(c) || mudou(c));
   const lado = provisorio ? htmlBotao("conferir", "Conferir", { valor: pendentes.join(" "), rotulo: `Conferir ${titulo}: os valores estão certos` })
     : pendentes.length ? '<span class="par-conferido">Conferido</span>' : "";
-  return `<div class="par-cabeca"><h2${provisorio ? ' class="par-provisorio"' : ""}>${escapeHtml(titulo)}${provisorio ? icone("alerta") : ""}</h2>${lado}</div>${dica ? `<p class="cad-dica">${escapeHtml(dica)}</p>` : ""}`;
+  const [, inicio, fim] = titulo.match(/^(.*\s)?(\S*)$/s).map(t => t ?? "");
+  return `<div class="par-cabeca"><h2${provisorio ? ' class="par-provisorio"' : ""}>${provisorio ? `${escapeHtml(inicio)}<span class="par-fim">${escapeHtml(fim)}${icone("alerta")}</span>` : escapeHtml(titulo)}</h2>${lado}</div>${dica ? `<p class="cad-dica">${escapeHtml(dica)}</p>` : ""}`;
 }
 
 function htmlReceita(e, r) {
@@ -321,7 +322,7 @@ function htmlGrupoValores(e) {
       <ul class="par-linhas">${TIPOS_OVO.map(t => { const c = `precos.${t}.${faixa}`; return htmlLinha(NOME_DO_OVO[t], reaisCampo(c, `Ovo ${t}, sabores ${nome}`), htmlErro(e.erros, c)); }).join("")}</ul></section>`;
   };
   const faixas = recheios.map(r => { const c = `recheios.${r.id}.faixa`; return htmlLinha(r.nome, `<span class="par-faixas" role="group" aria-label="Faixa de ${escapeHtml(r.nome)}">${FAIXAS_PRECO.map(([v, n]) => htmlBotao("escolher", n, { campo: c, valor: v, marcado: e.campos[c] === v })).join("")}</span>`, htmlErro(e.erros, c)); }).join("");
-  return `<div class="par-cartoes">${FAIXAS_PRECO.map(([f, n]) => preco(f, n)).join("")}
+  return `<div class="par-cartoes par-valores">${FAIXAS_PRECO.map(([f, n]) => preco(f, n)).join("")}
     <section><h2>Faixa de cada sabor</h2><p class="cad-dica">No meio a meio, basta um sabor premium para valer o preço premium.</p><ul class="par-linhas">${faixas}</ul></section>
     <section><h2>Entrega e sinal</h2><p class="cad-dica">Já vêm preenchidos no cadastro, e dá para mudar em cada pedido.</p>
       <ul class="par-linhas">${htmlLinha("Taxa de entrega", reaisCampo("taxa_entrega_centavos", "Taxa de entrega"), htmlErro(e.erros, "taxa_entrega_centavos"))}

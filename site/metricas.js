@@ -48,7 +48,7 @@ function htmlPorTipo(titulo, linhas) {
   return htmlTabelaBarras(titulo, TIPOS.map(([tipo, cor]) => quadradinho(cor) + tipo), ordenadas.map(([nome, q]) => ({
     nome: nomeOu(nome),
     partes: TIPOS.map(([tipo, cor]) => ({ nome: tipo, valor: q[tipo] ?? 0, cor })),
-    celulas: TIPOS.map(([tipo]) => (q[tipo] ? contagem(q[tipo]) : '<span class="nada">–</span>')),
+    celulas: TIPOS.map(([tipo]) => (q[tipo] ? contagem(q[tipo]) : '<span class="nada">—</span>')),
   })), contagem);
 }
 

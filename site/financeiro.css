@@ -14,5 +14,6 @@
 .fin-conta tr.fin-margem td { font-weight: 600; }
 .fin-devedores li { gap: 12px; padding: 12px 0; }
 .fin-devedores div { flex: 1; min-width: 0; }
+.fin-devedores .numero-pedido { margin-right: 4px; }
 .fin-devedores small { margin-top: 8px; }
 .fin-devedores .botao { border-color: var(--border); background: transparent; color: var(--text2); }
