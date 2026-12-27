@@ -40,7 +40,7 @@ function abrirPagina(tela, responder, { search = "" } = {}) {
       return { status: 200, ok: true, json: async () => dados };
     },
   });
-  const pronto = () => new Promise(r => setTimeout(r, 5));
+  const pronto = () => new Promise(r => setTimeout(r, 30)); // folga para o PC ocupado
   return {
     document, chamadas, pronto, el: document.getElementById,
     async irEmbora() { document.visibilityState = "hidden"; document.disparar("visibilitychange"); await pronto(); },

@@ -93,7 +93,8 @@ async function preparado(rotas, opcoes) {
   a.cad.novo();
   await a.cad.buscarClientes("ana");
   a.cad.escolherCliente(1);
-  for (const [c, v] of [["infantil", 0], ["tipo_ovo", "Colher"], ["chocolate_id", 1], ["casca_id", 1], ["recheio_id", 1], ["docinho_id", null]]) a.cad.mudarItem(1, c, v);
+  for (const [c, v] of [["infantil", 0], ["tipo_ovo", "Colher"], ["chocolate_id", 1], ["casca_id", 1], ["recheio_id", 1]]) a.cad.mudarItem(1, c, v);
+  a.cad.semDocinhos(1);
   a.cad.escolher("modalidade", "entrega");
   for (const c of ["dia_entrega", "turno"]) a.cad.escolher(c, null);
   a.cad.escolherPagamento("tipo", null);
@@ -223,7 +224,7 @@ test("cliente conhecido: corpo do POST e limpeza do rascunho", async () => {
   assert.deepEqual(a.escritas()[0].corpo, {
     chave_envio: "chave-1", temporada: 2027, cliente_id: 1, dia_entrega: "2027-03-26", turno: "Manhã", modalidade: "entrega",
     endereco_entrega: "Rua Fictícia 10", cidade: "Dores", taxa_entrega_centavos: 0, observacao: null,
-    itens: [{ tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1, recheio2_id: null, docinho_id: null, infantil: 0, preco_centavos: 7000, observacao: null }],
+    itens: [{ tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1, recheio2_id: null, docinhos: {}, infantil: 0, preco_centavos: 7000, observacao: null }],
     pagamentos: [{ valor_centavos: 3500, data: "2027-02-20", metodo: "Pix", observacao: null }],
   });
   assert.equal(a.e.tela, "salvo");
@@ -285,7 +286,7 @@ test("validação local marca os campos e não chama a API", async () => {
   a.cad.novo();
   a.cad.mudarItem(1, "meio", true);
   await a.cad.salvar();
-  assert.deepEqual(Object.keys(a.e.campos).sort(), ["cliente_id", "dia_entrega", "itens.0.casca_id", "itens.0.chocolate_id", "itens.0.docinho_id", "itens.0.infantil", "itens.0.preco_centavos", "itens.0.recheio_id", "itens.0.tipo_ovo", "modalidade", "pagamento", "turno"]);
+  assert.deepEqual(Object.keys(a.e.campos).sort(), ["cliente_id", "dia_entrega", "itens.0.casca_id", "itens.0.chocolate_id", "itens.0.docinhos", "itens.0.infantil", "itens.0.preco_centavos", "itens.0.recheio_id", "itens.0.tipo_ovo", "modalidade", "pagamento", "turno"]);
   assert.equal(a.escritas().length, 0);
   assert.match(a.html(), /data-erro="itens\.0\.recheio_id">Escolha 2 recheios\./);
   assert.match(a.html(), /data-erro="itens\.0\.casca_id">Escolha a casca\./);
@@ -338,14 +339,14 @@ test("pedido novo não traz nenhum botão marcado; pedido salvo mostra o que foi
   await a.cad.salvar();
   assert.match(a.html(), /data-erro="dia_entrega">Escolha o dia/);
   assert.match(a.html(), /data-erro="turno">Escolha o turno/);
-  assert.match(a.html(), /data-erro="itens\.0\.docinho_id">Escolha o docinho/);
+  assert.match(a.html(), /data-erro="itens\.0\.docinhos">Informe os docinhos/);
   assert.equal(a.e.campos.pagamento, undefined, "Ainda não também é resposta");
   // O que falta escolher continua faltando depois de recarregar a aba.
   a.cad.digitar("observacao", "x");
   const b = ambiente({}, { guarda: a.guarda });
   await b.cad.carregarInicio();
   await b.cad.salvar();
-  assert.ok(b.e.campos.turno && b.e.campos["itens.0.docinho_id"]);
+  assert.ok(b.e.campos.turno && b.e.campos["itens.0.docinhos"]);
 
   const salvo = await editando({ "GET pedidos/10": ok({ pedido: pedidoSalvo({ dia_entrega: null, turno: null }) }) });
   assert.equal(salvo.html().match(/aria-pressed="true"[^>]*>A combinar/g).length, 1);
@@ -542,11 +543,11 @@ test("telefone em uso: usa o cliente existente sem perder o endereço digitado",
 });
 
 test("campos inválidos da API vão para o campo certo; os sem lugar aparecem no rodapé", async () => {
-  const a = await preparado({ "POST pedidos": erro(400, "dados_invalidos", { campos: { "itens.0.docinho_id": "Docinho inválido.", "algo.novo": "Erro <solto>." } }) });
+  const a = await preparado({ "POST pedidos": erro(400, "dados_invalidos", { campos: { "itens.0.docinhos": "Docinho inválido.", "algo.novo": "Erro <solto>." } }) });
   a.cad.alternarItem(1);
   await a.cad.salvar();
   assert.equal(a.e.form.itens[0].aberto, true);
-  assert.match(a.html(), /data-erro="itens\.0\.docinho_id">Docinho inválido\./);
+  assert.match(a.html(), /data-erro="itens\.0\.docinhos">Docinho inválido\./);
   assert.ok(a.html().includes("<li>Erro &lt;solto&gt;.</li>"));
 });
 
@@ -555,9 +556,9 @@ test("campos inválidos da API vão para o campo certo; os sem lugar aparecem no
 test("edição: PATCH leva só o que mudou e a lista completa de ovos", async () => {
   const a = await editando({ "PATCH pedidos/10": ok({ pedido: pedidoSalvo({ versao: 4 }) }) });
   a.cad.escolher("turno", null);
-  a.cad.mudarItem(1, "docinho_id", 2);
+  a.cad.mudarDocinho(1, 2, 1);
   await a.cad.salvar();
-  assert.deepEqual(a.escritas()[0].corpo, { versao: 3, turno: null, itens: [{ id: 100, docinho_id: 2 }, { id: 101 }] });
+  assert.deepEqual(a.escritas()[0].corpo, { versao: 3, turno: null, itens: [{ id: 100, docinhos: { 2: 1 } }, { id: 101 }] });
 });
 
 test("edição sem mudança não chama a API; só o pedido mudado não mexe nos ovos", async () => {
@@ -820,13 +821,13 @@ test("edição com resposta perdida: reconhece a própria alteração e grava s�
   a.cad.mudarItem(novo, "casca_id", 1); // o ovo antigo não tinha casca; o novo precisa ter
   await a.cad.salvar();
   a.cad.digitar("observacao", "Entregar no portão");
-  a.cad.mudarItem(novo, "docinho_id", 2);
+  a.cad.mudarDocinho(novo, 2, 1);
   // A aba recarrega no meio: o que foi enviado está no rascunho.
   const b = ambiente(s.rotas, { guarda: a.guarda });
   await b.cad.carregarInicio();
   await b.cad.salvar();
   assert.equal(b.e.tela, "salvo");
-  assert.deepEqual(b.escritas().at(-1).corpo, { versao: 4, observacao: "Entregar no portão", itens: [{ id: 100 }, { id: 500, docinho_id: 2 }, { id: 101 }] });
+  assert.deepEqual(b.escritas().at(-1).corpo, { versao: 4, observacao: "Entregar no portão", itens: [{ id: 100 }, { id: 500, docinhos: { 2: 1 } }, { id: 101 }] });
   assert.deepEqual([s.pedido.turno, s.pedido.observacao, s.pedido.itens.length], ["Noite", "Entregar no portão", 3]);
 });
 
@@ -889,7 +890,8 @@ test("pedido de outra temporada usa o catálogo, os preços e os dias dela, tamb
   assert.match(a.html(), /<strong>sex 03\/04<\/strong>/);
   assert.match(a.html(), /&quot;mes&quot;:&quot;2026-04&quot;/, "o calendário abre no mês da Páscoa dela");
   a.cad.adicionarItem();
-  for (const [c, v] of [["infantil", 0], ["tipo_ovo", "Colher"], ["chocolate_id", 1], ["casca_id", 1], ["recheio_id", 1], ["docinho_id", null]]) a.cad.mudarItem(3, c, v);
+  for (const [c, v] of [["infantil", 0], ["tipo_ovo", "Colher"], ["chocolate_id", 1], ["casca_id", 1], ["recheio_id", 1]]) a.cad.mudarItem(3, c, v);
+  a.cad.semDocinhos(3);
   assert.equal(a.e.form.itens[2].preco, "60,00");
   const b = ambiente(rotas, { guarda: a.guarda });
   await b.cad.carregarInicio();
@@ -1498,4 +1500,74 @@ test("cidade antiga: continua no pedido salvo, não vai para um pedido novo e gr
   assert.deepEqual(botoes(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", "Dores", "Abaeté")), ["Dores true", "Divinópolis false", "Abaeté false"]);
   assert.deepEqual(botoes(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", "divinopolis", "divinopolis")), ["Dores false", "Divinópolis true"]);
   assert.doesNotMatch(ctx.htmlCidade("Cidade", {}, "cidade", "cidade", '<img src="x">', null), /<img/);
+});
+
+// ── Docinhos por quantidade ──
+
+const COM_DOCINHOS = {
+  ...CATALOGO,
+  recheios: [{ id: 1, nome: "Brigadeiro", faixa: "normal", infantil: 0, docinho_id: 3 }, { id: 6, nome: "Prestígio", faixa: "normal", infantil: 0, docinho_id: null },
+    { id: 7, nome: "Kids", faixa: "normal", infantil: 1, docinho_id: 7 }],
+  docinhos: [{ id: 3, nome: "Brigadeiro e morangos", quantidades: { 1: 6, 3: 3 } }, { id: 7, nome: "Kids", quantidades: { 1: 3, 5: 1, 6: 2, 7: 2 } }],
+  docinho_unidades: [[1, "Brigadeiro"], [2, "Ninho"], [3, "Morango"], [4, "Ferrero Rocher"], [5, "Tortuguita"], [6, "Bala Fini"], [7, "Marshmallow"]].map(([id, nome]) => ({ id, nome })),
+};
+async function comDocinhos() {
+  const a = ambiente({ "GET catalogo": ok(COM_DOCINHOS) });
+  await a.cad.carregarInicio();
+  a.cad.novo();
+  return Object.assign(a, { ovo: () => limpo(a.e.form.itens[0]) });
+}
+
+test("docinhos: vêm com o recheio, recolhidos, e seguem a troca de recheio", async () => {
+  const a = await comDocinhos();
+  a.cad.mudarItem(1, "tipo_ovo", "Colher");
+  assert.equal(a.ovo().docinhos, undefined);
+  a.cad.mudarRecheio(1, 7);
+  assert.deepEqual(a.ovo().docinhos, { 1: 3, 5: 1, 6: 2, 7: 2 });
+  assert.match(a.html(), /aria-expanded="false">\s*<span><span class="cad-rotulo">Docinhos<\/span>3 Brigadeiro \+ 1 Tortuguita \+ 2 Bala Fini \+ 2 Marshmallow/);
+  assert.doesNotMatch(a.html(), /mudarDocinho/);
+  a.cad.mudarRecheio(1, 1);
+  assert.deepEqual(a.ovo().docinhos, { 1: 6, 3: 3 });
+  a.cad.mudarItem(1, "tipo_ovo", "Trufado");
+  assert.deepEqual(a.ovo().docinhos, {});
+});
+
+test("docinhos: mudança à mão conta, não se perde ao trocar o recheio e volta ao padrão com um toque", async () => {
+  const a = await comDocinhos();
+  a.cad.mudarItem(1, "tipo_ovo", "Colher"); a.cad.mudarRecheio(1, 1);
+  a.cad.mudarDocinho(1, 4, 1); a.cad.mudarDocinho(1, 3, -1);
+  assert.deepEqual(a.ovo().docinhos, { 1: 6, 3: 2, 4: 1 });
+  a.cad.mudarRecheio(1, 7);
+  assert.deepEqual(a.ovo().docinhos, { 1: 6, 3: 2, 4: 1 });
+  assert.match(a.html(), /mudado à mão[\s\S]*aria-label="Mais Ferrero Rocher"[\s\S]*Usar o padrão do recheio/);
+  a.cad.mudarItem(1, "docinhos_manual", false);
+  assert.deepEqual([a.ovo().docinhos, a.ovo().docinhos_manual], [{ 1: 3, 5: 1, 6: 2, 7: 2 }, false]);
+  a.cad.mudarDocinho(1, 2, -1);
+  assert.equal(a.ovo().docinhos[2], undefined, "não passa de zero para baixo");
+  // Desfazer a mudança à mão volta a seguir o recheio.
+  a.cad.mudarDocinho(1, 2, 1); a.cad.mudarDocinho(1, 2, -1);
+  assert.equal(a.ovo().docinhos_manual, false);
+});
+
+test("docinhos: recheio sem padrão abre a seção e exige escolha; no meio a meio vale o primeiro recheio", async () => {
+  const a = await comDocinhos();
+  a.cad.mudarItem(1, "tipo_ovo", "Colher"); a.cad.mudarRecheio(1, 6);
+  assert.match(a.html(), /Escolha as quantidades/);
+  assert.match(a.html(), /mudarDocinho/);
+  await a.cad.salvar();
+  assert.match(a.html(), /data-erro="itens\.0\.docinhos">Informe os docinhos/);
+  a.cad.semDocinhos(1);
+  assert.equal(a.e.campos["itens.0.docinhos"], undefined);
+  assert.deepEqual(a.ovo().docinhos, {});
+  a.cad.mudarItem(1, "docinhos_manual", false);
+  a.cad.mudarItem(1, "meio", true); a.cad.mudarRecheio(1, 6); a.cad.mudarRecheio(1, 1); a.cad.mudarRecheio(1, 7);
+  assert.deepEqual([a.ovo().recheio_id, a.ovo().recheio2_id, a.ovo().docinhos], [1, 7, { 1: 6, 3: 3 }]);
+});
+
+test("docinhos: WhatsApp e resumo trazem as quantidades; ovo antigo continua com o nome do combinado", async () => {
+  const { ctx } = ambiente();
+  const i = { tipo_ovo: "Colher", chocolate_id: 1, casca_id: 1, recheio_id: 1, recheio2_id: null, infantil: 0 };
+  assert.match(ctx.descreverOvo({ ...i, docinho_id: null, docinhos: { 1: 6, 4: 2 } }, COM_DOCINHOS), /docinhos: 6 Brigadeiro \+ 2 Ferrero Rocher$/);
+  assert.doesNotMatch(ctx.descreverOvo({ ...i, docinho_id: null, docinhos: {} }, COM_DOCINHOS), /docinho/);
+  assert.match(ctx.descreverOvo({ ...i, docinho_id: 3, docinhos: null }, COM_DOCINHOS), /docinho Brigadeiro e morangos$/);
 });

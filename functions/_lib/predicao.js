@@ -5,9 +5,16 @@ WITH
 tipos (tipo_ovo) AS (VALUES ('Colher'), ('Trufado')),
 alvo_temporada AS (SELECT MAX(ano) AS ano FROM temporadas),
 ovos AS (
-  SELECT p.temporada, i.id, i.tipo_ovo, i.chocolate_id, i.casca_id, i.recheio_id, i.recheio2_id, i.docinho_id
+  SELECT p.temporada, i.id, i.tipo_ovo, i.chocolate_id, i.casca_id, i.recheio_id, i.recheio2_id, i.docinho_id, i.docinhos
     FROM itens i JOIN pedidos p ON p.id = i.pedido_id
    WHERE p.excluido_em IS NULL),
+-- Docinhos por quantidade: cada composição vendida é uma opção. Se for igual à de um combinado ativo, conta como ele;
+-- senão, ganha um id próprio, bem acima dos ids do catálogo.
+composicoes AS (
+  SELECT c.docinhos, m.id AS combinado, COALESCE(m.id, 1000000 + ROW_NUMBER() OVER (ORDER BY c.docinhos)) AS id
+    FROM (SELECT DISTINCT docinhos FROM ovos WHERE docinhos IS NOT NULL AND docinhos <> '{}') c
+    LEFT JOIN (SELECT MIN(d.id) AS id, q.docinhos FROM v_docinho_quantidades q JOIN docinhos d ON d.id = q.docinho_id
+                WHERE d.ativo = 1 GROUP BY q.docinhos) m ON m.docinhos = c.docinhos),
 -- Uma linha por escolha do ovo. id2 só existe no meio a meio, em ordem fixa: A+B é igual a B+A.
 -- Recheio, chocolate e casca vazios são "não informado" e ficam fora; docinho vazio é "sem docinho".
 escolhas AS (
@@ -17,16 +24,24 @@ escolhas AS (
     FROM ovos WHERE recheio_id IS NOT NULL
   UNION ALL SELECT temporada, tipo_ovo, 'chocolate', chocolate_id, NULL FROM ovos WHERE chocolate_id IS NOT NULL
   UNION ALL SELECT temporada, tipo_ovo, 'casca', casca_id, NULL FROM ovos WHERE casca_id IS NOT NULL
-  UNION ALL SELECT temporada, tipo_ovo, 'docinho', docinho_id, NULL FROM ovos),
+  UNION ALL SELECT temporada, tipo_ovo, 'docinho',
+         CASE WHEN o.docinhos IS NULL THEN o.docinho_id ELSE c.id END, NULL
+    FROM ovos o LEFT JOIN composicoes c ON c.docinhos = o.docinhos),
 opcoes AS (
   SELECT 'recheio' AS alvo, id, ativo FROM recheios
   UNION ALL SELECT 'chocolate', id, ativo FROM chocolates
   UNION ALL SELECT 'casca', id, ativo FROM cascas
-  UNION ALL SELECT 'docinho', id, ativo FROM docinhos),
+  UNION ALL SELECT 'docinho', id, ativo FROM (
+    SELECT id, ativo FROM docinhos UNION ALL SELECT id, 1 FROM composicoes WHERE combinado IS NULL)),
 -- Quanto cada opção gasta num ovo inteiro, por tipo. Mesma conta das views, sem depender de um item.
 regras AS (
   SELECT c.alvo, c.alvo_id, t.tipo_ovo, c.receita_id, c.ingrediente_id, c.quantidade
-    FROM consumo c JOIN tipos t ON c.tipo_ovo IS NULL OR c.tipo_ovo = t.tipo_ovo),
+    FROM consumo c JOIN tipos t ON c.tipo_ovo IS NULL OR c.tipo_ovo = t.tipo_ovo
+  UNION ALL
+  SELECT 'docinho', c.id, t.tipo_ovo, u.receita_id, u.ingrediente_id, j.value * 1.0 / COALESCE(r.rendimento_unidades, 1)
+    FROM composicoes c JOIN json_each(c.docinhos) j JOIN docinho_unidades u ON u.id = CAST(j.key AS INTEGER)
+    LEFT JOIN receitas r ON r.id = u.receita_id CROSS JOIN tipos t
+   WHERE c.combinado IS NULL),
 consumo_opcao AS (
   SELECT alvo, alvo_id, tipo_ovo, 'receita' AS item, receita_id AS id, quantidade
     FROM regras WHERE receita_id IS NOT NULL

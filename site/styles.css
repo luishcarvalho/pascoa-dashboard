@@ -104,7 +104,14 @@ button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
   :is(button, .botao):not(:disabled, [aria-pressed="true"], .principal, .interruptor):hover { background: var(--surface2); border-color: var(--text3); }
   .principal:not(:disabled):hover { filter: brightness(0.93); }
   button:hover .desenho:has(.giro) { rotate: 35deg; }
+  button:hover .papel-entrando { animation: papel-entra 0.7s ease-in-out; }
+  button:hover .papel-saindo { animation: papel-sai 0.7s ease-in-out; }
 }
+/* No toque não há mouse em cima: a tela liga a classe antes de abrir a impressão. */
+.imprimindo .papel-entrando { animation: papel-entra 0.7s ease-in-out; }
+.imprimindo .papel-saindo { animation: papel-sai 0.7s ease-in-out; }
+@keyframes papel-entra { 55% { transform: translateY(7px); } 56% { transform: translateY(-12px); } }
+@keyframes papel-sai { 0%, 20% { transform: translateY(-9px); } 85% { transform: translateY(0); } }
 .desenho { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .desenho:has(.giro) { transition: rotate 0.25s ease-out; }
 

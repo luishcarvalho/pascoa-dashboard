@@ -128,4 +128,7 @@
 .det-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .det-acoes > * { flex: 1 1 calc(50% - 4px); }
 .det-acoes .det-entregue { flex-basis: 100%; }
-p.det-entregue { padding: 12px 0; text-align: center; }
+.det-desfazer { justify-content: space-between; padding-inline: 16px; }
+.det-desfazer > :last-child { color: var(--text2); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+.det-endereco { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.det-endereco p { min-width: 0; padding-top: 8px; overflow-wrap: anywhere; }

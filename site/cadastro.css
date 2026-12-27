@@ -112,6 +112,14 @@
 .cad-com-botao { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .cad-com-botao button { min-width: 72px; }
 .cad-ovo-acoes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin-top: 16px; }
+/* Docinhos do ovo: recolhidos, uma linha com o resumo; abertos, um contador para cada */
+.cad .cad-docinhos-topo { width: 100%; justify-content: space-between; gap: 12px; padding: 10px 14px; text-align: left; font-size: 15px; }
+.cad-docinhos-topo .cad-rotulo { margin-bottom: 2px; }
+.cad-docinhos-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); column-gap: 28px; margin-top: 4px; }
+.cad-docinho { display: grid; grid-template-columns: minmax(0, 1fr) 44px 36px 44px; align-items: center; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--border); color: var(--text2); }
+.cad-docinho.tem { color: var(--text); font-weight: 600; }
+.cad .cad-docinho button { min-height: 44px; padding: 0; font-size: 20px; }
+.cad-docinho output { text-align: center; font-size: 18px; font-variant-numeric: tabular-nums; }
 /* Ação de criar, em cor diferente da de Duplicar */
 .cad-adicionar { background: var(--accent-fraco); border-color: var(--accent); color: color-mix(in srgb, var(--accent) 80%, var(--text)); font-weight: 600; min-height: 48px; }
 .cad-pagamento { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); padding: 6px 0; }

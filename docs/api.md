@@ -39,13 +39,16 @@ Clientes, pedidos, gastos e parâmetros têm `versao`. Quem altera ou exclui man
   "temporada": 2027, "data_pascoa": "2027-03-28",
   "chocolates": [{ "id": 1, "nome": "Blend" }],
   "cascas":     [{ "id": 1, "nome": "Lisa" }],
-  "recheios":   [{ "id": 1, "nome": "Brigadeiro", "faixa": "normal", "infantil": 0 }],
-  "docinhos":   [{ "id": 1, "nome": "Ninho" }],
+  "recheios":   [{ "id": 1, "nome": "Brigadeiro", "faixa": "normal", "infantil": 0, "docinho_id": 3 }],
+  "docinhos":   [{ "id": 3, "nome": "Brigadeiro e morangos", "quantidades": { "1": 6, "3": 3 } }],
+  "docinho_unidades": [{ "id": 1, "nome": "Brigadeiro" }, { "id": 3, "nome": "Morango" }],
   "precos":     [{ "tipo_ovo": "Colher", "faixa": "normal", "preco_centavos": 7000 }],
   "taxa_entrega_centavos": 800, "sinal_percentual": 50
 }
 ```
 `taxa_entrega_centavos` (ou `null`) e `sinal_percentual` são só sugestões para a tela preencher o pedido novo: a API não os aplica sozinha.
+
+`docinho_unidades` é o que se conta dentro do ovo. `docinhos` são os combinados prontos, com a quantidade de cada unidade. O `docinho_id` do recheio aponta o combinado que a tela sugere no ovo de colher; `null` é sem sugestão. A API não aplica a sugestão sozinha.
 
 Essas listas trazem só opções ativas, em ordem de exibição. `inativos` traz, por lista, o `id` e o `nome` das que saíram do catálogo, para mostrar pedidos antigos: `{ "chocolates": [{ "id": 3, "nome": "Preto" }], "cascas": [], "recheios": [...], "docinhos": [...] }`. `precos` pode vir vazio, se a temporada ainda não tem preço.
 
@@ -104,7 +107,7 @@ Objeto **pedido**:
   "taxa_entrega_centavos": 0, "observacao": null,
   "itens": [{
     "id": 1, "tipo_ovo": "Colher", "chocolate_id": 1, "casca_id": null,
-    "recheio_id": 3, "recheio2_id": null, "docinho_id": 2, "infantil": 0,
+    "recheio_id": 3, "recheio2_id": null, "docinho_id": null, "docinhos": { "2": 7 }, "infantil": 0,
     "preco_centavos": 7500, "status": "a_fazer", "observacao": null
   }],
   "pagamentos": [{ "id": 1, "valor_centavos": 3000, "data": "2027-02-15", "metodo": "Pix", "observacao": null, "chave_envio": null }],
@@ -113,6 +116,8 @@ Objeto **pedido**:
 }
 ```
 `numero` é o que as telas mostram: o banco numera os pedidos a partir de 1 em cada temporada, não muda depois e não reaproveita o de um pedido excluído. O `id` só serve para os endereços da API. `cliente` é `null` no histórico anônimo. Os totais vêm da view `v_pedidos_saldo`. A `chave_envio` do pagamento é `null` nos importados e nos criados junto com o pedido.
+
+**Docinhos do ovo:** `docinhos` é a quantidade de cada unidade do catálogo, por id, de 0 a 99; o zero não é gravado e `{}` é sem docinho. Em ovo antigo vem `null`, e vale o combinado de `docinho_id`. Enviar `docinhos` apaga o `docinho_id`. Vale igual em `ovos_prontos`.
 
 ### Pedido incompleto
 O pedido pode ser salvo antes de tudo estar combinado, e completado ou alterado depois. `dia_entrega`, `turno` e `endereco_entrega` aceitam `null`, que a tela mostra como **"a combinar"**.
@@ -178,7 +183,7 @@ Ovos prontos sem dono e a fila de quem quer comprá-los, por ordem de chegada.
   "pessoas": [{ "id": 1, "nome": "Ana Exemplo", "telefone": "37900000001", "quantidade": 2, "observacao": "prefere Ninho",
                 "versao": 1, "criado_em": "2027-03-28T13:00:00.000Z", "passou": 0 }],
   "sairam":  [{ "id": 2, "nome": "José Teste", "...": "...", "motivo": "comprou", "pedido": { "id": 9, "numero": 8 } }],
-  "ovos":    [{ "id": 1, "tipo_ovo": "Colher", "chocolate_id": 1, "casca_id": 1, "recheio_id": 1, "recheio2_id": null, "docinho_id": null,
+  "ovos":    [{ "id": 1, "tipo_ovo": "Colher", "chocolate_id": 1, "casca_id": 1, "recheio_id": 1, "recheio2_id": null, "docinho_id": null, "docinhos": { "1": 6, "3": 3 },
                 "infantil": 0, "preco_centavos": 7500, "observacao": null, "pedido_origem_numero": null }]
 }
 ```
@@ -235,13 +240,13 @@ Só leitura, sem gravar nada. Pedidos excluídos nunca entram. Listas em ordem d
   "recheios":   [{ "tipo_ovo": "Colher", "nome": "Brigadeiro", "quantidade": 0.5 }],
   "chocolates": [{ "tipo_ovo": "Colher", "nome": "Blend", "quantidade": 3 }],
   "cascas":     [{ "nome": "Oreo", "quantidade": 1 }],
-  "docinhos":   [{ "nome": "Kids", "quantidade": 1 }],
+  "docinhos":   [{ "nome": "Brigadeiro", "quantidade": 48 }],
   "receitas":   [{ "nome": "Recheio de Brigadeiro", "categoria": "recheio", "quantidade": 0.58 }],
   "ingredientes": [{ "nome": "Leite Condensado", "unidade": "lata", "quantidade": 1.9 }],
   "regras_assumidas": 2
 }
 ```
-`dias` em ordem de data, com `null` no fim. `status` sempre traz os três, nesta ordem: `a_fazer`, `feito`, `entregue`. `regras_assumidas` conta as linhas de `consumo` usadas pelos ovos do filtro em que a quantidade ou a receita ainda está com `confirmado = 0`. Quantidades não são arredondadas pela API.
+`dias` em ordem de data, com `null` no fim. `status` sempre traz os três, nesta ordem: `a_fazer`, `feito`, `entregue`. `regras_assumidas` conta as linhas de `consumo` usadas pelos ovos do filtro em que a quantidade ou a receita ainda está com `confirmado = 0`. `docinhos` é em unidades, e não em ovos; o combinado antigo conta pelas quantidades atuais dele. As outras quantidades não são arredondadas pela API.
 
 ### `GET /api/financeiro?temporada=`
 ```json

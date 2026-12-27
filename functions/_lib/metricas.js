@@ -62,7 +62,13 @@ export async function calcularMetricas(db, parametros) {
         SELECT o.tipo_ovo, c.nome, COUNT(*) AS quantidade
           FROM ovos o LEFT JOIN chocolates c ON c.id = o.chocolate_id GROUP BY o.tipo_ovo, o.chocolate_id`),
       consulta("SELECT c.nome, COUNT(*) AS quantidade FROM ovos o JOIN cascas c ON c.id = o.casca_id GROUP BY c.id"),
-      consulta("SELECT d.nome, COUNT(*) AS quantidade FROM ovos o JOIN docinhos d ON d.id = o.docinho_id GROUP BY d.id"),
+      // Em unidades: o ovo antigo, com um combinado pronto, conta pelas quantidades de hoje do combinado.
+      consulta(`
+        SELECT u.nome, ROUND(SUM(v.quantidade * COALESCE(r.rendimento_unidades, 1)), 2) AS quantidade
+          FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id AND v.alvo = 'docinho'
+          JOIN docinho_unidades u ON u.receita_id IS v.receita_id AND u.ingrediente_id IS v.ingrediente_id
+          LEFT JOIN receitas r ON r.id = v.receita_id
+         GROUP BY u.id`),
       consulta(`
         SELECT r.nome, r.categoria, SUM(v.quantidade) AS quantidade
           FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id JOIN receitas r ON r.id = v.receita_id
@@ -76,7 +82,10 @@ export async function calcularMetricas(db, parametros) {
         , usados AS MATERIALIZED (
           SELECT DISTINCT v.alvo, v.alvo_id, v.receita_id, v.ingrediente_id, o.tipo_ovo
             FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id)
-        SELECT COUNT(*) AS n FROM consumo c
+        SELECT COUNT(*) + (
+          -- docinho por quantidade não tem regra de consumo; só a receita dele pode estar a conferir
+          SELECT COUNT(DISTINCT r.id) FROM usados u JOIN receitas r ON r.id = u.receita_id
+           WHERE u.alvo = 'docinho' AND u.alvo_id IS NULL AND r.confirmado = 0) AS n FROM consumo c
          WHERE (c.confirmado = 0 OR EXISTS (SELECT 1 FROM receitas r WHERE r.id = c.receita_id AND r.confirmado = 0)) AND EXISTS (
            SELECT 1 FROM usados u
             WHERE u.alvo = c.alvo AND u.alvo_id = c.alvo_id

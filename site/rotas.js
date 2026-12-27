@@ -225,6 +225,23 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
     });
   }
 
+  /** Pelo botão dos detalhes, a qualquer hora. Se foi entregue agora há pouco, cada ovo volta ao que era; senão, a "feito". */
+  async function desfazerEntrega(id) {
+    if (!achar(id) || e.gravando.has(id)) return;
+    await reservar(id, async () => {
+      const { pedido } = await chamar("GET", `pedidos/${id}`);
+      aplicar(pedido);
+      const entregues = pedido.itens.filter(i => i.status === "entregue");
+      if (!entregues.length || !await confirmar(`${pedido.cliente?.nome ?? `Pedido ${pedido.numero}`}\n\nDesfazer a entrega? O pedido volta para as entregas por fazer.`)) return;
+      const antes = e.desfazer?.pedido_id === id ? e.desfazer.itens : [], feitas = [];
+      try { await gravar(entregues.map(i => ({ id: i.id, de: "entregue", para: antes.find(a => a.id === i.id)?.de ?? "feito" })), feitas); }
+      finally {
+        const resto = antes.filter(x => !feitas.some(f => f.id === x.id)); // caiu no meio: o que falta ainda sabe a que voltar
+        if (antes.length) e.desfazer = resto.length ? { ...e.desfazer, itens: resto } : null;
+      }
+    });
+  }
+
   /** `ponto`: { lat, lon } ou null, para tirar do mapa. Devolve a mensagem de erro, ou null se gravou. */
   async function marcarLocal(id, ponto) {
     const x = achar(id);
@@ -259,7 +276,7 @@ function criarEntregas({ aoMudar = () => {}, confirmar = () => true, dia, limite
   }
 
   return {
-    estado: e, carregar, entregar, desfazer, marcarLocal, abrirLink, lerDetalhe,
+    estado: e, carregar, entregar, desfazer, desfazerEntrega, marcarLocal, abrirLink, lerDetalhe,
     escolherTurno(turno) { e.turno = turno; aoMudar(); },
     fecharDesfazer() { e.desfazer = null; aoMudar(); },
   };
@@ -384,7 +401,6 @@ const marcaDaOrigem = origem => L.marker([origem.lat, origem.lon], { icon: icone
 
 function criarMapa(caixa) {
   let mapa, marcas, desenhado, enquadrado;
-  const marcaDe = new Map(); // pedido_id → pin
   return {
     desenhar({ dia, turno, origem, entregas }) {
       const pontos = pontosDoMapa(entregas), chave = JSON.stringify([dia, turno, origem, pontos]);
@@ -400,7 +416,6 @@ function criarMapa(caixa) {
         L.control.zoom({ position: "bottomleft" }).addTo(mapa); // em cima, cobriria o balão no celular
       }
       marcas.clearLayers();
-      marcaDe.clear();
       const marcar = (marca, html) => marca.bindPopup(html, { minWidth: 260, maxWidth: 270, maxHeight: 260 }).addTo(marcas);
       if (origem) marcar(marcaDaOrigem(origem), '<strong class="ent-partida">Ponto de partida</strong>');
       for (const p of pontos) {
@@ -408,7 +423,6 @@ function criarMapa(caixa) {
         const nomes = p.entregas.map(x => x.cliente ?? "Cliente não informado").join(", ");
         const marca = L.marker([p.lat, p.lon], { icon: iconePino(rotulo, p.entregue ? "entregue" : classeDoTurno(p.turno)), title: `${nomes}: ${p.entregue ? "entregue" : plural(ovos, "ovo", "ovos")}` });
         marcar(marca, htmlBalao(p.entregas));
-        for (const x of p.entregas) marcaDe.set(x.pedido_id, marca);
       }
       const todos = [...pontos, ...(origem ? [origem] : [])].map(p => [p.lat, p.lon]);
       // Entrega concluída não mexe no zoom que ela escolheu; dia, turno ou local novo, sim.
@@ -417,13 +431,6 @@ function criarMapa(caixa) {
       else if (!enquadrado) { mapa.setView(CENTRO_PADRAO, 14); enquadrado = area; }
     },
     ajustar() { mapa?.invalidateSize(); },
-    /** Centraliza o pin do pedido e abre o balão. */
-    mostrar(id) {
-      const marca = marcaDe.get(id);
-      if (!marca) return;
-      mapa.setView(marca.getLatLng(), Math.max(mapa.getZoom(), 16), { animate: false });
-      marca.openPopup();
-    },
   };
 }
 
@@ -487,15 +494,11 @@ function iniciar() {
   const acoes = {
     detalhe: d => detalhar(Number(d.id)),
     local: d => { fecharDetalhe(); marcarLocal(Number(d.id)); }, turno: d => ent.escolherTurno(d.turno || null),
-    verNoMapa: d => {
-      fecharDetalhe();
-      (caixa.hidden ? el("ent-topo") : caixa).scrollIntoView({ block: "center" }); // sem mapa, o aviso com "Tentar de novo"
-      mapa.mostrar(Number(d.id));
-    },
     atualizar: () => { if (!e.carregando) ent.carregar(); },
     entrar: () => location.reload(), // o Access mostra o login e volta para cá
     mapa: abrirMapa, desfazer: ent.desfazer, fechar: ent.fecharDesfazer,
     entregar: d => { fecharDetalhe(); ent.entregar(Number(d.id)); },
+    desfazerEntrega: d => { fecharDetalhe(); ent.desfazerEntrega(Number(d.id)); },
   };
   document.addEventListener("click", ev => {
     const b = ev.target.closest("[data-acao]");

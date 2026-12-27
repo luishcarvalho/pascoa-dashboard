@@ -120,6 +120,26 @@ test("entregue: avisa do faltante, grava todos os ovos e desfaz", async () => {
   assert.doesNotMatch(a.html(), /✓ Entregue/);
 });
 
+test("desfazer pelos detalhes: pergunta antes; volta a feito ou, logo depois de entregar, ao que era", async () => {
+  const antigo = [pedido(1, ["entregue", "entregue"])];
+  const a = await aberto(rota([entrega(1, { entregues: 2 })]), antigo);
+  await a.ent.desfazerEntrega(1);
+  assert.match(a.perguntas[0], /Desfazer a entrega/);
+  assert.deepEqual(antigo[0].itens.map(i => i.status), ["feito", "feito"]);
+  assert.doesNotMatch(a.html(), /✓ Entregue/);
+
+  const recente = [pedido(1, ["a_fazer", "entregue"])];
+  const b = await aberto(rota([entrega(1)]), recente);
+  await b.ent.entregar(1);
+  await b.ent.desfazerEntrega(1);
+  assert.deepEqual(recente[0].itens.map(i => i.status), ["a_fazer", "feito"]);
+  assert.equal(b.e.desfazer, null);
+
+  const c = await aberto(rota([entrega(1, { entregues: 1 })]), [pedido(1, ["entregue"])], { confirmar: () => false });
+  await c.ent.desfazerEntrega(1);
+  assert.ok(!c.chamadas.some(n => n.startsWith("PATCH")));
+});
+
 test("recusar o aviso não grava; pago e pronto não pergunta", async () => {
   const a = await aberto(rota([entrega(1)]), [pedido(1, ["feito"])], { confirmar: () => false });
   await a.ent.entregar(1);
@@ -230,17 +250,16 @@ test("detalhes do pedido: tudo escapado, com Entregue e o local", async () => {
 
   const h = a.ctx.htmlDetalhe(a.e.rota.entregas[0], lido, catalogo);
   for (const t of [/2 ovos/, /½ Doce A \+ ½ Doce B/, /infantil/, /A fazer/, /Trufado · Antigo/, /docinho Coco/, /Rua Fictícia 10, Dores/, /R\$\s160,00/, /Falta receber<\/span><span>R\$\s80,00/,
-    /query=-10%2C-20/, /wa\.me\/5537900000001/, /\/cadastro\?pedido=1/]) assert.match(h, t);
+    /<a class="ent-telefone" href="https:\/\/wa\.me\/5537900000001/, /\/cadastro\?pedido=1/]) assert.match(h, t);
   assert.match(h, /Pago · Pix<\/span><span>R\$\s40,00[\s\S]*Pago · &lt;b&gt;<[\s\S]*Pago · tipo não informado<\/span><span>R\$\s20,00/);
   assert.match(a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, pagamentos: [] }, catalogo), /<span>Pago<\/span><span>R\$\s0,00/);
   assert.doesNotMatch(h, /<img|<input/);
-  assert.match(h, /data-acao="verNoMapa" data-id="1"[\s\S]*Corrigir local[\s\S]*data-acao="entregar" data-id="1"/);
+  assert.match(h, /data-acao="local" data-id="1" aria-label="Corrigir local"[\s\S]*data-acao="entregar" data-id="1"/);
+  assert.doesNotMatch(h, /tel:|google\.com\/maps|verNoMapa/);
   const mudou = a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, endereco_entrega: "Rua Nova 5", faltante_centavos: 0 }, catalogo);
-  assert.doesNotMatch(mudou, /-10%2C-20/, "endereço mudou: a posição antiga não vale");
-  assert.match(mudou, /Marcar local/);
-  assert.doesNotMatch(mudou, /verNoMapa/);
+  assert.match(mudou, /aria-label="Marcar local"/, "endereço mudou: a posição antiga não vale");
   assert.match(mudou, /Tudo pago/);
   const pronto = a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, itens: lido.itens.map(i => ({ ...i, status: "entregue" })) }, catalogo);
-  assert.match(pronto, /✓ Entregue/);
+  assert.match(pronto, /data-acao="desfazerEntrega" data-id="1"[\s\S]*✓ Entregue/);
   assert.doesNotMatch(pronto, /data-acao="entregar"/);
 });

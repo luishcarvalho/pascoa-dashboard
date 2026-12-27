@@ -63,7 +63,7 @@ test("ovos extras iguais de uma vez, sem duplicar, e retirada", async () => {
   assert.equal((await extra(env, { quantidade: 3, chave_envio })).status, 200);
   let f = await ler(env);
   assert.equal(f.ovos.length, 3);
-  assert.deepEqual(f.ovos[0], { id: 1, ...OVO, recheio2_id: null, preco_centavos: 7500, observacao: null, pedido_origem_numero: null });
+  assert.deepEqual(f.ovos[0], { id: 1, ...OVO, docinhos: null, recheio2_id: null, preco_centavos: 7500, observacao: null, pedido_origem_numero: null });
   assert.equal((await retirar(env, 2)).status, 204);
   assert.equal((await retirar(env, 2)).status, 404);
   f = await ler(env);
@@ -82,7 +82,7 @@ test("cancelar o pedido leva só os ovos feitos para a pronta entrega", async ()
   assert.equal(f.ovos.length, 1);
   const { id, ...feito } = f.ovos[0];
   assert.deepEqual(feito, {
-    tipo_ovo: "Trufado", chocolate_id: 2, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null, infantil: 0,
+    tipo_ovo: "Trufado", chocolate_id: 2, casca_id: null, recheio_id: 1, recheio2_id: null, docinho_id: null, docinhos: null, infantil: 0,
     preco_centavos: 7500, observacao: null, pedido_origem_numero: 1,
   });
   // O ovo antigo, incompleto, ainda pode ser vendido.

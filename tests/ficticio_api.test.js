@@ -49,7 +49,7 @@ test("dados de teste enchem as telas e escondem o ponto de partida de verdade", 
   for (const x of r.entregas) assert.match(x.endereco_entrega, /^Rua d[oa]s? \p{L}+, \d+$/u);
   assert.ok(r.entregas.some(x => x.lat !== null) && r.entregas.some(x => x.observacao));
   assert.equal((await chamar(env, rotas, "GET", "/api/rotas")).corpo.origem.lat, -10);
-  assert.equal((await ler(pedidos, "/api/pedidos")).pedidos.length, 42);
+  assert.equal((await ler(pedidos, "/api/pedidos")).pedidos.length, 90);
   assert.equal((await ler(fila, "/api/fila")).pessoas.length, 3);
   await ler(metricas, "/api/metricas"); await ler(financeiro, "/api/financeiro");
   assert.equal(new Set((await ler(predicao, "/api/predicao")).entrada.ovos.map(o => o.temporada)).size, 4);
@@ -60,4 +60,13 @@ test("a carga recusa um banco que já tem pedidos", () => {
   const db = criarD1(), antes = total(db);
   assert.throws(() => db.sqlite.exec(SEED), /NOT NULL/);
   assert.equal(total(db), antes);
+});
+
+test("a carga segue as regras de hoje: casca, cidade da lista e docinhos por quantidade", () => {
+  const db = ambiente().DB_FICTICIO.sqlite, contar = onde => db.prepare(`SELECT COUNT(*) AS n FROM itens i JOIN pedidos p ON p.id = i.pedido_id WHERE p.temporada = 2027 AND ${onde}`).get().n;
+  assert.ok(contar("1") > 120);
+  for (const errado of ["i.casca_id IS NULL", "i.docinhos IS NULL", "p.cidade NOT IN ('Dores', 'Divinópolis')", "p.cidade IS NULL", "i.tipo_ovo = 'Trufado' AND i.docinhos <> '{}'", "i.tipo_ovo = 'Colher' AND i.docinhos = '{}'"]) {
+    assert.equal(contar(errado), 0, errado);
+  }
+  assert.ok(contar("i.infantil = 1") && contar("i.recheio2_id IS NOT NULL") && contar("i.docinhos LIKE '%\"4\":1%'"));
 });
