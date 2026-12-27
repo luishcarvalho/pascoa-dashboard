@@ -1,7 +1,8 @@
 // Código comum às rotas de pedidos, pagamentos e itens. Contrato em docs/api.md.
 import { desatualizado, naoEncontrado } from "./http.js";
 import {
-  AGORA, aplicarRegras, centavos, cidade, data, ehObjeto, lerCampos, metodo, numero, obrigatorio, opcao, texto, versao,
+  AGORA, aplicarRegras, centavos, cidade, data, ehObjeto, lerCampos, MAXIMO_LISTA, metodo, numero, obrigatorio, opcao, texto,
+  versao,
 } from "./validacao.js";
 
 // ── Regras dos campos ───────────────────────────────────────────────────────
@@ -42,6 +43,7 @@ export const REGRAS_STATUS = { status: exigida(["a_fazer", "feito", "entregue"])
 export function lerPagamentos(lista, erros) {
   if (lista === undefined || lista === null) return [];
   if (!Array.isArray(lista)) { erros.pagamentos = "Envie uma lista."; return []; }
+  if (lista.length > MAXIMO_LISTA) { erros.pagamentos = `O limite é de ${MAXIMO_LISTA} pagamentos por vez.`; return []; }
   return lista.map((p, i) => {
     if (ehObjeto(p)) return aplicarRegras(p, REGRAS_PAGAMENTO, erros, { prefixo: `pagamentos.${i}.` });
     erros[`pagamentos.${i}`] = "Pagamento inválido.";
@@ -102,6 +104,7 @@ export const comDocinhos = linha => ({ ...linha, docinhos: linha.docinhos === nu
  */
 export function lerItens(lista, erros, opcoes, atuais = null, prontos = null) {
   if (!Array.isArray(lista) || !lista.length) { erros.itens = "Inclua ao menos um item."; return []; }
+  if (lista.length > MAXIMO_LISTA) { erros.itens = `O limite é de ${MAXIMO_LISTA} ovos por pedido.`; return []; }
   const vistos = new Set();
   return lista.map((item, i) => {
     const prefixo = `itens.${i}.`;

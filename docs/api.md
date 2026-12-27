@@ -6,6 +6,7 @@ As telas e a API seguem este documento. Mudou aqui, muda nos dois lados.
 - Tudo em JSON, com nomes em `snake_case`. Dinheiro em centavos (inteiro), datas `AAAA-MM-DD`, momentos em UTC.
 - `temporada` é o ano. Se omitida, vale a mais recente da tabela `temporadas`.
 - Campo opcional vazio é `null`, nunca `""`. Textos são gravados sem espaços nas pontas.
+- Limites: 1.000 caracteres por texto, 50 itens e 50 pagamentos por envio. Acima disso, 400 no campo.
 - Escritas exigem `Content-Type: application/json`, inclusive como proteção contra CSRF. `DELETE` não tem corpo.
 - `criado_por` e `alterado_por` vêm do login; se o corpo trouxer esses campos, são ignorados.
 

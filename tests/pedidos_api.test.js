@@ -595,3 +595,27 @@ test("cidade fora da lista é recusada no pedido e no cliente; o pedido antigo a
   assert.equal(p.status, 200);
   assert.equal(p.corpo.pedido.cidade, "Abaeté");
 });
+
+// ── Limites ─────────────────────────────────────────────────────────────────
+
+test("limites: texto até 1.000 caracteres, 50 itens e 50 pagamentos; acima disso, nada é gravado", async () => {
+  const env = criarEnv(), antes = foto(env);
+  const longo = "a".repeat(1001), pago = { valor_centavos: 100 };
+  const cliente = { nome: longo, endereco: longo, observacao: longo };
+  conferirErro(await criar(env, novo({ cliente_id: undefined, cliente })), ["cliente.nome", "cliente.endereco", "cliente.observacao"]);
+  conferirErro(await criar(env, novo({ observacao: longo, itens: [{ ...COLHER, observacao: longo }] })), ["observacao", "itens.0.observacao"]);
+  conferirErro(await criar(env, novo({ itens: Array(51).fill(COLHER) })), "itens");
+  conferirErro(await criar(env, novo({ pagamentos: Array(51).fill(pago) })), "pagamentos");
+  assert.deepEqual(foto(env), antes);
+
+  const r = await criar(env, novo({
+    observacao: ` ${"a".repeat(1000)} `, itens: Array(50).fill(COLHER), pagamentos: Array(50).fill(pago),
+  }));
+  assert.equal(r.status, 201);
+  const { observacao, itens, pagamentos } = r.corpo.pedido;
+  assert.deepEqual([observacao.length, itens.length, pagamentos.length], [1000, 50, 50]);
+
+  const { id, versao } = r.corpo.pedido;
+  const demais = [...itens.map(i => ({ id: i.id })), COLHER];
+  conferirErro(await alterar(env, id, { versao, itens: demais }), "itens");
+});

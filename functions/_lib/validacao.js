@@ -16,11 +16,18 @@ export const obrigatorio = (regra, mensagem) => valor => {
   return lido;
 };
 
+// Folga grande sobre o uso normal: só barra o que travaria as telas, como uma conversa inteira colada.
+const MAXIMO_TEXTO = 1000;
+/** Itens ou pagamentos em um envio. */
+export const MAXIMO_LISTA = 50;
+
 /** Texto sem espaços nas pontas; vazio vira null. */
 export function texto(valor) {
   if (valor === null) return null;
   if (typeof valor !== "string") throw new CampoInvalido("Envie um texto.");
-  return valor.trim() || null;
+  const lido = valor.trim();
+  if (lido.length > MAXIMO_TEXTO) throw new CampoInvalido(`Texto longo demais: o limite é de ${MAXIMO_TEXTO} caracteres.`);
+  return lido || null;
 }
 
 export const opcao = (valores, mensagem) => valor => {
