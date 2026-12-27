@@ -112,12 +112,14 @@ test("alerta nas abas e título em vermelho só enquanto houver valor provisóri
   const aba = id => a.html().match(new RegExp(`id="b-grupo-${id}".*?</button>`, "s"))[0];
   assert.match(titulo("Recheio de .*?Brigadeiro"), /par-provisorio.*<svg/);
   assert.match(aba("receitas"), /há valores a conferir.*<svg/s);
-  assert.doesNotMatch(aba("valores"), /svg|conferir/);
+  assert.match(aba("valores"), /há valores a conferir.*<svg/s);
+  assert.doesNotMatch(aba("cardapio"), /svg|conferir/);
   a.par.conferir(["receitas.1"]);
   assert.equal(titulo("Recheio de Brigadeiro"), "<h2>Recheio de Brigadeiro</h2>", "conferido, mesmo antes de salvar");
-  a.par.conferir(a.e.dados.receitas.map(r => `receitas.${r.id}`).concat(a.e.dados.consumo.map(c => `consumo.${c.id}`)));
+  a.par.conferir(a.e.dados.receitas.map(r => `receitas.${r.id}`).concat(
+    a.e.dados.consumo.map(c => `consumo.${c.id}`), a.e.dados.precos.map(p => `precos.${p.tipo_ovo}.${p.faixa}`)));
   await a.par.salvar();
-  assert.doesNotMatch(aba("receitas") + aba("ovo") + a.html("receitas") + a.html("ovo"), /há valores a conferir|par-provisorio/);
+  assert.doesNotMatch(aba("receitas") + aba("ovo") + aba("valores") + a.html("receitas") + a.html("ovo") + a.html("valores"), /há valores a conferir|par-provisorio/);
   assert.equal(a.ctx.pendenciasDosParametros(a.e.dados).length, 0);
 });
 
@@ -144,6 +146,26 @@ test("valor provisório: confirmar sem mudar tira o aviso", async () => {
   a.par.conferir([`consumo.${kids.id}`]);
   await a.par.salvar();
   assert.deepEqual(limpo(a.escritas[1].consumo), [{ id: kids.id, quantidade: 3 }]);
+});
+
+test("preços: conferir o cartão vale para os dois ovos; conferido e depois mudado vai uma vez só", async () => {
+  const a = await ambiente(), normais = ["precos.Colher.normal", "precos.Trufado.normal"];
+  const cartao = nome => a.html("valores").match(new RegExp(`<section><div class="par-cabeca"><h2[^>]*>Sabores .*?${nome}.*?</section>`, "s"))[0];
+  assert.match(cartao("normais"), /par-provisorio.*data-valor="precos\.Colher\.normal precos\.Trufado\.normal"/s);
+  assert.match(cartao("premium"), /par-provisorio/);
+
+  a.par.conferir(normais);
+  a.par.digitar("precos.Colher.normal", "77");
+  assert.match(cartao("normais"), /par-conferido/);
+  await a.par.salvar();
+  assert.deepEqual(limpo(a.escritas[0].precos), [
+    { tipo_ovo: "Colher", faixa: "normal", preco_centavos: 7700 }, { tipo_ovo: "Trufado", faixa: "normal", preco_centavos: 8000 }]);
+  assert.equal(a.e.aviso.codigo, "ok");
+  assert.doesNotMatch(cartao("normais"), /par-provisorio|par-conferido|data-acao="conferir"/);
+  assert.match(cartao("premium"), /par-provisorio/, "a outra faixa continua a conferir");
+
+  a.par.digitar("precos.Colher.premium", "85");
+  assert.match(cartao("premium"), /data-acao="conferir"/, "mudar um só não confere o outro");
 });
 
 test("outra pessoa salvou antes: mantém o que ela digitou e aceita salvar de novo", async () => {

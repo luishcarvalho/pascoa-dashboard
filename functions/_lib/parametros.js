@@ -23,7 +23,7 @@ export async function lerParametros(db, temporada) {
   const [[controle], [padroes], precos, ingredientes, receitas, partes, consumo, ...listas] = (await db.batch([
     db.prepare("SELECT versao, alterado_em, pix_chave FROM parametros WHERE id = 1"),
     db.prepare("SELECT taxa_entrega_centavos, sinal_percentual FROM temporadas WHERE ano = ?").bind(ano),
-    db.prepare("SELECT tipo_ovo, faixa, preco_centavos FROM precos WHERE temporada = ? ORDER BY tipo_ovo, faixa").bind(ano),
+    db.prepare("SELECT tipo_ovo, faixa, preco_centavos, confirmado FROM precos WHERE temporada = ? ORDER BY tipo_ovo, faixa").bind(ano),
     db.prepare("SELECT id, nome, unidade FROM ingredientes WHERE ativo = 1 ORDER BY nome"),
     db.prepare("SELECT id, nome, categoria, rendimento_unidades, confirmado FROM receitas ORDER BY id"),
     db.prepare("SELECT receita_id, ingrediente_id, quantidade FROM receita_ingredientes ORDER BY receita_id, ingrediente_id"),
@@ -67,7 +67,7 @@ function lerLista(corpo, nome, chave, erros, ler) {
   return corpo[nome].map(ler);
 }
 
-/** Só o que vier no corpo muda. Receita ou quantidade enviada, mesmo sem mudar, passa a valer como conferida. */
+/** Só o que vier no corpo muda. Preço, receita ou quantidade enviada, mesmo sem mudar, passa a valer como conferida. */
 export async function alterarParametros(db, corpo, email) {
   const { versao: lida } = lerCampos(corpo, { versao });
   const atual = await lerParametros(db, corpo.temporada);
@@ -97,7 +97,7 @@ export async function alterarParametros(db, corpo, email) {
     if (!TIPOS.includes(p.tipo_ovo) || !FAIXAS.includes(p.faixa)) { erros[caminho] = "Não encontrado."; return; }
     const { [caminho]: valor } = aplicarRegras({ [caminho]: p.preco_centavos ?? null }, { [caminho]: obrigatorio(centavos, "Digite o preço.") }, erros);
     if (valor !== undefined) {
-      gravar("INSERT OR REPLACE INTO precos (temporada, tipo_ovo, faixa, preco_centavos) SELECT ?, ?, ?, ? WHERE",
+      gravar("INSERT OR REPLACE INTO precos (temporada, tipo_ovo, faixa, preco_centavos, confirmado) SELECT ?, ?, ?, ?, 1 WHERE",
         atual.temporada, p.tipo_ovo, p.faixa, valor);
     }
   });
