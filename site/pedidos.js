@@ -264,7 +264,7 @@ function htmlOvo(e, p, i) {
   const d = ovoPorExtenso(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
   return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
     <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}</p>
-    <p class="prod-menor">${escapeHtml(d.detalhes)}</p>
+    <p class="prod-menor">${prender(escapeHtml(d.detalhes))}</p>
     ${i.observacao ? `<p class="prod-obs">${escapeHtml(i.observacao)}</p>` : ""}
     <div class="prod-status" role="group" aria-label="Status do ovo${codigo ? ` ${escapeHtml(codigo)}` : ""}" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>
       `<button type="button" id="ovo-${i.id}-${s}" data-acao="status" data-id="${i.id}" data-valor="${s}" aria-pressed="${i.status === s}"${gravando ? ' aria-disabled="true"' : ""}>${nome}</button>`).join("")}</div>
@@ -280,13 +280,13 @@ function htmlPedido(e, p) {
   const falta = p.faltante_centavos > 0;
   return `<article class="prod-pedido">
     <div class="prod-cliente"><a href="/cadastro?pedido=${p.id}">${escapeHtml(p.cliente?.nome ?? "Cliente não informado")}</a>${etiquetaPedido(p.numero)}</div>
-    ${p.modalidade === "entrega" ? `<p class="prod-menor">${escapeHtml(p.endereco_entrega ?? "Endereço a combinar")}</p>` : ""}
+    <p class="prod-menor prod-como"><span class="prod-selo ${p.modalidade === "entrega" ? "entrega" : "retirada"}">${p.modalidade === "entrega" ? "Entrega" : "Retirada"}</span>${p.modalidade === "entrega" ? `<span>${escapeHtml(p.endereco_entrega ?? "Endereço a combinar")}</span>` : ""}</p>
     ${p.observacao ? `<p class="prod-obs">${escapeHtml(p.observacao)}</p>` : ""}
     <ul>${visiveis.map(i => htmlOvo(e, p, i)).join("")}</ul>
     ${escondidos ? `<p class="prod-menor">Mais ${ovos(escondidos)} deste pedido, já ${escondidos === 1 ? "feito ou entregue" : "feitos ou entregues"}.</p>` : ""}
     <div class="prod-rodape">
-      <p>${falta ? `<strong class="prod-falta">Falta ${reais(p.faltante_centavos)}</strong>` : "Pago"}</p>
-      ${p.itens.some(i => i.status !== "entregue") ? `<button type="button" id="entregar-${p.id}" data-acao="entregar" data-id="${p.id}"${ocupado ? ' aria-disabled="true"' : ""}>Entregar pedido todo</button>` : '<p class="prod-entregue">✓ Tudo entregue</p>'}
+      <p>${falta ? `<strong class="prod-falta">Falta ${reais(p.faltante_centavos)}</strong>` : '<span class="pago">Pago</span>'}</p>
+      ${p.itens.some(i => i.status !== "entregue") ? `<button type="button" id="entregar-${p.id}" data-acao="entregar" data-id="${p.id}"${ocupado ? ' aria-disabled="true"' : ""}>Entregar tudo</button>` : '<p class="prod-entregue">✓ Tudo entregue</p>'}
     </div>
   </article>`;
 }
@@ -300,11 +300,8 @@ function htmlLista(e) {
   return agrupar(visiveis).map(c => `<section class="prod-cidade">
     <h2>${escapeHtml(c.nome)} <span class="prod-menor">${plural(c.total, "pedido", "pedidos")}</span></h2>
     ${c.turnos.map(t => `<section class="prod-turno">
-      <h3>${escapeHtml(t.nome)}</h3>
-      ${t.grupos.map(g => `<div class="prod-grupo">
-        <h4><span class="prod-selo ${g.modalidade}">${g.nome}</span> ${plural(g.pedidos.length, "pedido", "pedidos")}</h4>
-        <div class="prod-cartoes">${g.pedidos.map(p => htmlPedido(e, p)).join("")}</div>
-      </div>`).join("")}
+      <h3>${escapeHtml(t.nome)} <span class="prod-menor">${t.grupos.map(g => plural(g.pedidos.length, g.modalidade, `${g.modalidade}s`)).join(" · ")}</span></h3>
+      <div class="prod-cartoes">${t.grupos.flatMap(g => g.pedidos).map(p => htmlPedido(e, p)).join("")}</div>
     </section>`).join("")}
   </section>`).join("");
 }
@@ -316,25 +313,24 @@ function htmlResumo(e) {
   const total = contarStatus(doDia);
   const entregas = doDia.filter(p => p.modalidade === "entrega").length;
   const receber = doDia.reduce((s, p) => s + Math.max(0, p.faltante_centavos), 0);
+  const hora = `${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}`;
   return `<dl class="prod-contas">${STATUS.map(([s, nome]) => `<div data-status="${s}"><dt>${quadradinho(COR_STATUS[s])}${nome}</dt><dd>${total[s]}</dd></div>`).join("")}</dl>
-    <p class="prod-menor">${plural(entregas, "entrega", "entregas")} · ${plural(doDia.length - entregas, "retirada", "retiradas")} · a receber ${reais(receber)}</p>`;
+    <div class="prod-resumo prod-menor"><p>${prender(`${plural(entregas, "entrega", "entregas")} · ${plural(doDia.length - entregas, "retirada", "retiradas")} · a receber ${reais(receber)}`)}</p><p>${hora}</p></div>`;
 }
 
 function htmlTela(e) {
   let html = `<header class="topo">${menu("pedidos")}<h1>Produção</h1>
       ${e.pedidos ? `<button type="button" id="btn-imprimir" class="icone" data-acao="imprimir" aria-label="Imprimir">${icone("imprimir")}</button>` : ""}
       <button type="button" id="btn-atualizar" class="icone" data-acao="atualizar" aria-label="Atualizar"${e.carregando ? ' aria-disabled="true"' : ""}>${icone("atualizar")}</button></header>
-    <main class="corpo com-barra"><div class="prod-topo">`;
+    <main class="corpo com-barra">`;
   if (e.erro) html += htmlErro(e.erro);
-  if (!e.pedidos) return `${html}</div>${e.carregando ? '<p class="prod-vazio" role="status">Carregando…</p>' : ""}</main>`;
+  if (!e.pedidos) return `${html}${e.carregando ? '<p class="prod-vazio" role="status">Carregando…</p>' : ""}</main>`;
 
   const dias = listarDias(e.pedidos);
-  html += `<div class="barra-filtros prod-filtros">
+  html += `<div class="prod-topo">
       ${htmlEscolhaDia({ dias: dias.map(d => ({ dia: d.dia, quantidade: d.ovos })), escolhido: e.dia ?? "sem", unidade: ["ovo", "ovos"] })}
-      <button type="button" id="btn-filtro" data-acao="filtro" aria-pressed="${e.soAFazer}">Só a fazer</button>
-    </div>
-    ${htmlResumo(e)}
-    <p class="prod-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
+      <button type="button" id="btn-filtro" class="interruptor moldura" role="switch" data-acao="filtro" aria-checked="${e.soAFazer}">Só a fazer<i></i></button>
+      ${htmlResumo(e)}
   </div>
   ${htmlLista(e)}</main>`;
   if (e.aviso || e.desfazer) {
@@ -442,6 +438,7 @@ function iniciar() {
     soAFazer: url.get("filtro") === "a_fazer",
   });
   const e = prod.estado;
+  const contar = criarContador(raiz, ".prod-contas dd", dd => dd.parentElement.dataset.status);
   let anterior;
 
   function desenhar() {
@@ -449,7 +446,8 @@ function iniciar() {
     if (html === anterior) return; // redesenhar sem precisar pode engolir um toque
     anterior = html;
     const foco = document.activeElement?.id;
-    raiz.innerHTML = html;
+    redesenhar(raiz, html);
+    contar();
     if (foco) document.getElementById(foco)?.focus({ preventScroll: true });
     // O dia fica no endereço: voltar do cadastro abre no mesmo lugar.
     if (e.dia !== undefined) history.replaceState(history.state, "", `?dia=${e.dia ?? "sem"}${e.soAFazer ? "&filtro=a_fazer" : ""}`);

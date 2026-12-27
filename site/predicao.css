@@ -1,14 +1,21 @@
 /* Tela de predição. A base (con-*) vem de metricas.css. */
-.pre-escolhas { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--sombra); padding: 16px; margin-bottom: var(--vao); }
+.pre-escolhas { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--sombra); padding: 16px; margin-bottom: 8px; }
 .pre-meta { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; gap: 8px; }
 .pre-meta button { font-size: 24px; padding: 0; min-height: 48px; }
 .pre-meta input { font-size: 22px; font-weight: 600; text-align: center; padding: 6px; }
 #nota-meta { margin-top: 6px; }
 #nota-meta:empty { display: none; }
 
+#conteudo[aria-busy="true"]:has(.espera) { opacity: 1; }
+.con-situacao:has(~ main > .espera) { display: none; } /* a espera já diz o que está acontecendo */
+
 .pre-seguranca { border: 0; min-width: 0; }
 #niveis { display: grid; gap: 8px; }
-@media (min-width: 760px) { #niveis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 760px) {
+  #niveis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pre-meta { max-width: 340px; }
+}
+@media (min-width: 1000px) { .pre-escolhas { grid-template-columns: 300px minmax(0, 1fr); gap: 32px; padding: 20px 24px; } }
 .con-filtros .pre-nivel {
   display: flex; align-items: flex-start; gap: 12px; min-height: 48px; margin: 0; padding: 12px; cursor: pointer;
   font-size: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--border2); border-radius: 12px;
@@ -21,5 +28,5 @@
 .pre-confianca summary { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; list-style: none; }
 .pre-confianca summary::-webkit-details-marker { display: none; }
 .pre-confianca summary:hover, .pre-confianca[open] summary { color: var(--text); }
-.pre-info { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 12px; font-weight: 600; line-height: 1; }
+.pre-info { display: inline-flex; flex: none; color: inherit; }
 .pre-confianca p { margin-bottom: 8px; max-width: 75ch; }

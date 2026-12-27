@@ -32,7 +32,7 @@ async function ambiente({ env = criarEnv(), guarda = {}, confirmar = () => true,
 test("os quatro grupos mostram os valores do banco", async () => {
   const a = await ambiente();
   const receitas = a.html("receitas");
-  assert.match(receitas, />Recheio de Brigadeiro<svg.*?<\/h2>.*?<p class="cad-dica">Usada em Brigadeiro, Ferrero Rocher e Kids\./);
+  assert.match(receitas, />Recheio de <span class="par-fim">Brigadeiro<svg.*?<\/h2>.*?<p class="cad-dica">Usada em Brigadeiro, Ferrero Rocher e Kids\./);
   assert.match(receitas, /data-campo="receitas\.1\.rende\.Trufado"[^>]*value="4"/s);
   assert.match(receitas, /data-campo="receitas\.5\.rendimento_unidades"[^>]*value="20"/s);
   assert.match(a.html("ovo"), /Nutella no Ferrero Rocher/);
@@ -110,7 +110,7 @@ test("chave Pix fica em Valores, escapada, e salva só ela", async () => {
 test("alerta nas abas e título em vermelho só enquanto houver valor provisório", async () => {
   const a = await ambiente(), titulo = nome => a.html().match(new RegExp(`<h2[^>]*>${nome}.*?</h2>`))[0];
   const aba = id => a.html().match(new RegExp(`id="b-grupo-${id}".*?</button>`, "s"))[0];
-  assert.match(titulo("Recheio de Brigadeiro"), /par-provisorio.*<svg/);
+  assert.match(titulo("Recheio de .*?Brigadeiro"), /par-provisorio.*<svg/);
   assert.match(aba("receitas"), /há valores a conferir.*<svg/s);
   assert.doesNotMatch(aba("valores"), /svg|conferir/);
   a.par.conferir(["receitas.1"]);

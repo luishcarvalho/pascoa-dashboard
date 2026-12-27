@@ -450,6 +450,9 @@ function htmlResumoDosGastos(todos, lista, filtrando) {
     ${filtrando ? `<small>de ${escapeHtml(reais(total))} na temporada</small>` : ""}</div>`;
 }
 
+const htmlResumoDaTela = e => (e.gastos?.length
+  ? htmlResumoDosGastos(e.gastos, filtrarGastos(e.gastos, e.busca, e.categoria), !!(e.categoria || semAcento(e.busca))) : "");
+
 function htmlListaDeGastos(e) {
   let html = "";
   if (e.erroLista) {
@@ -457,8 +460,7 @@ function htmlListaDeGastos(e) {
   }
   if (!e.gastos) return html + (e.carregando ? '<p class="cad-vazio" role="status">Carregando gastos…</p>' : "");
   const lista = filtrarGastos(e.gastos, e.busca, e.categoria);
-  return html + (e.gastos.length ? htmlResumoDosGastos(e.gastos, lista, !!(e.categoria || semAcento(e.busca))) : "") +
-    (lista.map(htmlCartaoGasto).join("") || `<p class="cad-vazio">${e.gastos.length ? "Nenhum gasto encontrado." : "Nenhum gasto nesta temporada ainda."}</p>`);
+  return html + (lista.map(htmlCartaoGasto).join("") || `<p class="cad-vazio">${e.gastos.length ? "Nenhum gasto encontrado." : "Nenhum gasto nesta temporada ainda."}</p>`);
 }
 
 function htmlTelaLista(e) {
@@ -468,8 +470,9 @@ function htmlTelaLista(e) {
   return `<header class="topo">${menu("gastos")}<h1>Gastos</h1>
       ${htmlBotaoTopo("atualizar", "atualizar", "Atualizar lista")}</header>
     <main class="cad-corpo">${htmlLugarOutraAba(e)}${htmlAvisoGasto(e)}
-      ${f ? `<section><h2>Não salvo: ${escapeHtml(textoOuNull(f.produto) ?? f.categoria ?? "gasto")}</h2><div class="cad-pilha">${htmlBotao("continuar", "Continuar", { classe: "principal" })}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
-      <div class="cad-filtros gas-filtros">${htmlBotao("novo", "+ Novo gasto", { classe: f ? "largo" : "principal" })}
+      <div id="resumo-gastos">${htmlResumoDaTela(e)}</div>
+      ${f ? `<section class="cad-rascunho"><h2>Não salvo: ${escapeHtml(textoOuNull(f.produto) ?? f.categoria ?? "gasto")}</h2><div>${htmlBotao("continuar", "Continuar")}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
+      <div class="cad-filtros gas-filtros">${htmlBotao("novo", "+ Novo gasto", { classe: "principal" })}
       <input type="search" id="busca-gasto" aria-label="Buscar por produto, loja ou observação" placeholder="Buscar produto ou loja" autocomplete="off" value="${escapeHtml(e.busca)}">
       <select id="filtro-categoria" aria-label="Filtrar por categoria">${opcao("", "Todas as categorias")}${CATEGORIAS_GASTO.map(c => opcao(c, c)).join("")}${semCategoria ? opcao(SEM_CATEGORIA, "Sem categoria") : ""}</select></div>
       <div id="lista-gastos">${htmlListaDeGastos(e)}</div></main>`;
@@ -485,22 +488,22 @@ function htmlFormGasto(e) {
   const campo = (nome, rotulo, atributos = "", extra = "") =>
     htmlCampo(rotulo, e.campos, CAMPO_API_GASTO[nome] ?? nome, nome, f[nome], `autocomplete="off" ${atributos}`, extra);
   const opcoes = (nome, valores) => valores.map(v => htmlBotao("escolher", v, { campo: nome, valor: v, marcado: f[nome] === v }));
-  const detalhes = !f.detalhes ? "" : campo("quantidade", "Quantidade", 'inputmode="decimal"') +
+  const detalhes = !f.detalhes ? "" : `<div class="cad-pares">${campo("quantidade", "Quantidade", 'inputmode="decimal"') +
     campo("unitario", "Valor unitário (R$)", 'inputmode="decimal"', `<div class="cad-dica" id="dica-total">${htmlSugestaoTotal(f)}</div>`) +
     campo("volume", "Volume", 'placeholder="Ex.: 395 g"') + campo("parcelas", "Parcelas", 'inputmode="numeric"') +
-    campo("banco", "Banco") + campo("desconto", "Desconto") + campo("observacao", "Observação");
+    campo("banco", "Banco") + campo("desconto", "Desconto")}</div>${campo("observacao", "Observação")}`;
   const corpo = `<section>
       ${htmlGrupo("Categoria", e.campos, "categoria", opcoes("categoria", CATEGORIAS_GASTO))}
-      ${campo("produto", "Produto (opcional)")}
+      <div class="cad-pares">${campo("produto", "Produto (opcional)")}
       ${campo("valor", "Valor total (R$)", 'inputmode="decimal"')}
       ${campo("loja", "Loja (opcional)")}
-      ${htmlGrupo("Método (opcional)", e.campos, "metodo", opcoes("metodo", METODOS))}
       <div class="cad-campo"><span class="cad-rotulo">Data</span>${htmlEscolhaDia({
         id: "data-gasto", escolhido: f.data || undefined, unidade: ["gasto", "gastos"],
         livre: { titulo: "Data do gasto", mes: hojeEmSaoPaulo().slice(0, 7), destaque: [], ate: hojeEmSaoPaulo() },
         atributos: `aria-describedby="${idErro("data")}"`,
-      })}${htmlErro(e.campos, "data")}</div></section>
-    <section><button type="button" class="largo" id="b-alternarDetalhes" data-acao="alternarDetalhes" aria-expanded="${f.detalhes}">Mais detalhes ${f.detalhes ? "▴" : "▾"}</button>${detalhes}</section>
+      })}${htmlErro(e.campos, "data")}</div></div>
+      ${htmlGrupo("Método (opcional)", e.campos, "metodo", opcoes("metodo", METODOS))}
+    <button type="button" class="largo gas-mais" id="b-alternarDetalhes" data-acao="alternarDetalhes" aria-expanded="${f.detalhes}">Mais detalhes<span class="seta">${icone("avancar")}</span></button>${detalhes}</section>
     ${f.id ? htmlBotao("excluir", "Excluir gasto", { classe: "largo perigo" }) : ""}`;
   // Erro da API em campo que não está na tela ainda precisa ser lido.
   const soltos = Object.entries(e.campos).filter(([c]) => !corpo.includes(`data-erro="${escapeHtml(c)}"`));
@@ -524,7 +527,11 @@ function iniciarGastos() {
   let telaAnterior, avisoAnterior;
 
   function desenhar(parte) {
-    if (parte === "lista" && el("lista-gastos")) { el("lista-gastos").innerHTML = htmlListaDeGastos(e); return; }
+    if (parte === "lista" && el("lista-gastos")) {
+      el("resumo-gastos").innerHTML = htmlResumoDaTela(e);
+      el("lista-gastos").innerHTML = htmlListaDeGastos(e);
+      return;
+    }
     if (parte === "aba") return atualizarOutraAba(e);
     if (parte === "campos") {
       // Sem redesenhar, para não fechar o teclado.
@@ -534,8 +541,9 @@ function iniciarGastos() {
       return;
     }
     const foco = document.activeElement?.id;
-    raiz.innerHTML = htmlTelaGastos(e);
+    redesenhar(raiz, htmlTelaGastos(e));
     if (e.tela !== telaAnterior) {
+      if (telaAnterior) deslizar(raiz.querySelector("main"), e.tela === "form" ? 1 : -1);
       telaAnterior = e.tela;
       window.scrollTo(0, 0);
       // O botão voltar do celular leva à lista em vez de sair da página.

@@ -314,7 +314,7 @@ function htmlPessoa(p, ehProxima, e) {
     p.passou ? htmlBotao("voltarVez", "Voltar a vez", { valor: p.id, rotulo: `Voltar a vez de ${p.nome}` }) : "",
   ].filter(Boolean).join("");
   return `<li class="fila-pessoa${ehProxima ? " proxima" : ""}"><div class="fila-nome"><span class="fila-lugar" aria-label="Lugar ${p.lugar}">${p.lugar}</span>
-      <div><strong>${escapeHtml(p.nome)}</strong><span class="fila-situacao ${classe}">${ehProxima ? "Próxima da fila · " : ""}${situacao}</span></div>
+      <div><strong>${escapeHtml(p.nome)}</strong><span class="fila-situacao ${classe}">${ehProxima ? "Próxima da fila\u00a0· " : ""}${situacao}</span></div>
       ${htmlBotao("editarPessoa", "Editar", { valor: p.id, rotulo: `Editar ${p.nome}` })}</div>
     <p class="cad-dica">Quer ${contarOvos(p.quantidade)} · ${escapeHtml(p.telefone ? mostrarTelefone(p.telefone) : "sem telefone")} · entrou ${escapeHtml(dataBr(hojeEmSaoPaulo(entrada)))} às ${escapeHtml(horaCurta(entrada))}</p>
     ${p.observacao ? `<p class="fila-obs">${escapeHtml(p.observacao)}</p>` : ""}
@@ -325,7 +325,7 @@ const origemDoOvo = o => (o.pedido_origem_numero ? `Do pedido ${o.pedido_origem_
 
 function htmlOvos(e) {
   return agruparOvos(e.dados.ovos).map(({ ovo, ids }) => `<li class="fila-ovo"><div>
-      <strong>${ids.length > 1 ? `${ids.length} × ` : ""}${escapeHtml(resumoDoItem(ovo, e.catalogo))}</strong>
+      <strong>${ids.length > 1 ? `${ids.length} × ` : ""}${prender(escapeHtml(resumoDoItem(ovo, e.catalogo)))}</strong>
       <p class="cad-dica">${escapeHtml([reais(ovo.preco_centavos), origemDoOvo(ovo), ovo.observacao].filter(Boolean).join(" · "))}</p></div>
     ${htmlBotao("retirar", ids.length > 1 ? "Retirar 1" : "Retirar", { valor: ids.at(-1), classe: "perigo", rotulo: `Retirar um ovo: ${resumoDoItem(ovo, e.catalogo)}` })}</li>`).join("");
 }
@@ -333,7 +333,7 @@ function htmlOvos(e) {
 function htmlSairam(sairam) {
   if (!sairam.length) return "";
   const motivo = p => (p.pedido ? `<a href="/cadastro?pedido=${Number(p.pedido.id)}">Comprou, pedido ${escapeHtml(p.pedido.numero)}</a>` : p.motivo === "desistiu" ? "Desistiu" : "Comprou, mas o pedido foi cancelado");
-  return `<section class="fila-sairam"><details id="sairam"><summary>Já saíram da fila (${sairam.length})</summary><ul>${sairam.map(p => `<li class="fila-ovo">
+  return `<section class="fila-sairam"><details id="sairam"><summary>Já saíram da fila (${sairam.length})<span class="seta">${icone("avancar")}</span></summary><ul>${sairam.map(p => `<li class="fila-ovo">
     <div><strong>${escapeHtml(p.nome)}</strong><p class="cad-dica">${motivo(p)}</p></div>${htmlBotao("devolver", "Voltar à fila", { valor: p.id, rotulo: `Voltar ${p.nome} à fila` })}</li>`).join("")}</ul></details></section>`;
 }
 
@@ -352,9 +352,9 @@ function htmlTelaDaFila(e) {
       ${todosPassaram ? '<p class="cad-dica" role="status">Todos passaram a vez. Toque em “Voltar a vez” para oferecer de novo.</p>' : ""}
       ${lista.length ? `<ol>${lista.map(p => htmlPessoa(p, p.id === proxima, e)).join("")}</ol>` : '<p class="cad-dica">Ninguém na fila.</p>'}</section>
     ${htmlSairam(sairam)}`;
-  const parteOvos = `<section><div class="fila-titulo"><h2>Ovos prontos</h2>${htmlBotao("novoOvo", "+ Ovo extra", { classe: "cad-adicionar" })}</div>
+  const parteOvos = `<section class="fila-ovos"><div class="fila-titulo"><h2>Ovos prontos</h2>${htmlBotao("novoOvo", "+ Ovo extra", { classe: "cad-adicionar" })}</div>
       ${ovos.length ? `<ul>${htmlOvos(e)}</ul>` : '<p class="cad-dica">Nenhum ovo pronto sem dono. Ovo feito de pedido cancelado entra aqui sozinho.</p>'}</section>`;
-  return `${topo}<main class="cad-corpo estreito"${e.enviando ? " inert" : ""}>${erro}${htmlAvisoDaFila(e.aviso)}
+  return `${topo}<main class="cad-corpo"${e.enviando ? " inert" : ""}>${erro}${htmlAvisoDaFila(e.aviso)}
     <dl class="cad-numeros fila-numeros">${numero("Ovos prontos", ovos.length)}${numero("Na fila", pessoas.length)}${numero("Ovos pedidos", pedidos)}</dl>
     <div class="fila-abas" role="group" aria-label="O que mostrar">${aba("fila", "Fila")}${aba("ovos", "Ovos prontos")}</div>
     ${e.aba === "ovos" ? parteOvos : partePessoas}</main>`;
@@ -371,9 +371,9 @@ function htmlFormDaFila(e) {
   const f = e.form, ovo = e.tela === "ovo";
   const titulo = ovo ? "Novo ovo extra" : f.id ? "Editar pessoa" : "Entrar na fila";
   const corpo = ovo
-    ? `<section>${htmlItem(e, f.itens[0], 0, null, false)}${htmlContador(e, "Quantos ovos iguais a este")}</section>`
-    : `<section>${htmlCampo("Nome", e.campos, "nome", "nome", f.nome, 'autocomplete="off" autocapitalize="words"')}
-      ${htmlCampo("Telefone com DDD (opcional)", e.campos, "telefone", "telefone", f.telefone, `${ATRIBUTOS_TELEFONE} autocomplete="off"`)}
+    ? `<section class="fila-extra">${htmlItem(e, f.itens[0], 0, null, false)}${htmlContador(e, "Quantos ovos iguais a este")}</section>`
+    : `<section><div class="cad-pares">${htmlCampo("Nome", e.campos, "nome", "nome", f.nome, 'autocomplete="off" autocapitalize="words"')}
+      ${htmlCampo("Telefone com DDD (opcional)", e.campos, "telefone", "telefone", f.telefone, `${ATRIBUTOS_TELEFONE} autocomplete="off"`)}</div>
       ${htmlContador(e, "Quantos ovos quer")}
       ${htmlCampo("Observação (opcional)", e.campos, "observacao", "observacao", f.observacao, 'placeholder="Ex.: prefere Ninho"')}</section>
       ${f.id ? htmlBotao("desistir", "Desistiu, tirar da fila", { classe: "largo perigo" }) : ""}`;
@@ -388,7 +388,7 @@ function htmlEscolherOvos(e, link) {
     <main class="cad-corpo estreito"><section><h2>Quais ovos?</h2><p class="cad-dica">Quer ${contarOvos(pessoa.quantidade)}.</p>
       ${pessoa.observacao ? `<p class="fila-obs">${escapeHtml(pessoa.observacao)}</p>` : ""}
       <div class="fila-escolha">${e.dados.ovos.map(o => `<button type="button" class="cad-cartao" id="ovo-${Number(o.id)}" data-acao="marcarOvo" data-valor="${Number(o.id)}" aria-pressed="${escolhidos.includes(o.id)}">
-        <strong>${escapeHtml(resumoDoItem(o, e.catalogo))}</strong><span class="menor">${escapeHtml([reais(o.preco_centavos), origemDoOvo(o), o.observacao].filter(Boolean).join(" · "))}</span></button>`).join("")}</div></section></main>
+        <strong>${prender(escapeHtml(resumoDoItem(o, e.catalogo)))}</strong><span class="menor">${escapeHtml([reais(o.preco_centavos), origemDoOvo(o), o.observacao].filter(Boolean).join(" · "))}</span></button>`).join("")}</div></section></main>
     <footer class="cad-rodape">${link ? `<a class="botao principal largo" id="abrir-pedido" href="${escapeHtml(link)}">Abrir pedido com ${contarOvos(n)}</a>`
       : '<button type="button" class="principal" disabled>Escolha os ovos</button>'}</footer>`;
 }
@@ -418,9 +418,10 @@ function iniciarFila() {
     if (html === htmlAnterior) return; // redesenhar sem precisar pode engolir um toque
     htmlAnterior = html;
     const foco = document.activeElement?.id, aberto = el("sairam")?.open;
-    raiz.innerHTML = html;
+    redesenhar(raiz, html);
     if (aberto && el("sairam")) el("sairam").open = true;
     if (e.tela !== telaAnterior) {
+      deslizar(raiz.querySelector("main"), e.tela === "lista" ? -1 : 1);
       telaAnterior = e.tela;
       window.scrollTo(0, 0);
       // O botão voltar do celular leva à fila em vez de sair da página.

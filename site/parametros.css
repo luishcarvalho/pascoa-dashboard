@@ -18,11 +18,17 @@ html:has(.par-abas) { scroll-padding-top: calc(var(--topo) + env(safe-area-inset
 }
 @media (max-width: 379px) { .par-abas { gap: 4px; } .par-abas button { font-size: 13px; } }
 @media (max-width: 349px) { .par-abas .desenho { position: absolute; top: 2px; right: 2px; width: 13px; height: 13px; } } /* não cabe ao lado */
-.par-titulo { margin: 20px 0 10px; font-size: 17px; }
+.par-titulo { margin: 20px 0 10px; font-size: 18px; }
+.par-cartoes + .cad-dica { margin-top: var(--vao); }
 .par-abas + .par-titulo { margin-top: 4px; }
 .par-intro { margin: 0 0 var(--vao); }
 .par-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--vao); align-items: start; }
 .cad .par-cartoes section { margin: 0; }
+/* Valores: a lista de sabores, mais alta, fica sozinha na segunda coluna */
+@media (min-width: 860px) {
+  .par-valores { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto 1fr; }
+  .par-valores > :nth-child(3) { grid-column: 2; grid-row: 1 / 5; }
+}
 .cad .par-cartoes h2 { margin-bottom: 0; }
 .cad .par-cartoes .par-provisorio { color: var(--red); }
 .cad .par-cartoes .cad-dica { margin-top: 2px; }
@@ -39,6 +45,10 @@ html:has(.par-abas) { scroll-padding-top: calc(var(--topo) + env(safe-area-inset
 .par-linhas .par-numero:not(.reais) > input + span { width: 20px; }
 .par-linhas li:has(.par-tirar) .par-numero > input + span { width: 58px; }
 .par-numero.reais input { width: 92px; }
+/* O % fica dentro do campo, que assim se alinha com os de R$ */
+.par-numero:has(> [data-unidade="%"]) { position: relative; }
+.par-numero:has(> [data-unidade="%"]) input { width: 92px; }
+.par-numero > [data-unidade="%"] { position: absolute; right: 0; }
 .par-texto { width: 100%; margin-top: 10px; }
 .icone.par-tirar { width: 44px; margin: 0 -10px 0 -8px; border-color: transparent; background: transparent; color: var(--text3); }
 .par-tirar .desenho { width: 18px; height: 18px; }
@@ -55,20 +65,30 @@ html:has(.par-abas) { scroll-padding-top: calc(var(--topo) + env(safe-area-inset
   .par-rende .par-numero { gap: 5px; }
   .par-rende .par-numero input { width: 48px; padding-inline: 4px; }
 }
+@media (max-width: 349px) {
+  .par-numero input { width: 54px; }
+  .par-nome { font-size: 14px; }
+  .par-rende { padding-inline: 8px; }
+  .par-rende .par-numero input { width: 40px; }
+}
 
 .par-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .par-cabeca h2 { flex: 1; min-width: 0; }
 .par-cabeca h2 .desenho { width: 17px; height: 17px; margin-left: 6px; vertical-align: -2px; }
+.par-fim { white-space: nowrap; } /* o alerta não fica sozinho na linha de baixo */
 .par-cabeca button { flex: none; padding-inline: 14px; }
 .par-conferido { flex: none; line-height: 44px; font-size: 14px; font-weight: 500; color: var(--green); }
-.par-faixas { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.par-faixas { display: inline-grid; grid-template-columns: repeat(2, 86px); gap: 6px; }
 .par-faixas button { padding-inline: 10px; font-size: 14px; }
-.par-chave { flex: 1; flex-direction: row-reverse; justify-content: space-between; padding: 0; font-weight: 400; text-align: left; }
+@media (max-width: 349px) { .par-faixas { grid-template-columns: repeat(2, 76px); } }
+.par-chave { flex: 1; flex-direction: row-reverse; justify-content: space-between; padding: 0; border: 0; font-weight: 400; text-align: left; }
 
 .par-pe-lugar { position: sticky; bottom: 0; z-index: 10; }
 .par-pe.cad-rodape { position: static; padding-inline: max(var(--lado), calc((100% - var(--largura)) / 2)); }
 .par-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .par-acoes > span { flex: 1; font-size: 14px; line-height: 1.25; color: var(--text2); }
+.par-acoes button { min-height: 48px; }
 .par-acoes .principal { width: auto; min-width: 104px; }
+@media (max-width: 349px) { .par-acoes { flex-wrap: wrap; } .par-acoes > span { flex-basis: 100%; } .par-acoes button { flex: 1; } }
 .cad-rodape .cad-aviso.par-ok { border-color: var(--green); color: var(--green); background: transparent; }
 .par-pe .cad-aviso:last-child { margin-bottom: 0; }

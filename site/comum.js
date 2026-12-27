@@ -81,10 +81,13 @@ function ovoPorExtenso(i, catalogo) {
     detalhes: [
       i.chocolate_id ? `chocolate ${nome("chocolates", i.chocolate_id)}` : "chocolate não informado",
       i.casca_id && `casca ${nome("cascas", i.casca_id)}`,
-      textoDocinhos(catalogo, i) ? `${i.docinhos ? "docinhos" : "docinho"} ${textoDocinhos(catalogo, i)}` : "sem docinho",
+      textoDocinhos(catalogo, i) ? `${i.docinhos ? "docinhos" : "docinho"}: ${textoDocinhos(catalogo, i).replace(/(\d) /g, "$1\u00a0")}` : "sem docinho",
     ].filter(Boolean).join(" · "),
   };
 }
+
+/** Só para mostrar: o "·" não começa linha e a quantidade não se separa do nome ("4 Ninho"). */
+const prender = texto => texto.replace(/ · /g, "\u00a0· ").replace(/(\d) (?=\p{Lu}|ovo)/gu, "$1\u00a0");
 
 /** Etiqueta com o número do pedido, igual em todas as telas. */
 const etiquetaPedido = numero => (numero ? `<span class="numero-pedido" title="Pedido ${escapeHtml(numero)}">${escapeHtml(numero)}</span>` : "");
@@ -113,14 +116,15 @@ const DESENHOS = {
   fechar: '<path d="M6 6l12 12M18 6L6 18"/>',
   voltar: '<path d="M15 5l-7 7 7 7"/>',
   atualizar: '<path class="giro" d="M19.7 15.6A8.5 8.5 0 1 1 12 3.5c2.4 0 4.6.95 6.3 2.6L20.5 8.3M20.5 3.5v4.8h-4.8"/>',
-  // O papel entra por cima e sai impresso por baixo; os recortes escondem o que ainda está dentro da impressora.
+  // O papel entra por cima e sai impresso por baixo. Enquanto ele não sai, papel-fundo fecha a base da impressora; os recortes escondem o que ainda está dentro da impressora.
   imprimir: '<clipPath id="papel-entra"><path d="M0-2h24V9H0z"/></clipPath><clipPath id="papel-sai"><path d="M0 14h24v12H0z"/></clipPath>' +
-    '<g clip-path="url(#papel-entra)"><path class="papel-entrando" d="M7 12V3h10v9"/></g><path d="M7 17H4v-8h16v8h-3M7 14h10"/>' +
+    '<g clip-path="url(#papel-entra)"><path class="papel-entrando" d="M7 12V3h10v9z"/></g><path d="M7 17H4v-8h16v8h-3M7 14h10"/><path class="papel-fundo" d="M7 17h10"/>' +
     '<g clip-path="url(#papel-sai)"><path class="papel-saindo" d="M7 12v9h10v-9"/></g>',
   calendario: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
-  feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
+  feito: '<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path class="traco" pathLength="1" d="M7.2 12.4l3.2 3.2 6.4-6.8"/>',
   lapis: '<path d="M4 20l1-4.5L16 4.5l3.5 3.5-11 11zM13.5 7l3.5 3.5"/>',
   avancar: '<path d="M9 5l7 7-7 7"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>',
   local: '<path d="M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   ficticio: '<path d="M9.5 3h5M10.5 3v6.2L5 18.6A1.6 1.6 0 0 0 6.4 21h11.2a1.6 1.6 0 0 0 1.4-2.4L13.5 9.2V3"/><path d="M7.6 14.5h8.8"/>', // frasco de laboratório
   alerta: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4a2 2 0 0 1 3.4 0l8 13.9a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM10.9 8.6v6h2.2v-6zM10.9 16.2v2.2h2.2v-2.2z"/>',
@@ -212,7 +216,7 @@ function htmlRosca(partes, centro, rotuloCentro, texto) {
 function htmlColunas(itens) {
   const maior = Math.max(...itens.map(i => i.valor), 1);
   return `<ul class="colunas">${itens.map(i => `<li${i.destaque ? ' class="destaque"' : ""}><div><strong>${escapeHtml(i.valor.toLocaleString("pt-BR"))}</strong>
-    <i style="--parte:${(i.valor / maior).toFixed(3)}"></i></div><span>${escapeHtml(i.nome)}</span></li>`).join("")}</ul>`;
+    <i style="--parte:${(i.valor / maior).toFixed(3)}"></i></div><span>${escapeHtml(i.nome).replace(/^(\S{3}) (?=\d)/, "$1<br>")}</span></li>`).join("")}</ul>`;
 }
 
 /** Barra deitada, dividida em partes [{ nome, valor, cor }]; `maior` é o valor que ocupa a largura toda. */
@@ -379,8 +383,17 @@ function abrirCalendario(botao) {
   caixa.setAttribute("aria-label", dados.livre?.titulo ?? "Escolher o dia");
   caixa.innerHTML = htmlCalendario(dados, mesInicial(dados, hoje), hoje);
   const posicionar = () => {
-    const b = (document.getElementById(botao.id) ?? botao).getBoundingClientRect(), margem = 8;
-    caixa.style.left = `${Math.max(margem, Math.min(b.left, document.documentElement.clientWidth - caixa.offsetWidth - margem))}px`;
+    const alvo = document.getElementById(botao.id) ?? botao, b = alvo.getBoundingClientRect(), margem = 8;
+    const janela = document.documentElement.clientWidth, area = alvo.closest(".corpo, .cad-corpo, .cad");
+    if (janela < 600) { // no celular, a largura dos cartões
+      caixa.style.width = `${janela - 32}px`;
+      caixa.style.left = "16px";
+    } else { // a largura do botão, se for parecida. Não passa da borda do conteúdo: aí se alinha pela direita do botão
+      const largura = b.width >= 300 && b.width <= 400 ? b.width : 360;
+      const fim = area ? area.getBoundingClientRect().right - parseFloat(getComputedStyle(area).paddingRight) : janela - margem;
+      caixa.style.width = `${largura}px`;
+      caixa.style.left = `${Math.max(margem, b.left + largura > fim + 1 ? b.right - largura : b.left)}px`;
+    }
     caixa.style.top = `${Math.max(margem, Math.min(b.bottom + 6, window.innerHeight - caixa.offsetHeight - margem))}px`;
   };
   caixa.addEventListener("click", ev => {
@@ -438,6 +451,85 @@ function perguntar(texto) {
     caixa.showModal();
   });
 }
+
+// ── MOVIMENTO: curto, e só quando algo muda. Desligado com "reduzir movimento" no aparelho. ──
+
+const podeMover = () => typeof Element !== "undefined" && "animate" in Element.prototype && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const FREADA = "cubic-bezier(0.2, 0.7, 0.2, 1)"; // rápido no começo, manso no fim
+
+/** A tela nova entra pela direita (sentido 1) ou, ao voltar, pela esquerda (-1). */
+function deslizar(el, sentido) {
+  if (!el || !sentido || !podeMover()) return;
+  el.animate([{ opacity: 0, transform: `translateX(${sentido * 48}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: FREADA });
+}
+
+/**
+ * Troca o HTML e mostra o que mudou: a parte que abriu ou fechou estica ou encolhe, e a chave desliza.
+ * Vale para botões com id e aria-expanded, ou role="switch"; o que abre fica no mesmo elemento que o botão.
+ */
+function redesenhar(raiz, html) {
+  if (!podeMover()) { raiz.innerHTML = html; return; }
+  const estado = b => b.getAttribute("aria-expanded") ?? b.getAttribute("aria-checked");
+  const antes = [...raiz.querySelectorAll('[id][aria-expanded], [id][role="switch"]')].map(b => [b.id, estado(b), b.parentElement.offsetHeight]);
+  raiz.innerHTML = html;
+  for (const [id, valor, altura] of antes) {
+    const b = document.getElementById(id);
+    if (!b || estado(b) === valor) continue;
+    if (b.getAttribute("role") === "switch") {
+      const novo = estado(b);
+      b.setAttribute("aria-checked", valor);
+      b.querySelector("i")?.offsetWidth; // o navegador precisa ver o estado antigo para haver transição
+      getComputedStyle(b.querySelector("i"), "::before").transform;
+      b.setAttribute("aria-checked", novo);
+      continue;
+    }
+    const caixa = b.parentElement;
+    caixa.animate([{ height: `${altura}px`, overflow: "clip" }, { height: `${caixa.offsetHeight}px`, overflow: "clip" }], { duration: 260, easing: FREADA });
+    b.querySelector(".seta .desenho")?.animate([{ rotate: valor === "true" ? "-90deg" : "90deg" }, {}], { duration: 200, easing: "ease-out" });
+    if (valor === "true") continue;
+    for (let parte = b.nextElementSibling; parte; parte = parte.nextElementSibling) parte.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
+  }
+}
+
+/**
+ * Números que contam do valor antigo ao novo. Chamar a função devolvida depois de cada redesenho: ela acha os
+ * números de novo e segue de onde estava, porque a tela pode ser redesenhada no meio. `chave` identifica cada um.
+ */
+function criarContador(raiz, seletor, chave) {
+  const DURACAO_MS = 450, itens = new Map(); // chave → { de, alvo, atual, inicio }
+  let quadro = 0;
+  const cada = fazer => { for (const el of raiz.querySelectorAll(seletor)) fazer(el, itens.get(chave(el))); };
+  function mostrar(el, item) {
+    el.textContent = Math.round(item.atual);
+    // Um pulso leve: de 5 para 4 quase não há o que contar.
+    el.style.transform = item.t < 1 ? `scale(${1 + 0.22 * Math.sin(Math.PI * item.t)})` : "";
+  }
+  function passo(agora) {
+    let falta = false;
+    for (const item of itens.values()) {
+      if (item.t >= 1) continue;
+      item.inicio ??= agora;
+      item.t = Math.min((agora - item.inicio) / DURACAO_MS, 1);
+      item.atual = item.alvo + (item.de - item.alvo) * (1 - item.t) ** 3;
+      falta ||= item.t < 1;
+    }
+    cada((el, item) => { if (item) mostrar(el, item); });
+    quadro = falta ? requestAnimationFrame(passo) : 0;
+  }
+  return () => {
+    if (!podeMover()) return;
+    cada((el, item) => {
+      const alvo = Number(el.textContent);
+      if (!item) { itens.set(chave(el), { de: alvo, alvo, atual: alvo, t: 1 }); return; }
+      if (item.alvo !== alvo) Object.assign(item, { de: item.atual, alvo, inicio: null, t: 0 });
+      if (item.t < 1) { mostrar(el, item); quadro ||= requestAnimationFrame(passo); }
+    });
+  };
+}
+
+/** Espera com o ovo no meio de um anel que gira, no centro da tela. */
+const htmlEspera = (titulo, texto = "") => `<div class="espera" role="status"><div class="espera-anel">${desenho(TELAS[0][1].find(([tela]) => tela === "pedidos")[2])}</div>
+  <strong>${escapeHtml(titulo)}</strong>${texto && `<p>${escapeHtml(texto)}</p>`}</div>`;
 
 /**
  * Dá uma volta na seta de Atualizar e continua enquanto a tela carrega. O ângulo é posto a cada quadro no botão

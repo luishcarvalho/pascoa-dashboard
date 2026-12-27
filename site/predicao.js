@@ -6,9 +6,9 @@
 
 // Chance de faltar vale para cada ingrediente sozinho, se a meta se confirmar.
 const NIVEIS = [
-  { id: "p75", nome: "Normal", chance: "1 em 4", sobra: "sobra menos" },
-  { id: "p90", nome: "Com folga", chance: "1 em 10", sobra: "sobra um pouco mais" },
-  { id: "p95", nome: "Com muita folga", chance: "1 em 20", sobra: "sobra mais" },
+  { id: "p75", nome: "Normal", chance: "1\u00a0em\u00a04", sobra: "sobra menos" },
+  { id: "p90", nome: "Com folga", chance: "1\u00a0em\u00a010", sobra: "sobra um pouco mais" },
+  { id: "p95", nome: "Com muita folga", chance: "1\u00a0em\u00a020", sobra: "sobra mais" },
 ];
 const PLURAL = { lata: "latas", caixa: "caixas", pacote: "pacotes", colher: "colheres" };
 const LIMITE_MS = 20000;
@@ -54,7 +54,7 @@ function htmlLista(linhas) {
 function htmlConfianca(dados) {
   const testes = dados.backtest.filter(t => t.peso_ano === dados.peso_ano);
   const anos = dados.historico.map(h => `${h.temporada} (${ovos(h.ovos)})`).join(", ");
-  return `<details class="pre-confianca"><summary><span class="pre-info" aria-hidden="true">i</span>Como esta conta é feita</summary>
+  return `<details class="pre-confianca"><summary><span class="pre-info">${icone("info")}</span>Como esta conta é feita</summary>
     <p>É uma estimativa. Ela supõe que os próximos clientes vão escolher de um jeito parecido com os ${dados.vendidos ? "desta temporada e os " : ""}dos anos anteriores${anos ? `: ${escapeHtml(anos)}` : ""}.</p>
     ${testes.map(t => `<p>Teste: prevendo ${escapeHtml(t.temporada)} só com os anos anteriores, a compra teria bastado para
       ${NIVEIS.map(n => `${Math.round(t.cobertura[n.id] * t.itens)} de ${escapeHtml(t.itens)} itens em “${n.nome}”`).join(", ")}.</p>`).join("")
@@ -122,21 +122,25 @@ function iniciar() {
 
   async function carregar() {
     const esta = ++ultima;
-    el("situacao").textContent = "Carregando…";
+    // Na primeira vez não há nada na tela: a espera ocupa o centro. Depois, o resultado anterior continua à vista.
+    const esperar = (titulo, texto) => { if (dados) el("situacao").textContent = titulo; else el("conteudo").innerHTML = htmlEspera(titulo, texto); };
+    el("escolhas").hidden = !dados;
+    el("avisos").innerHTML = "";
+    esperar("Buscando os pedidos…");
     el("conteudo").setAttribute("aria-busy", "true");
     try {
       const { entrada } = await apiComPrazo(LIMITE_MS, "GET", "predicao");
       if (esta !== ultima) return;
       const texto = JSON.stringify(entrada);
       if (texto !== calculada) {
-        el("situacao").textContent = "Calculando… pode levar alguns segundos.";
+        esperar("Calculando…", "Simulando milhares de vendas para saber quanto comprar. Pode levar alguns segundos.");
         const resultado = entrada.ovos.length ? await calcular(entrada) : null;
         if (esta !== ultima) return;
         dados = resultado;
         calculada = texto;
       }
       el("escolhas").hidden = !dados;
-      situacao = `Conferido às ${horaCurta()}`;
+      situacao = `Atualizado às ${horaCurta()}`;
       el("situacao").textContent = situacao;
       el("avisos").innerHTML = "";
       if (dados) {

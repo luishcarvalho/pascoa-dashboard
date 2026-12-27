@@ -295,11 +295,11 @@ function htmlResumo(x, noCartao = false) {
   const endereco = [x.endereco_entrega ?? "Endereço a combinar", x.cidade].filter(Boolean).join(", ");
   const ovos = plural(x.ovos - (entregue(x) ? 0 : x.entregues), "ovo", "ovos");
   const bolinha = noCartao ? `<span class="ent-numero ${entregue(x) ? "entregue" : classeDoTurno(x.turno)}" role="img" aria-label="${entregue(x) ? "Entregue" : ovos}" title="${ovos}">${entregue(x) ? "✓" : ovosPorEntregar([x])}</span>` : "";
-  const linha = [(!noCartao || entregue(x)) && ovos, escapeHtml(x.turno ?? "Turno a combinar"),
+  const linha = [(!noCartao || entregue(x)) && ovos, !noCartao && escapeHtml(x.turno ?? "Turno a combinar"),
     entregue(x) ? '<span class="ent-ok">✓ Entregue</span>' : x.entregues && plural(x.entregues, "já entregue", "já entregues")].filter(Boolean).join(" · ");
   return `<span class="ent-balao-topo">${bolinha}<strong>${escapeHtml(x.cliente ?? "Cliente não informado")}</strong>${etiquetaPedido(x.numero)}</span>
       <span>${escapeHtml(endereco)}</span>
-      <span class="ent-balao-ovos">${linha}</span>
+      <span class="ent-balao-ovos">${prender(linha)}</span>
       <span class="ent-balao-pe">${x.faltante_centavos > 0 ? `<span class="ent-falta">Falta ${reais(x.faltante_centavos)}</span>` : '<span class="ent-ok">Pago</span>'}
         <span class="ent-balao-abrir"><span>Detalhes</span>${icone("avancar")}</span></span>`;
 }
@@ -337,11 +337,11 @@ function htmlTopo(e) {
   const faltam = entregas.filter(x => !entregue(x)).length;
   const receber = entregas.reduce((s, x) => s + Math.max(0, x.faltante_centavos), 0);
   const semPonto = entregas.filter(x => !temPonto(x)).length;
-  html += `<div class="barra-filtros ent-filtros">${htmlEscolhaDia({ dias: e.rota.dias.map(d => ({ dia: d.dia, quantidade: d.entregas })), escolhido: dia ?? "sem", unidade: ["entrega", "entregas"] })}</div>
+  html += `<div class="ent-cabeca">${htmlEscolhaDia({ dias: e.rota.dias.map(d => ({ dia: d.dia, quantidade: d.entregas })), escolhido: dia ?? "sem", unidade: ["entrega", "entregas"] })}
     ${htmlTurnos(e)}
-    <p><strong>${faltam ? `${plural(faltam, "entrega", "entregas")} por fazer, ${plural(ovosPorEntregar(entregas), "ovo", "ovos")}` : "Nenhuma entrega por fazer"}</strong> · a receber ${reais(receber)}</p>
+    <div class="ent-resumo"><p><strong>${faltam ? `${plural(faltam, "entrega", "entregas")} por fazer, ${plural(ovosPorEntregar(entregas), "ovo", "ovos")}` : "Nenhuma entrega por fazer"}</strong> · a receber ${reais(receber)}</p>
     <p class="ent-menor">${e.carregando ? "Atualizando…" : `${e.erro ? "Mostrando os dados de" : "Atualizado às"} ${e.atualizado.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}</p>
-    ${semPonto ? `<p class="ent-sem-local">${plural(semPonto, "entrega", "entregas")} sem local no mapa.</p>` : ""}`;
+    ${semPonto ? `<p class="ent-sem-local">${plural(semPonto, "entrega", "entregas")} sem local no mapa.</p>` : ""}</div></div>`;
   if (e.mapa.erro) html += `<div class="ent-aviso" role="status"><p>${escapeHtml(e.mapa.erro)}</p><button type="button" id="btn-mapa" data-acao="mapa">Tentar de novo</button></div>`;
   return html;
 }

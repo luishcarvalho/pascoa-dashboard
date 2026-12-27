@@ -165,7 +165,7 @@ test("status mudou no meio da entrega: não sobrescreve, relê e avisa", async (
   assert.deepEqual(dados[0].itens.map(i => i.status), ["entregue", "a_fazer"]);
   assert.equal(a.chamadas.at(-1), "GET pedidos/1");
   assert.match(a.html(), /O status já tinha mudado/);
-  assert.match(a.html(), /aria-label="1 ovo"[^>]*>1<[\s\S]*Tarde · 1 já entregue/);
+  assert.match(a.html(), /aria-label="1 ovo"[^>]*>1<[\s\S]*"ent-balao-ovos">1 já entregue/);
 });
 
 test("queda no meio não mostra como entregue", async () => {
@@ -173,7 +173,7 @@ test("queda no meio não mostra como entregue", async () => {
   await a.ent.entregar(1);
   const html = a.html();
   assert.doesNotMatch(html, /✓ Entregue/);
-  assert.match(html, /Tarde · 1 já entregue/);
+  assert.match(html, /"ent-balao-ovos">1 já entregue/);
   assert.match(html, /Sem confirmação\. Tente de novo/);
   assert.match(html, /entregue \(1 de 2 ovos\)/);
 });
@@ -228,7 +228,7 @@ test("pin do mapa: número escapado, casinha só na origem", () => {
 test("balão do pin: nome, ovos e endereço, escapados; valor só quando falta receber", () => {
   const { ctx } = ambiente();
   const h = ctx.htmlBalao([entrega(1, { numero: 87, cliente: "<b>Ana", endereco_entrega: "Rua <i>1" }), entrega(2, { faltante_centavos: 0, ovos: 1, entregues: 1 })]);
-  assert.match(h, /&lt;b&gt;Ana[\s\S]*>87<[\s\S]*Rua &lt;i&gt;1, Dores[\s\S]*2 ovos · Tarde[\s\S]*Falta R\$\s45,00[\s\S]*1 ovo · Tarde[\s\S]*✓ Entregue[\s\S]*Pago/);
+  assert.match(h, /&lt;b&gt;Ana[\s\S]*>87<[\s\S]*Rua &lt;i&gt;1, Dores[\s\S]*2\sovos\s· Tarde[\s\S]*Falta R\$\s45,00[\s\S]*1\sovo\s· Tarde[\s\S]*✓ Entregue[\s\S]*Pago/);
   assert.equal(h.match(/Falta R/g).length, 1);
   assert.doesNotMatch(h, /<i>|37900000001/);
 });
@@ -249,7 +249,7 @@ test("detalhes do pedido: tudo escapado, com Entregue e o local", async () => {
   assert.deepEqual(a.chamadas, ["GET pedidos/1", "GET catalogo?temporada=2031", "GET pedidos/1"], "catálogo lido uma vez");
 
   const h = a.ctx.htmlDetalhe(a.e.rota.entregas[0], lido, catalogo);
-  for (const t of [/2 ovos/, /½ Doce A \+ ½ Doce B/, /infantil/, /A fazer/, /Trufado · Antigo/, /docinho Coco/, /Rua Fictícia 10, Dores/, /R\$\s160,00/, /Falta receber<\/span><span>R\$\s80,00/,
+  for (const t of [/2 ovos/, /½ Doce A \+ ½ Doce B/, /infantil/, /A fazer/, /Trufado · Antigo/, /docinho: Coco/, /Rua Fictícia 10, Dores/, /R\$\s160,00/, /Falta receber<\/span><span>R\$\s80,00/,
     /<a class="ent-telefone" href="https:\/\/wa\.me\/5537900000001/, /\/cadastro\?pedido=1/]) assert.match(h, t);
   assert.match(h, /Pago · Pix<\/span><span>R\$\s40,00[\s\S]*Pago · &lt;b&gt;<[\s\S]*Pago · tipo não informado<\/span><span>R\$\s20,00/);
   assert.match(a.ctx.htmlDetalhe(a.e.rota.entregas[0], { ...lido, pagamentos: [] }, catalogo), /<span>Pago<\/span><span>R\$\s0,00/);

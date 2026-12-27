@@ -11,7 +11,8 @@
 /* A trilha cinza mostra o resto da temporada quando há filtro */
 .gas-resumo .barra { height: 12px; margin-top: 12px; border-radius: 4px; background: var(--surface2); }
 .gas-resumo small { display: block; margin-top: 8px; font-size: 14px; color: var(--text2); }
-#lista-gastos > .gas-resumo { margin-bottom: 4px; }
+#resumo-gastos > .gas-resumo { margin-bottom: var(--vao); }
+.gas-mais { justify-content: space-between; margin-top: 16px; padding-inline: 14px; }
 /* Tom leve da categoria, na mesma cor da rosca do Financeiro */
 .cad .gas-cartao { background: color-mix(in srgb, var(--cor) 9%, var(--surface)); border-color: color-mix(in srgb, var(--cor) 32%, var(--surface)); }
 @media (hover: hover) { .cad .gas-cartao:hover { background: color-mix(in srgb, var(--cor) 16%, var(--surface)); border-color: var(--cor); } }

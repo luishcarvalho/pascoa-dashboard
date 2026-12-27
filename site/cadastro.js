@@ -1605,7 +1605,7 @@ function htmlCartao(p) {
   const n = p.itens.length;
   return `<button type="button" class="cad-cartao" id="pedido-${Number(p.id)}" data-acao="abrir" data-valor="${Number(p.id)}">
     <span><strong>${etiquetaPedido(p.numero)} ${escapeHtml(p.cliente?.nome ?? "Sem cliente")}</strong><strong class="valor">${escapeHtml(reais(p.total_centavos))}</strong></span>
-    <span class="menor"><span>${escapeHtml(quando)} · ${n} ${n === 1 ? "ovo" : "ovos"} · ${situacaoDoPedido(p.itens)}</span>${p.faltante_centavos > 0 ? `<span class="valor cad-falta">falta ${escapeHtml(reais(p.faltante_centavos))}</span>` : "<span>pago</span>"}</span>
+    <span class="menor"><span>${prender(`${escapeHtml(quando)} · ${n} ${n === 1 ? "ovo" : "ovos"} · ${situacaoDoPedido(p.itens)}`)}</span>${p.faltante_centavos > 0 ? `<span class="valor cad-falta">Falta ${escapeHtml(reais(p.faltante_centavos))}</span>` : '<span class="pago">Pago</span>'}</span>
     ${pendencias ? `<span class="menor"><span class="cad-pendente">A combinar: ${escapeHtml(pendencias)}</span></span>` : ""}</button>`;
 }
 
@@ -1622,7 +1622,7 @@ function htmlNumeros(e) {
   if (!e.pedidos) return "";
   const n = numerosDosPedidos(pedidosDaLista(e));
   const numero = (nome, valor, classe = "") => `<div><dt>${nome}</dt><dd class="${classe}">${escapeHtml(valor)}</dd></div>`;
-  const recebido = n.total > 0 ? Math.floor((n.total - n.receber) / n.total * 100) : null; // para baixo: 100% só com tudo pago
+  const recebido = n.total > 0 ? Math.min(n.receber > 0 ? 99 : 100, Math.round((n.total - n.receber) / n.total * 100)) : null; // 100% só com tudo pago
   const barra = recebido === null ? "" : `<div class="cad-recebido"><div aria-hidden="true"><i style="width:${recebido}%"></i></div><span>${recebido}% recebido</span></div>`;
   return `<div class="cad-resumo"><dl>${numero("Pedidos", n.pedidos)}${numero("Ovos", n.ovos)}${numero("Vendido", reais(n.total))}${numero("A receber", reais(n.receber), n.receber ? "cad-falta" : "")}</dl>${barra}</div>`;
 }
@@ -1652,7 +1652,7 @@ function htmlLista(e) {
       ${f ? `<section class="cad-rascunho"><h2>Rascunho: ${escapeHtml(nome)}</h2><div>${htmlBotao("continuar", "Continuar rascunho")}${htmlBotao("descartar", "Descartar", { classe: "perigo" })}</div></section>` : ""}
       <div class="cad-filtros cad-filtros-pedidos">${htmlBotao("novo", "+ Novo pedido", { classe: "principal" })}
       <div id="filtro-dia">${htmlFiltroDia(e)}</div>
-      <button type="button" id="b-pendentes" class="interruptor" role="switch" aria-checked="${e.soPendentes}" data-acao="pendentes">Pendentes<i></i></button>
+      <button type="button" id="b-pendentes" class="interruptor moldura" role="switch" aria-checked="${e.soPendentes}" data-acao="pendentes">Pendentes<i></i></button>
       <input type="search" id="busca-lista" aria-label="Buscar pedido por nome ou número" placeholder="Nome ou número" autocomplete="off" value="${escapeHtml(e.busca)}"></div>
       <div id="lista-pedidos">${htmlItensDaLista(e)}</div></main>`;
 }
@@ -1680,14 +1680,14 @@ function htmlSecaoCliente(e) {
       ${c?.id ? `<div class="cad-campo">${htmlBotao("abrirCliente", "Corrigir cadastro", { classe: "largo", rotulo: "Corrigir cadastro do cliente" })}</div>` : ""}`;
   } else if (f.cliente_novo) {
     const n = f.cliente_novo;
-    corpo = htmlCampo("Nome", e.campos, "cliente.nome", "cliente_novo.nome", n.nome, 'autocomplete="off" autocapitalize="words"') +
+    corpo = '<div class="cad-pares">' + htmlCampo("Nome", e.campos, "cliente.nome", "cliente_novo.nome", n.nome, 'autocomplete="off" autocapitalize="words"') +
       htmlCampo("Telefone com DDD (opcional)", e.campos, "cliente.telefone", "cliente_novo.telefone", n.telefone, `${ATRIBUTOS_TELEFONE} autocomplete="off"`) +
       htmlCampo("Endereço (opcional)", e.campos, "cliente.endereco", "cliente_novo.endereco", n.endereco, 'autocomplete="off"') +
       htmlCidade("Cidade (opcional)", e.campos, "cliente.cidade", "cliente_novo.cidade", n.cidade) +
-      `<div class="cad-campo">${htmlBotao("trocarCliente", "Buscar cliente já cadastrado", { classe: "largo" })}</div>`;
+      `</div><div class="cad-campo">${htmlBotao("trocarCliente", "Buscar cliente já cadastrado", { classe: "largo" })}</div>`;
   } else {
     corpo = `<label class="cad-rotulo" for="busca-cliente">Buscar por nome ou telefone</label>
-      <input type="search" id="busca-cliente" autocomplete="off" aria-describedby="${idErro("cliente_id")}" value="${escapeHtml(f.busca)}">
+      <input type="search" id="busca-cliente" autocomplete="off" aria-describedby="${idErro("cliente_id")}"${e.campos.cliente_id ? ' aria-invalid="true"' : ""} value="${escapeHtml(f.busca)}">
       ${htmlErro(e.campos, "cliente_id")}<div id="clientes" class="cad-campo">${htmlClientes(e)}</div>
       ${htmlBotao("clienteNovo", "+ Cliente novo", { classe: "largo" })}`;
   }
@@ -1709,8 +1709,8 @@ function htmlSecaoEntrega(e) {
     })}${htmlErro(e.campos, "dia_entrega")}</div>
     ${htmlGrupo("Turno", e.campos, "turno", [combinar("turno", f.turno === null), ...TURNOS.map(t => htmlBotao("escolher", t, { campo: "turno", valor: t, marcado: f.turno === t }))])}
     ${htmlGrupo("Como recebe", e.campos, "modalidade", [modo("entrega", "Entrega"), modo("retirada", "Retirada")])}
-    ${entrega ? htmlCampo("Endereço de entrega", e.campos, "endereco_entrega", "endereco", f.endereco, 'placeholder="A combinar" autocomplete="off"') +
-      htmlCidade("Cidade", e.campos, "cidade", "cidade", f.cidade, e.original?.cidade) : ""}
+    ${entrega ? '<div class="cad-pares">' + htmlCampo("Endereço de entrega", e.campos, "endereco_entrega", "endereco", f.endereco, 'placeholder="A combinar" autocomplete="off"') +
+      htmlCidade("Cidade", e.campos, "cidade", "cidade", f.cidade, e.original?.cidade) + "</div>" : ""}
     ${entrega || f.taxa ? htmlCampo("Taxa de entrega (opcional)", e.campos, "taxa_entrega_centavos", "taxa", f.taxa, 'inputmode="decimal" placeholder="0,00" autocomplete="off"') : ""}
     ${htmlCampo("Observação (opcional)", e.campos, "observacao", "observacao", f.observacao, "", '<p class="cad-dica">Só para uso interno: não vai na mensagem do WhatsApp.</p>')}</section>`;
 }
@@ -1721,7 +1721,6 @@ function htmlDicaPreco(i, original, catalogo) {
   return i.tipo_ovo && i.recheio_id && !i.preco && sugerirPreco(i, catalogo) === null ? "Sem preço na tabela. Digite o valor." : "";
 }
 
-/** `acoes`: Duplicar e Remover. A tela Pronta entrega usa o mesmo formulário, sem elas. */
 /** Recolhida, mostra só o resumo. Aberta, um contador por docinho. */
 function htmlDocinhos(e, i, campoErro) {
   const cat = e.catalogo, padrao = docinhosPadrao(i, cat), aberta = i.docinhos_aberto || !!e.campos[campoErro];
@@ -1740,18 +1739,19 @@ function htmlDocinhos(e, i, campoErro) {
   ].join("");
   return `<div class="cad-campo cad-docinhos" role="group" aria-label="Docinhos" aria-describedby="${idErro(campoErro)}">
     <button type="button" id="b-ligarItem-${i.uid}-docinhos_aberto" class="cad-docinhos-topo" data-acao="ligarItem" data-campo="docinhos_aberto" data-uid="${i.uid}" aria-expanded="${aberta}">
-      <span><span class="cad-rotulo">Docinhos${i.docinhos_manual && padrao ? " · mudado à mão" : ""}</span>${escapeHtml(resumo)}</span><span>${aberta ? "▴" : "▾"}</span></button>
+      <span><span class="cad-rotulo">Docinhos${i.docinhos_manual && padrao ? " · mudado à mão" : ""}</span>${escapeHtml(resumo)}</span><span class="seta">${icone("avancar")}</span></button>
     ${aberta ? `<div class="cad-docinhos-lista">${(cat.docinho_unidades ?? []).map(linha).join("")}</div>${acoes && `<div class="cad-ovo-acoes">${acoes}</div>`}` : ""}
     ${htmlErro(e.campos, campoErro)}</div>`;
 }
 
+/** `acoes`: Duplicar e Remover. A tela Pronta entrega usa o mesmo formulário, sem elas. */
 function htmlItem(e, i, n, original, acoes = true) {
   const cat = e.catalogo;
   const campo = c => `itens.${n}.${c}`;
   const total = e.form.itens.length;
   const preco = lerCentavos(i.preco);
   const titulo = `<button type="button" class="cad-ovo-titulo" id="ovo-${i.uid}" data-acao="alternarItem" data-uid="${i.uid}" aria-expanded="${i.aberto}">
-    <span>Ovo ${n + 1}<span class="resumo">${escapeHtml(resumoDoItem(i, cat))}</span></span><span>${preco === null || Number.isNaN(preco) ? "" : escapeHtml(reais(preco))} ${i.aberto ? "▴" : "▾"}</span></button>`;
+    <span>Ovo ${n + 1}<span class="resumo">${prender(escapeHtml(resumoDoItem(i, cat)))}</span></span><span>${preco === null || Number.isNaN(preco) ? "" : escapeHtml(reais(preco))}<span class="seta">${icone("avancar")}</span></span></button>`;
   // Só ovo salvo tem situação. Fica à vista mesmo com o ovo fechado.
   const situacao = i.id && original ? `<div class="cad-situacao" role="group" aria-label="Situação do ovo ${n + 1}">${SITUACOES.map(([valor, nome]) =>
     htmlBotao("mudarSituacao", nome, { uid: i.uid, valor, marcado: original.status === valor })).join("")}</div>` : "";
@@ -1779,9 +1779,9 @@ function htmlItem(e, i, n, original, acoes = true) {
     htmlBotao("mudarRecheio", nomeOpcao(cat, "recheios", id), { uid: i.uid, valor: id, marcado: marcados.includes(id) }));
   const embalagem = (valor, nome) => htmlBotao("mudarItem", nome, { uid: i.uid, campo: "infantil", valor, marcado: i.infantil === valor });
   return `<div class="cad-ovo">${titulo}${situacao}
-    ${htmlGrupo("Embalagem", e.campos, campo("infantil"), [embalagem(1, "Infantil"), embalagem(0, "Normal")])}
+    <div class="cad-pares tres">${htmlGrupo("Embalagem", e.campos, campo("infantil"), [embalagem(1, "Infantil"), embalagem(0, "Normal")])}
     ${htmlGrupo("Tipo", e.campos, campo("tipo_ovo"), TIPOS_OVO.map(t => htmlBotao("mudarItem", t, { uid: i.uid, campo: "tipo_ovo", valor: t, marcado: i.tipo_ovo === t })))}
-    ${htmlGrupo("Chocolate", e.campos, campo("chocolate_id"), opcoes("chocolates", "chocolate_id"))}
+    ${htmlGrupo("Chocolate", e.campos, campo("chocolate_id"), opcoes("chocolates", "chocolate_id"))}</div>
     ${htmlGrupo("Casca", e.campos, campo("casca_id"), opcoes("cascas", "casca_id"))}
     ${htmlGrupo(i.meio ? `${marcados.length} de 2 recheios` : "Recheio", e.campos, campo("recheio_id"), recheios, htmlErro(e.campos, campo("recheio2_id")),
       htmlInterruptor("ligarItem", "Meio a meio", { uid: i.uid, campo: "meio", ligado: i.meio }))}
@@ -1843,10 +1843,10 @@ function htmlCliente(e) {
   const campo = (nome, rotulo, atributos) => htmlCampo(rotulo, e.campos, nome, `edicao.${nome}`, nome === "telefone" ? mascaraTelefone(c[nome]) : c[nome], `${atributos} autocomplete="off"`);
   return `<header class="topo">${htmlBotaoTopo("fecharCliente", "voltar", "Voltar para o pedido", e.enviando)}<h1>Corrigir cliente</h1></header>
     <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}><section>
-      ${campo("nome", "Nome", 'autocapitalize="words"')}
+      <div class="cad-pares">${campo("nome", "Nome", 'autocapitalize="words"')}
       ${campo("telefone", "Telefone com DDD (opcional)", ATRIBUTOS_TELEFONE)}
       ${campo("endereco", "Endereço (opcional)", "")}
-      ${htmlCidade("Cidade (opcional)", e.campos, "cidade", "edicao.cidade", c.cidade, e.edicao.original.cidade)}
+      ${htmlCidade("Cidade (opcional)", e.campos, "cidade", "edicao.cidade", c.cidade, e.edicao.original.cidade)}</div>
       ${campo("observacao", "Observação sobre o cliente (opcional)", "")}</section></main>
     <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAviso(e)}</div>
       ${htmlBotao("salvarCliente", e.enviando ? "Enviando…" : "Salvar cadastro", { classe: "principal", desligado: e.enviando })}</footer>`;
@@ -1861,7 +1861,7 @@ function htmlWhatsApp(e, recolhido) {
       <p class="cad-dica cad-copia" id="copia" role="status"></p>
       <div class="cad-texto" id="texto-whatsapp">${escapeHtml(texto)}</div>`;
   return `${link ? `<a class="botao largo cad-whatsapp" id="link-whatsapp" href="${escapeHtml(link)}" target="_blank" rel="noopener">Confirmar no WhatsApp</a>` : '<p class="cad-dica">Cliente sem telefone. Copie o texto e cole na conversa.</p>'}
-      ${recolhido ? `<details class="cad-mensagem"><summary id="ver-mensagem">Ver a mensagem</summary><div class="cad-pilha">${copia}</div></details>` : copia}`;
+      ${recolhido ? `<details class="cad-mensagem"><summary id="ver-mensagem">Ver a mensagem<span class="seta">${icone("avancar")}</span></summary><div class="cad-pilha">${copia}</div></details>` : copia}`;
 }
 
 function htmlSalvo(e) {
@@ -1882,14 +1882,14 @@ function htmlResumo(e, temRascunho) {
   const linha = (nome, valor, combinar = false) => (valor || combinar
     ? `<div><dt>${nome}</dt><dd${valor ? "" : ' class="cad-pendente"'}>${escapeHtml(valor || "A combinar")}</dd></div>` : "");
   const ovos = p.itens.map((i, n) => `<div class="cad-ovo"><div class="cad-ovo-resumo"><strong>Ovo ${n + 1}</strong>
-      <span class="cad-selo ${i.status === "a_fazer" ? "" : "pronto"}">${escapeHtml(SITUACOES.find(([valor]) => valor === i.status)?.[1] ?? "")}</span><strong class="valor">${escapeHtml(reais(i.preco_centavos))}</strong></div>
-      <p>${escapeHtml(resumoDoItem(i, cat))}</p>${i.observacao ? `<p class="cad-dica">Observação do ovo: ${escapeHtml(i.observacao)}</p>` : ""}</div>`).join("");
+      <span class="selo-situacao" data-valor="${escapeHtml(i.status)}">${escapeHtml(SITUACOES.find(([valor]) => valor === i.status)?.[1] ?? "")}</span><strong class="valor">${escapeHtml(reais(i.preco_centavos))}</strong></div>
+      <p>${prender(escapeHtml(resumoDoItem(i, cat)))}</p>${i.observacao ? `<p class="cad-dica">Observação do ovo: ${escapeHtml(i.observacao)}</p>` : ""}</div>`).join("");
   const pagamentos = p.pagamentos.map(g => `<p class="cad-pagamento">${escapeHtml([reais(g.valor_centavos), g.metodo, g.data && dataBr(g.data)].filter(Boolean).join(" · "))}</p>`).join("");
   const entrega = p.modalidade === "entrega";
   return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", "Voltar para a lista", e.enviando)}<h1 tabindex="-1" id="titulo-resumo">Pedido${p.numero ? ` ${escapeHtml(p.numero)}` : ""}</h1>
       ${temRascunho ? "" : htmlBotao("editar", "Editar", { classe: "cad-editar", rotulo: "Editar pedido", desligado: e.enviando })}</header>
     <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}><div id="aviso">${htmlAviso(e)}</div>
-      ${temRascunho ? `<section><h2>Mudanças não salvas</h2><p>Você começou a editar este pedido e não salvou. Abaixo está o que vale hoje.</p>
+      ${temRascunho ? `<section class="cad-mudancas"><h2>Mudanças não salvas</h2><p>Você começou a editar este pedido e não salvou. Abaixo está o que vale hoje.</p>
         <div class="cad-pilha cad-campo">${htmlBotao("editar", "Continuar editando", { classe: "principal" })}${htmlBotao("descartar", "Descartar mudanças", { classe: "perigo" })}</div></section>` : ""}
       <section><h2>Cliente</h2><strong>${escapeHtml(p.cliente?.nome ?? "Sem cliente")}</strong>
         <p class="cad-dica">${escapeHtml(p.cliente?.telefone ? mostrarTelefone(p.cliente.telefone) : "Sem telefone")}</p></section>
@@ -1940,7 +1940,7 @@ function iniciar() {
   const el = id => document.getElementById(id);
   const cad = criarCadastro({ guarda: guardaDoModo(localStorage), sessao: guardaDoModo(sessionStorage), aoMudar: desenhar, confirmar: perguntar });
   const e = cad.estado;
-  let telaAnterior, avisoAnterior;
+  let telaAnterior, avisoAnterior, nivelVisto = null;
 
   // Histórico: lista (0) → resumo, pedido salvo ou pedido novo (1) → edição (2) → cadastro do cliente (mais 1).
   // Assim o botão voltar do celular desce uma tela por vez, em vez de sair da página.
@@ -1989,7 +1989,7 @@ function iniciar() {
     if (parte === "aba") return atualizarOutraAba(e);
     if (parte === "campos") return atualizarCampos();
     const foco = document.activeElement?.id;
-    raiz.innerHTML = htmlTela(e, cad.itemOriginal, e.tela === "resumo" && cad.rascunhoDoResumo());
+    redesenhar(raiz, htmlTela(e, cad.itemOriginal, e.tela === "resumo" && cad.rascunhoDoResumo()));
     if (e.tela !== telaAnterior) {
       const veioDoCliente = telaAnterior === "cliente";
       telaAnterior = e.tela;
@@ -1998,6 +1998,11 @@ function iniciar() {
       if (e.tela === "form" && !e.form.pedido_id && !e.form.cliente && !e.form.cliente_novo) el("busca-cliente")?.focus();
       if (e.tela === "form" && veioDoCliente) el("b-abrirCliente")?.focus({ preventScroll: true });
       if (e.tela === "salvo" || e.tela === "resumo") el(`titulo-${e.tela}`).focus({ preventScroll: true });
+      if (e.tela !== "carregando" && e.tela !== "falha") {
+        // Pedido salvo não desliza: ali quem se move é o ✓.
+        if (nivelVisto !== null && e.tela !== "salvo") deslizar(raiz.querySelector("main"), Math.sign(nivelDaTela() - nivelVisto));
+        nivelVisto = nivelDaTela();
+      }
     } else if (foco) el(foco)?.focus({ preventScroll: true });
     if (e.aviso && e.aviso !== avisoAnterior) mostrarPrimeiroErro(raiz);
     avisoAnterior = e.aviso;
