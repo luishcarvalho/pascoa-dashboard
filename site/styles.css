@@ -158,7 +158,7 @@ select {
   padding: env(safe-area-inset-top) calc(max(var(--lado), (100% - var(--largura)) / 2) - 11px) 0;
   background: var(--surface); border-bottom: 1px solid var(--border2);
 }
-.topo:has(#b-voltar, #b-fecharCliente, #titulo-salvo) { --largura: 720px; } /* formulários são mais estreitos */
+.topo:where(:has(#b-voltar, #b-fecharCliente, #titulo-salvo)) { --largura: 720px; } /* formulários são mais estreitos */
 .topo h1 { flex: 1; min-width: 0; margin-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; }
 .topo h1:first-child { margin-left: 11px; }
 .topo .icone { border-color: transparent; background: transparent; }

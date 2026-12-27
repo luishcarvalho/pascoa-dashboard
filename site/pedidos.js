@@ -263,7 +263,7 @@ function htmlOvo(e, p, i) {
   const codigo = codigoDoOvo(p, i);
   const d = ovoPorExtenso(i, e.catalogo), falha = e.falhas.get(i.id), gravando = e.gravando.has(i.id);
   return `<li class="prod-ovo" data-status="${escapeHtml(i.status)}">
-    <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}${escapeHtml(d.principal)}${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}</p>
+    <p class="prod-ovo-nome">${codigo ? `<span class="numero-pedido">${escapeHtml(codigo)}</span> ` : ""}<span>${escapeHtml(d.principal)}</span>${i.infantil ? ' <span class="prod-selo infantil">Infantil</span>' : ""}</p>
     <p class="prod-menor">${prender(escapeHtml(d.detalhes))}</p>
     ${i.observacao ? `<p class="prod-obs">${escapeHtml(i.observacao)}</p>` : ""}
     <div class="prod-status" role="group" aria-label="Status do ovo${codigo ? ` ${escapeHtml(codigo)}` : ""}" aria-busy="${gravando}">${STATUS.map(([s, nome]) =>

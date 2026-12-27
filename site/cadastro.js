@@ -1709,9 +1709,8 @@ function htmlSecaoEntrega(e) {
     })}${htmlErro(e.campos, "dia_entrega")}</div>
     ${htmlGrupo("Turno", e.campos, "turno", [combinar("turno", f.turno === null), ...TURNOS.map(t => htmlBotao("escolher", t, { campo: "turno", valor: t, marcado: f.turno === t }))])}
     ${htmlGrupo("Como recebe", e.campos, "modalidade", [modo("entrega", "Entrega"), modo("retirada", "Retirada")])}
-    ${entrega ? '<div class="cad-pares">' + htmlCampo("Endereço de entrega", e.campos, "endereco_entrega", "endereco", f.endereco, 'placeholder="A combinar" autocomplete="off"') +
-      htmlCidade("Cidade", e.campos, "cidade", "cidade", f.cidade, e.original?.cidade) + "</div>" : ""}
-    ${entrega || f.taxa ? htmlCampo("Taxa de entrega (opcional)", e.campos, "taxa_entrega_centavos", "taxa", f.taxa, 'inputmode="decimal" placeholder="0,00" autocomplete="off"') : ""}
+    <div class="cad-parte" id="parte-entrega" data-parte>${entrega ? '<div class="cad-pares">' + htmlCampo("Endereço de entrega", e.campos, "endereco_entrega", "endereco", f.endereco, 'placeholder="A combinar" autocomplete="off"') +
+      htmlCidade("Cidade", e.campos, "cidade", "cidade", f.cidade, e.original?.cidade) + "</div>" : ""}${entrega || f.taxa ? htmlCampo("Taxa de entrega (opcional)", e.campos, "taxa_entrega_centavos", "taxa", f.taxa, 'inputmode="decimal" placeholder="0,00" autocomplete="off"') : ""}</div>
     ${htmlCampo("Observação (opcional)", e.campos, "observacao", "observacao", f.observacao, "", '<p class="cad-dica">Só para uso interno: não vai na mensagem do WhatsApp.</p>')}</section>`;
 }
 
@@ -1801,16 +1800,15 @@ function htmlSecaoPagamento(e) {
     ${htmlGrupo(o ? "Adicionar pagamento" : "Já pagou?", e.campos, "pagamento", o
       ? [tipo("", "Nenhum"), tipo("sinal", "Outro valor"), tipo("total", "Tudo que falta")]
       : [tipo("", "Ainda não"), tipo("sinal", "Sinal"), tipo("total", "Total")])}
-    ${p.tipo === "sinal" ? htmlCampo("Valor (R$)", e.campos, "pagamentos.0.valor_centavos", "pagamento.valor", p.valor, 'inputmode="decimal" autocomplete="off"', "",
-      htmlBotao("pagarSinal", `${percentualDoSinal(e.catalogo)}%`, { rotulo: `Preencher com ${percentualDoSinal(e.catalogo)}% do total` })) : ""}
+    <div class="cad-parte" id="parte-valor" data-parte>${p.tipo === "sinal" ? htmlCampo("Valor (R$)", e.campos, "pagamentos.0.valor_centavos", "pagamento.valor", p.valor, 'inputmode="decimal" autocomplete="off"', "",
+      htmlBotao("pagarSinal", `${percentualDoSinal(e.catalogo)}%`, { rotulo: `Preencher com ${percentualDoSinal(e.catalogo)}% do total` })) : ""}</div>
     ${p.tipo === "total" ? htmlErro(e.campos, "pagamentos.0.valor_centavos") : ""}
-    ${p.tipo ? htmlGrupo("Método", e.campos, "pagamentos.0.metodo", METODOS.map(m => htmlBotao("escolherPagamento", m, { campo: "metodo", valor: m, marcado: p.metodo === m }))) +
+    <div class="cad-parte" id="parte-metodo" data-parte>${p.tipo ? htmlGrupo("Método", e.campos, "pagamentos.0.metodo", METODOS.map(m => htmlBotao("escolherPagamento", m, { campo: "metodo", valor: m, marcado: p.metodo === m }))) +
       `<div class="cad-campo"><span class="cad-rotulo">Data do pagamento</span>${htmlEscolhaDia({
         id: "data-pagamento", escolhido: p.data || undefined, unidade: ["pagamento", "pagamentos"],
         livre: { titulo: "Data do pagamento", mes: hojeEmSaoPaulo().slice(0, 7), destaque: [], ate: hojeEmSaoPaulo() },
         atributos: `aria-describedby="${idErro("pagamentos.0.data")}"`,
-      })}${htmlErro(e.campos, "pagamentos.0.data")}</div>` : ""}
-    ${p.tipo && o ? `<div class="cad-campo">${htmlBotao("adicionarPagamento", "Adicionar pagamento", { classe: "largo" })}</div>` : ""}</section>`;
+      })}${htmlErro(e.campos, "pagamentos.0.data")}</div>` : ""}${p.tipo && o ? `<div class="cad-campo">${htmlBotao("adicionarPagamento", "Adicionar pagamento", { classe: "largo" })}</div>` : ""}</div></section>`;
 }
 
 function htmlBlocosTotais(total, pago, faltante) {
@@ -1826,13 +1824,13 @@ function htmlTotais(e) {
 
 function htmlForm(e, itemOriginal) {
   const f = e.form;
-  const corpo = `${htmlSecaoCliente(e)}
-    <section><h2>Ovos</h2>${f.itens.map((i, n) => htmlItem(e, i, n, itemOriginal(i))).join("")}${f.pedido_id ? '<p class="cad-dica cad-dica-situacao">A situação do ovo é gravada na hora, sem precisar salvar.</p>' : ""}${htmlErro(e.campos, "itens")}${htmlBotao("adicionarItem", "+ Outro ovo", { classe: "largo cad-adicionar" })}</section>
-    ${htmlSecaoEntrega(e)}${htmlSecaoPagamento(e)}`;
+  const corpo = `<div class="cad-colunas"><div>${htmlSecaoCliente(e)}
+    <section><h2>Ovos</h2>${f.itens.map((i, n) => htmlItem(e, i, n, itemOriginal(i))).join("")}${f.pedido_id ? '<p class="cad-dica cad-dica-situacao">A situação do ovo é gravada na hora, sem precisar salvar.</p>' : ""}${htmlErro(e.campos, "itens")}${htmlBotao("adicionarItem", "+ Outro ovo", { classe: "largo cad-adicionar" })}</section></div>
+    <div>${htmlSecaoEntrega(e)}${htmlSecaoPagamento(e)}</div></div>`;
   // Erro da API em campo que não está na tela ainda precisa ser lido.
   const soltos = Object.entries(e.campos).filter(([c]) => !corpo.includes(`data-erro="${escapeHtml(c)}"`));
   return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", f.pedido_id ? "Voltar para o resumo" : "Voltar para a lista", e.enviando)}<h1>${f.pedido_id ? `Editar pedido${e.original?.numero ? ` ${escapeHtml(e.original.numero)}` : ""}` : "Novo pedido"}</h1></header>
-    <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}>${corpo}</main>
+    <main class="cad-corpo estreito duas"${e.enviando ? " inert" : ""}>${corpo}</main>
     <footer class="cad-rodape">${htmlLugarOutraAba(e)}<div id="aviso">${htmlAviso(e)}${soltos.length ? `<ul class="cad-aviso">${soltos.map(([, m]) => `<li>${escapeHtml(m)}</li>`).join("")}</ul>` : ""}</div>
       <div class="cad-totais" id="totais">${htmlTotais(e)}</div>
       ${htmlBotao("salvar", e.enviando ? "Enviando…" : e.aviso?.codigo === "sem_conexao" ? "Tentar salvar de novo" : "Salvar pedido", { classe: "principal", desligado: e.enviando })}</footer>`;
@@ -1888,20 +1886,20 @@ function htmlResumo(e, temRascunho) {
   const entrega = p.modalidade === "entrega";
   return `<header class="topo">${htmlBotaoTopo("voltar", "voltar", "Voltar para a lista", e.enviando)}<h1 tabindex="-1" id="titulo-resumo">Pedido${p.numero ? ` ${escapeHtml(p.numero)}` : ""}</h1>
       ${temRascunho ? "" : htmlBotao("editar", "Editar", { classe: "cad-editar", rotulo: "Editar pedido", desligado: e.enviando })}</header>
-    <main class="cad-corpo estreito"${e.enviando ? " inert" : ""}><div id="aviso">${htmlAviso(e)}</div>
+    <main class="cad-corpo estreito duas"${e.enviando ? " inert" : ""}><div id="aviso">${htmlAviso(e)}</div>
       ${temRascunho ? `<section class="cad-mudancas"><h2>Mudanças não salvas</h2><p>Você começou a editar este pedido e não salvou. Abaixo está o que vale hoje.</p>
         <div class="cad-pilha cad-campo">${htmlBotao("editar", "Continuar editando", { classe: "principal" })}${htmlBotao("descartar", "Descartar mudanças", { classe: "perigo" })}</div></section>` : ""}
-      <section><h2>Cliente</h2><strong>${escapeHtml(p.cliente?.nome ?? "Sem cliente")}</strong>
+      <div class="cad-colunas"><div><section><h2>Cliente</h2><strong>${escapeHtml(p.cliente?.nome ?? "Sem cliente")}</strong>
         <p class="cad-dica">${escapeHtml(p.cliente?.telefone ? mostrarTelefone(p.cliente.telefone) : "Sem telefone")}</p></section>
-      <section><h2>Ovos</h2>${ovos}</section>
-      <section><h2>Entrega</h2><dl class="cad-dados">
+      <section><h2>Ovos</h2>${ovos}</section></div>
+      <div><section><h2>Entrega</h2><dl class="cad-dados">
         ${linha("Dia", p.dia_entrega && dataBr(p.dia_entrega), true)}${linha("Turno", p.turno, true)}${linha("Como recebe", entrega ? "Entrega" : "Retirada")}
         ${entrega ? linha("Endereço", [p.endereco_entrega, p.endereco_entrega && p.cidade].filter(Boolean).join(", "), true) : ""}
         ${linha("Taxa de entrega", p.taxa_entrega_centavos ? reais(p.taxa_entrega_centavos) : "")}${linha("Observação", p.observacao)}</dl></section>
       <section><h2>Pagamento</h2>${pagamentos || '<p class="cad-dica">Nenhum pagamento registrado.</p>'}
         <div class="cad-totais">${htmlBlocosTotais(p.total_centavos, p.pago_centavos, p.faltante_centavos)}</div></section>
       <section class="cad-pilha">${htmlWhatsApp(e, true)}</section>
-      ${htmlBotao("excluirPedido", "Cancelar pedido", { classe: "largo perigo" })}</main>`;
+      ${htmlBotao("excluirPedido", "Cancelar pedido", { classe: "largo perigo" })}</div></div></main>`;
 }
 
 function htmlTela(e, itemOriginal, temRascunho = false) {
