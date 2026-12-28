@@ -2,6 +2,7 @@
 //
 //   const p = abrirPagina("financeiro", async (url, opcoes) => ({ ...dados }));
 //   await p.pronto(); p.el("conteudo").innerHTML; await p.voltarAoApp();
+// voltarAoApp() passa 6 minutos fora; voltarAoApp(0) volta na hora.
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -21,6 +22,11 @@ function no() {
 
 /** responder(url, opcoes) devolve o JSON da resposta ou lança, como numa queda de conexão. */
 function abrirPagina(tela, responder, { search = "" } = {}) {
+  let adiantado = 0;
+  class Relogio extends Date {
+    constructor(...a) { super(...(a.length ? a : [Date.now() + adiantado])); }
+    static now() { return Date.now() + adiantado; }
+  }
   const nos = {}, chamadas = [], window = no();
   const document = Object.assign(no(), {
     visibilityState: "visible", activeElement: null, documentElement: no(),
@@ -32,7 +38,7 @@ function abrirPagina(tela, responder, { search = "" } = {}) {
     postMessage(entrada) { chamadas.push("(conta)"); setTimeout(() => (entrada.resultado ? this.onmessage({ data: entrada.resultado }) : this.onerror({}))); }
   }
   vm.runInNewContext(`${fonte("comum.js")}\n${fonte(`${tela}.js`)}`, {
-    document, window, console: { error() {} }, setTimeout, clearTimeout, AbortController, URLSearchParams, Worker,
+    document, window, console: { error() {} }, setTimeout, clearTimeout, AbortController, URLSearchParams, Worker, Date: Relogio,
     location: { search, pathname: `/${tela}`, reload() {} }, history: { replaceState() {} }, localStorage: {},
     fetch: async (url, opcoes) => {
       chamadas.push(url.replace("/api/", ""));
@@ -44,7 +50,7 @@ function abrirPagina(tela, responder, { search = "" } = {}) {
   return {
     document, chamadas, pronto, el: document.getElementById,
     async irEmbora() { document.visibilityState = "hidden"; document.disparar("visibilitychange"); await pronto(); },
-    async voltarAoApp() { document.visibilityState = "visible"; document.disparar("visibilitychange"); await pronto(); },
+    async voltarAoApp(minutos = 6) { adiantado += minutos * 60000; document.visibilityState = "visible"; document.disparar("visibilitychange"); await pronto(); },
     async voltarPeloNavegador(persisted) { window.disparar("pageshow", { persisted }); await pronto(); },
   };
 }

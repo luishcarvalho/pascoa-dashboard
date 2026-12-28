@@ -37,6 +37,30 @@ for (const tela of ["pedidos", "rotas", "financeiro", "metricas", "predicao"]) {
   });
 }
 
+test("métricas e predição: voltar logo não lê de novo; depois de 5 minutos ou de uma falha, lê", async () => {
+  for (const tela of ["metricas", "predicao"]) {
+    let caiu = false;
+    const p = abrirPagina(tela, url => { if (caiu) throw new TypeError("Failed to fetch"); return responder(url); });
+    await p.pronto();
+    const leituras = () => p.chamadas.filter(c => c.startsWith(tela)).length;
+    await p.voltarAoApp(0);
+    await p.voltarAoApp(4);
+    assert.equal(leituras(), 1, tela);
+    caiu = true;
+    await p.voltarAoApp(2);
+    assert.equal(leituras(), 2, tela);
+    caiu = false;
+    await p.voltarAoApp(0);
+    assert.equal(leituras(), 3, tela);
+    await p.voltarAoApp(0);
+    assert.equal(leituras(), 3, tela);
+  }
+  const p = abrirPagina("financeiro", responder); // tela leve: sempre lê
+  await p.pronto();
+  await p.voltarAoApp(0);
+  assert.equal(p.chamadas.filter(c => c.startsWith("financeiro")).length, 2);
+});
+
 for (const [tela, numero] of [["financeiro", /93,00/], ["metricas", /93/], ["predicao", /93/]]) {
   test(`${tela}: mostra a hora dos dados e, se a volta falhar, mantém os números com o aviso`, async () => {
     let caiu = false;
