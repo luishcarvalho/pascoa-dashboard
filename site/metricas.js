@@ -106,6 +106,7 @@ function iniciar() {
   let recente = null; // ano da temporada mais recente
   let ultima = 0;
   let dias = null; // últimos dias recebidos; o botão mostra a escolha antes de a resposta chegar
+  let lidoEm = 0; // hora da última leitura que deu certo; 0 enquanto carrega ou depois de uma falha
   let mostrado = null; // { consulta, html, hora } dos números na tela
 
   function desenharDia() {
@@ -116,6 +117,7 @@ function iniciar() {
 
   async function carregar() {
     const esta = ++ultima;
+    lidoEm = 0;
     const consulta = new URLSearchParams(Object.entries(filtro).filter(([, v]) => v)).toString();
     // O filtro fica no endereço para sobreviver ao recarregar e ao login. A temporada passada não fica: a tela sempre
     // abre na atual, como o Financeiro, e o dia dela não serviria.
@@ -135,6 +137,7 @@ function iniciar() {
       el("conteudo").innerHTML = mostrado.html;
       el("situacao").textContent = `${filtro.status === "a_fazer" ? "Só o que falta fazer" : filtro.status ? `Só os ${NOME_STATUS[filtro.status].toLowerCase()}` : "Todos os ovos"} · ${
         filtro.dia === "sem" ? "sem dia combinado" : filtro.dia ? dataBr(filtro.dia) : "todos os dias"} · atualizado às ${mostrado.hora}`;
+      lidoEm = Date.now();
     } catch (e) {
       if (esta !== ultima) return;
       // Números antigos só continuam na tela se forem deste filtro.
@@ -163,7 +166,7 @@ function iniciar() {
     if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
     if (acao === "tentar") carregar();
   });
-  aoVoltar(carregar);
+  aoVoltar(carregar, () => lidoEm);
   carregar();
 }
 

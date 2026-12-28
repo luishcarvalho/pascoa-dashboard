@@ -108,6 +108,7 @@ function iniciar() {
   let meta = /^\d{1,4}$/.test(url.get("meta")) ? Number(url.get("meta")) : null;
   let dados = null;
   let ultima = 0;
+  let lidoEm = 0; // hora da última leitura que deu certo; 0 enquanto carrega ou depois de uma falha
   let situacao = ""; // da última leitura que deu certo
   let calculada = ""; // entrada do resultado na tela: sem mudança nos pedidos, não refaz a conta
 
@@ -122,6 +123,7 @@ function iniciar() {
 
   async function carregar() {
     const esta = ++ultima;
+    lidoEm = 0;
     // Na primeira vez não há nada na tela: a espera ocupa o centro. Depois, o resultado anterior continua à vista.
     const esperar = (titulo, texto) => { if (dados) el("situacao").textContent = titulo; else el("conteudo").innerHTML = htmlEspera(titulo, texto); };
     el("escolhas").hidden = !dados;
@@ -150,6 +152,7 @@ function iniciar() {
       } else {
         el("conteudo").innerHTML = HTML_VAZIO;
       }
+      lidoEm = Date.now();
     } catch (e) {
       if (esta !== ultima) return;
       const erro = `<div class="con-aviso" role="alert">${escapeHtml(e.message)}<br>
@@ -187,7 +190,7 @@ function iniciar() {
     if (acao === "entrar") location.reload(); // o Access mostra o login e volta para cá
     if (acao === "tentar") carregar();
   });
-  aoVoltar(carregar);
+  aoVoltar(carregar, () => lidoEm);
   carregar();
 }
 

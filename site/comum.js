@@ -637,9 +637,17 @@ async function apiComPrazo(limiteMs, metodo, caminho, corpo) {
   finally { clearTimeout(relogio); }
 }
 
-/** Recarrega ao voltar ao app e ao voltar pelo navegador, que pode mostrar a página guardada na memória. */
-function aoVoltar(recarregar) {
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") recarregar(); });
+const DESCANSO_MS = 5 * 60 * 1000;
+
+/**
+ * Recarrega ao voltar ao app e ao voltar pelo navegador, que pode mostrar a página guardada na memória.
+ * Tela que lê muito do banco passa `lidoEm`, a hora da última leitura que deu certo (0 se não houver):
+ * ao voltar ao app antes de 5 minutos, os números continuam os mesmos.
+ */
+function aoVoltar(recarregar, lidoEm = () => 0) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - lidoEm() >= DESCANSO_MS) recarregar();
+  });
   window.addEventListener("pageshow", ev => { if (ev.persisted) recarregar(); });
 }
 

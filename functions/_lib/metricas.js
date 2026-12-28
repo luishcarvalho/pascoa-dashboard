@@ -34,6 +34,8 @@ export async function calcularMetricas(db, parametros) {
   else if (dia !== null) { filtros.push("AND p.dia_entrega = ?"); args.push(dia); }
   if (status !== null) { filtros.push("AND i.status = ?"); args.push(status); }
 
+  // Limita a view aos ovos do filtro antes de montá-la: sem isso, ela lê os ovos de todos os anos.
+  const dosOvos = view => `(SELECT * FROM ${view} WHERE item_id IN (SELECT id FROM ovos))`;
   const consulta = sql => db.prepare(`
     WITH ovos AS (
       SELECT i.* FROM itens i JOIN pedidos p ON p.id = i.pedido_id
@@ -65,23 +67,23 @@ export async function calcularMetricas(db, parametros) {
       // Em unidades: o ovo antigo, com um combinado pronto, conta pelas quantidades de hoje do combinado.
       consulta(`
         SELECT u.nome, ROUND(SUM(v.quantidade * COALESCE(r.rendimento_unidades, 1)), 2) AS quantidade
-          FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id AND v.alvo = 'docinho'
+          FROM ${dosOvos("v_item_componentes")} v CROSS JOIN ovos o ON o.id = v.item_id AND v.alvo = 'docinho'
           JOIN docinho_unidades u ON u.receita_id IS v.receita_id AND u.ingrediente_id IS v.ingrediente_id
           LEFT JOIN receitas r ON r.id = v.receita_id
          GROUP BY u.id`),
       consulta(`
         SELECT r.nome, r.categoria, SUM(v.quantidade) AS quantidade
-          FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id JOIN receitas r ON r.id = v.receita_id
+          FROM ${dosOvos("v_item_componentes")} v CROSS JOIN ovos o ON o.id = v.item_id JOIN receitas r ON r.id = v.receita_id
          GROUP BY r.id`),
       consulta(`
         SELECT g.nome, g.unidade, SUM(v.quantidade) AS quantidade
-          FROM ovos o JOIN v_item_ingredientes v ON v.item_id = o.id JOIN ingredientes g ON g.id = v.ingrediente_id
+          FROM ${dosOvos("v_item_ingredientes")} v CROSS JOIN ovos o ON o.id = v.item_id JOIN ingredientes g ON g.id = v.ingrediente_id
          GROUP BY g.id`),
       // A view não traz o id da regra; alvo, componente e tipo de ovo a identificam.
       consulta(`
         , usados AS MATERIALIZED (
           SELECT DISTINCT v.alvo, v.alvo_id, v.receita_id, v.ingrediente_id, o.tipo_ovo
-            FROM ovos o JOIN v_item_componentes v ON v.item_id = o.id)
+            FROM ${dosOvos("v_item_componentes")} v CROSS JOIN ovos o ON o.id = v.item_id)
         SELECT COUNT(*) + (
           -- docinho por quantidade não tem regra de consumo; só a receita dele pode estar a conferir
           SELECT COUNT(DISTINCT r.id) FROM usados u JOIN receitas r ON r.id = u.receita_id

@@ -67,6 +67,7 @@ Regras que valem para o banco todo:
 | `0013_pronta_entrega.sql` | Ovos prontos sem dono e fila de espera |
 | `0014_docinhos_quantidade.sql` | Docinhos por quantidade em cada ovo e sugestão por recheio |
 | `0015_precos_confirmado.sql` | Marca de conferido em cada preço |
+| `0016_consumo_leitura.sql` | As contas de ingredientes leem bem menos linhas, com o mesmo resultado |
 
 **Para mudar o banco:**
 

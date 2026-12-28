@@ -1,5 +1,6 @@
 // Tudo o que o cálculo da predição (site/predicao_calculo.js) precisa, numa linha com um JSON.
 // Só contagens por ano: nada de nome, telefone, endereço, observação, data ou id de pedido.
+// O json(...) em volta de cada lista é necessário: em SQLite mais novo, a lista vinda de subconsulta vira texto.
 export const SQL_ENTRADA = `
 WITH
 tipos (tipo_ovo) AS (VALUES ('Colher'), ('Trufado')),
@@ -61,23 +62,23 @@ usado AS (
     FROM ovos o JOIN v_item_ingredientes v ON v.item_id = o.id GROUP BY o.temporada, v.ingrediente_id)
 SELECT json_object(
   'temporada', (SELECT ano FROM alvo_temporada),
-  'ovos', (SELECT json_group_array(json_object('temporada', temporada, 'tipo_ovo', tipo_ovo, 'quantidade', n))
-             FROM (SELECT temporada, tipo_ovo, COUNT(*) AS n FROM ovos GROUP BY 1, 2 ORDER BY 1, 2)),
-  'escolhas', (SELECT json_group_array(json_object('temporada', temporada, 'tipo_ovo', tipo_ovo, 'alvo', alvo,
+  'ovos', json((SELECT json_group_array(json_object('temporada', temporada, 'tipo_ovo', tipo_ovo, 'quantidade', n))
+             FROM (SELECT temporada, tipo_ovo, COUNT(*) AS n FROM ovos GROUP BY 1, 2 ORDER BY 1, 2))),
+  'escolhas', json((SELECT json_group_array(json_object('temporada', temporada, 'tipo_ovo', tipo_ovo, 'alvo', alvo,
                                                    'id1', id1, 'id2', id2, 'quantidade', n))
                  FROM (SELECT temporada, tipo_ovo, alvo, id1, id2, COUNT(*) AS n
-                         FROM escolhas GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5)),
-  'opcoes', (SELECT json_group_array(json_object('alvo', alvo, 'id', id, 'ativo', ativo))
-               FROM (SELECT * FROM opcoes ORDER BY alvo, id)),
-  'consumo', (SELECT json_group_array(json_object('alvo', alvo, 'alvo_id', alvo_id, 'tipo_ovo', tipo_ovo,
+                         FROM escolhas GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5))),
+  'opcoes', json((SELECT json_group_array(json_object('alvo', alvo, 'id', id, 'ativo', ativo))
+               FROM (SELECT * FROM opcoes ORDER BY alvo, id))),
+  'consumo', json((SELECT json_group_array(json_object('alvo', alvo, 'alvo_id', alvo_id, 'tipo_ovo', tipo_ovo,
                                                   'item', item, 'id', id, 'quantidade', quantidade))
-                FROM (SELECT * FROM consumo_opcao ORDER BY alvo, alvo_id, tipo_ovo, item, id)),
-  'usado', (SELECT json_group_array(json_object('temporada', temporada, 'item', item, 'id', id, 'quantidade', quantidade))
-              FROM (SELECT * FROM usado ORDER BY temporada, item, id)),
-  'ingredientes', (SELECT json_group_array(json_object('id', id, 'nome', nome, 'unidade', unidade))
-                     FROM (SELECT * FROM ingredientes ORDER BY id)),
-  'receitas', (SELECT json_group_array(json_object('id', id, 'nome', nome, 'categoria', categoria))
-                 FROM (SELECT * FROM receitas ORDER BY id))
+                FROM (SELECT * FROM consumo_opcao ORDER BY alvo, alvo_id, tipo_ovo, item, id))),
+  'usado', json((SELECT json_group_array(json_object('temporada', temporada, 'item', item, 'id', id, 'quantidade', quantidade))
+              FROM (SELECT * FROM usado ORDER BY temporada, item, id))),
+  'ingredientes', json((SELECT json_group_array(json_object('id', id, 'nome', nome, 'unidade', unidade))
+                     FROM (SELECT * FROM ingredientes ORDER BY id))),
+  'receitas', json((SELECT json_group_array(json_object('id', id, 'nome', nome, 'categoria', categoria))
+                 FROM (SELECT * FROM receitas ORDER BY id)))
 ) AS entrada`;
 
 export async function lerEntrada(db) {

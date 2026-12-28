@@ -156,3 +156,10 @@ test("o número de consultas não cresce com os pedidos", async () => {
   };
   assert.equal(await contar(criarEnv()), await contar(vazio()));
 });
+
+test("consumo: cada ovo busca só as regras dele, sem reler todos os ovos por regra", () => {
+  const plano = criarEnv().DB.sqlite.prepare("EXPLAIN QUERY PLAN SELECT * FROM v_item_componentes").all().map(l => l.detail);
+  const buscas = plano.filter(l => l.includes("idx_consumo_alvo"));
+  assert.ok(buscas.length, plano.join("\n"));
+  for (const b of buscas) assert.match(b, /alvo=\? AND alvo_id=\?/);
+});
