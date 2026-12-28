@@ -72,17 +72,17 @@ O cálculo roda no navegador, em [`predicao_calculo.js`](site/predicao_calculo.j
 ## Arquitetura
 
 ```mermaid
-flowchart LR
-  A[Celular ou computador] --> B[Cloudflare Access<br>login]
-  B --> C[Cloudflare Pages<br>telas em HTML, CSS e JS]
-  C --> D[Pages Functions<br>API]
-  D --> E[(D1<br>SQLite)]
-  D -. só contagens .-> F[Simulação<br>no próprio aparelho]
+flowchart TB
+  A[Celular ou computador] --> B[Cloudflare Access: login]
+  B --> C[Cloudflare Pages: telas]
+  B --> D[Pages Functions: API]
+  D --> E[(D1: SQLite)]
 ```
 
 - **Sem framework e sem build.** O que está em `site/` é o que vai para o ar, e o JavaScript não tem dependências para instalar.
 - **Uma fonte só para as regras.** Receitas, consumo e preços ficam no banco; a API, as telas e a predição leem de lá.
 - **Login conferido duas vezes.** O Cloudflare Access barra quem não é autorizado, e a API confere a assinatura do token em toda rota.
+- **Predição no próprio aparelho.** O servidor só entrega contagens; a simulação roda no navegador, em segundo plano.
 - **Exclusão reversível.** Pedidos, pagamentos e gastos excluídos são marcados no banco, não apagados.
 - **Mais de 400 testes.** Os da API rodam as migrações de verdade em um SQLite em memória; os das telas usam um navegador simulado.
 
