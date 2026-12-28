@@ -1,149 +1,118 @@
-# Páscoa Dashboard
+<p align="center">
+  <img src="docs/img/logo.svg" width="128" alt="Logo: um coelho em forma de ovo, com um histograma na barriga">
+</p>
 
-Sistema de gestão de encomendas de ovos de Páscoa: cadastro pelo celular, produção, entregas, finanças e uma predição bayesiana de quanto comprar de cada ingrediente. Foi feito para resolver o problema real de uma produção artesanal.
+<h1 align="center">Páscoa Dashboard</h1>
 
-> **Situação:** no ar e em uso para a Páscoa de 2027. Substitui a versão de 2026, que lia uma planilha e publicava páginas estáticas. O site exige login e não é aberto ao público.
+<p align="center">
+  Gestão de encomendas de ovos de Páscoa, do pedido no WhatsApp à entrega,<br>
+  com previsão bayesiana de quanto comprar de cada ingrediente.
+</p>
 
-**Neste arquivo:** [O problema](#o-problema) · [Telas](#telas) · [Arquitetura](#arquitetura) · [Predição](#modelo-de-predição) · [Rodar no seu computador](#rodar-no-seu-computador) · [Publicar](#publicar) · [Organização do código](#organização-do-código) · [Privacidade e segurança](#privacidade-e-segurança)
+<p align="center">
+  <img src="docs/img/tecnologias.svg" height="34" alt="JavaScript puro, Cloudflare Pages e D1, Python e NumPy">
+</p>
 
-**Outros documentos:** [contrato da API](docs/api.md) · [banco de dados](db/README.md)
+<p align="center">
+  <img src="docs/img/painel.gif" width="100%" alt="Telas de métricas, financeiro, gastos, predição e entregas, com dados inventados">
+</p>
 
-## O problema
+Uma produção artesanal vende quase tudo em uma semana, com combinações diferentes de recheio, casca, chocolate e docinho. Este sistema organiza essa semana e responde à pergunta mais difícil: **quanto comprar antes de saber o que os clientes vão pedir?**
 
-- **Comprar antes de saber a demanda.** Comprar de menos é perder venda; comprar demais é desperdício.
-- **Prever o trabalho de cada dia.** Os ovos têm recheio, casca, chocolate e docinhos diferentes, e quase tudo sai na mesma semana.
-- **Pedidos pelo WhatsApp.** O cadastro precisa ser rápido no celular, ao lado da conversa, e aguentar internet ruim.
+Está no ar e em uso para a Páscoa de 2027. O site exige login; as imagens daqui usam dados inventados, e dá para [rodar tudo no seu computador](#rodar-no-seu-computador).
+
+## O que ele resolve
+
+| Problema | Solução |
+|---|---|
+| Comprar de menos perde venda; comprar demais é desperdício | Simulação com as vendas de anos anteriores e a margem de segurança escolhida por quem compra |
+| Os pedidos chegam pelo WhatsApp | Cadastro feito para o celular, com preço sugerido e mensagem de confirmação pronta |
+| A internet falha no meio do cadastro | O rascunho fica no aparelho, e reenviar não duplica o registro |
+| Duas pessoas editam o mesmo pedido | Quem salvaria por cima da mudança do outro recebe um aviso, e nada é gravado |
 
 ## Telas
 
-| Tela | Endereço | O que faz |
-|---|---|---|
-| **Pedidos** | `/cadastro` | Lista com filtro por dia, busca e totais. O pedido abre num resumo só de leitura, com a edição à parte. Preço sugerido, ovo meio a meio, docinhos por quantidade, pagamentos e mensagem de confirmação pronta para o WhatsApp |
-| **Produção** | `/pedidos` | Ovos do dia por cidade e turno, com a situação de cada um (a fazer, feito, entregue) e folha impressa para a cozinha |
-| **Entregas** | `/rotas` | Mapa e lista do dia, por turno. Cada pin mostra quantos ovos faltam entregar. O local é marcado uma vez por endereço, com sugestão pela lista pública do IBGE |
-| **Pronta entrega** | `/fila` | Fila por ordem de chegada para os ovos prontos sem dono: extras e de pedidos cancelados |
-| **Métricas** | `/metricas` | Recheios, chocolates, docinhos, receitas e ingredientes dos pedidos feitos |
-| **Financeiro** | `/financeiro` | Receita, recebido, a receber, gastos, caixa e quem deve |
-| **Gastos** | `/gastos` | Lançamento e correção de compras |
-| **Predição** | `/predicao` | Quanto comprar para uma meta de ovos, com a margem de segurança escolhida |
-| **Parâmetros** | `/parametros` | Receitas, quantidade por ovo, preços, taxa de entrega, sinal, chave Pix e cardápio. Avisa quais receitas, quantidades e preços ainda falta conferir |
+<p align="center">
+  <img src="docs/img/celular.png" width="100%" alt="Pedidos, Produção e Entregas no celular, com dados inventados">
+</p>
 
-O endereço de Pedidos é `/cadastro`, e o de Produção é `/pedidos`: os nomes das telas mudaram, e os endereços ficaram.
+- **Pedidos:** cadastro, busca, pagamentos e quanto falta receber.
+- **Produção:** ovos do dia por cidade e turno, com folha impressa para a cozinha.
+- **Entregas:** mapa e lista do dia, com o que falta entregar em cada ponto.
+- **Pronta entrega:** fila por ordem de chegada para os ovos extras ou de pedidos cancelados.
+- **Métricas, Financeiro e Gastos:** o que vende mais, receita, caixa e quem deve.
+- **Predição:** lista de compras para uma meta de ovos.
+- **Parâmetros:** receitas, quantidades, preços e cardápio, sem mexer no código.
+
+## Como a predição funciona
+
+Quem usa informa quantos ovos espera vender. O modelo responde quanto comprar:
+
+1. **O que já foi vendido** entra com o consumo exato das receitas.
+2. **O que falta vender** é simulado 4 mil vezes. Cada simulação sorteia as preferências dos clientes (Dirichlet, a partir das vendas de cada ano) e depois os pedidos (multinomial).
+3. **A compra sugerida** é um percentil dessas simulações. No P90, a quantidade bastou em 90% delas.
+
+Anos mais antigos pesam menos. O peso é escolhido testando o modelo contra os anos já encerrados.
+
+### Teste com dados reais
+
+Prevendo 2025 (127 ovos) só com as vendas de 2024 (81 ovos), a compra no P90 teria bastado para **20 dos 23 itens**, entre ingredientes e receitas. O gráfico mostra os ingredientes que já eram usados em 2024:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/teste-2025-dark.svg">
+  <img src="docs/img/teste-2025-light.svg" width="100%" alt="Gasto real de 2025 comparado com a compra sugerida no P90, por ingrediente. Nenhum dos 12 passou da sugestão.">
+</picture>
+
+**Onde ele erra.** Os três itens que faltariam foram Chocolate Blend, Ferrero Rocher e recheio de Brigadeiro. Os dois primeiros não foram usados em 2024, e o histórico não tinha como antecipá-los. O Chocolate Preto mostra o erro oposto: seria comprado e não foi usado.
+
+**Limites.** Esse é o único teste possível com os dados do repositório, e o peso dos anos foi escolhido nele mesmo, então o resultado tende a ser otimista. O modelo também não prevê o total de vendas: a meta é de quem usa.
+
+O cálculo roda no navegador, em [`predicao_calculo.js`](site/predicao_calculo.js). A versão de referência é em NumPy, em [`predicao.py`](scripts/predicao.py), e um teste automático compara as duas.
 
 ## Arquitetura
 
-```
-Celular ou PC ──▶ Cloudflare Access (login) ──▶ Cloudflare Pages (HTML, CSS e JS)
-                                                      │
-                                                      ▼
-                                          Pages Functions (/api/*)
-                                                      │
-                                                      ▼
-                                                D1 (SQLite)
+```mermaid
+flowchart TB
+  A[Celular ou computador] --> B[Cloudflare Access: login]
+  B --> C[Cloudflare Pages: telas]
+  B --> D[Pages Functions: API]
+  D --> E[(D1: SQLite)]
 ```
 
-- **Sem framework e sem build.** As telas são HTML, CSS e JavaScript puros; o que está em `site/` é o que vai para o ar.
-- **Regras em um lugar só.** Receitas, consumo e preços ficam no banco; a API, as telas e a predição leem de lá.
-- **Internet ruim não duplica registro.** Pedidos, pagamentos, gastos, pessoas da fila e ovos extras levam uma chave única por envio. O rascunho do pedido fica guardado no aparelho.
-- **Duas pessoas ao mesmo tempo.** Os registros que se editam têm uma versão. Quem tenta salvar por cima de uma mudança recebe um aviso, e nada é gravado.
-- **Exclusão reversível no banco.** Pedido, pagamento e gasto excluídos são marcados, não apagados.
-- **Predição sempre em dia.** A simulação roda no próprio aparelho, em segundo plano, com os pedidos do momento. O servidor só entrega contagens.
+- **Sem framework e sem build.** O que está em `site/` é o que vai para o ar, e o JavaScript não tem dependências para instalar.
+- **Uma fonte só para as regras.** Receitas, consumo e preços ficam no banco; a API, as telas e a predição leem de lá.
+- **Login conferido duas vezes.** O Cloudflare Access barra quem não é autorizado, e a API confere a assinatura do token em toda rota.
+- **Predição no próprio aparelho.** O servidor só entrega contagens; a simulação roda no navegador, em segundo plano.
+- **Exclusão reversível.** Pedidos, pagamentos e gastos excluídos são marcados no banco, não apagados.
+- **Mais de 400 testes.** Os da API rodam as migrações de verdade em um SQLite em memória; os das telas usam um navegador simulado.
 
-Serviços externos usados pelas telas: OpenStreetMap (imagens do mapa), Leaflet pelo unpkg, Google Fonts e links para o WhatsApp e o Google Maps.
+## Privacidade
 
-## Modelo de predição
-
-A pessoa informa quantos ovos espera vender, e o modelo responde quanto comprar:
-
-1. **Ovos já vendidos** entram com o consumo exato.
-2. **Ovos que faltam** são simulados 4 mil vezes. Cada simulação sorteia as proporções (Dirichlet, com as contagens de cada ano) e depois as quantidades (multinomial). Assim entram a incerteza sobre o gosto dos clientes e o acaso de cada venda.
-3. A tela mostra o percentil escolhido: P75, P90 ou P95. No P90, por exemplo, o gasto ficou até aquele valor em 90% das simulações.
-
-Anos mais antigos pesam menos, e o peso é escolhido testando o modelo contra os anos já encerrados.
-
-**Limites.** Com os dados deste repositório só há um teste possível: prever 2025 a partir de 2024. Nele, o P90 cobriu 87% dos 23 itens e o P95, 91%. É pouco para generalizar, e o peso foi escolhido no mesmo teste. O modelo não prevê o total de vendas e erra mais em produtos novos.
-
-O cálculo existe em duas versões: `site/predicao_calculo.js`, que a tela usa, e `scripts/predicao.py`, a referência em numpy. Um teste compara as duas; mudou uma, mude a outra.
+O repositório não tem dados pessoais. Clientes e pedidos ficam só no banco, o histórico em `data/` não tem nome, telefone nem endereço, e os testes usam dados inventados. O mapa recebe a região mostrada na tela, nunca nome nem endereço.
 
 ## Rodar no seu computador
 
-**Você precisa de:**
-- Node 24 ou mais novo (testado no 26) e o `wrangler`: `npm install -g wrangler`. O projeto não tem outras dependências de JavaScript.
-- Python 3 (testado no 3.13), só para os testes do modelo e a importação do histórico: `pip install -r requirements.txt`.
+Você precisa do Node 24 ou mais novo e do `wrangler` (`npm install -g wrangler`). Não é preciso ter conta na Cloudflare nem fazer login.
 
 ```bash
-npm run banco                  # cria o banco local, com dados inventados, em .wrangler/dev
-npm run dev -- --port 8788     # site + API em http://localhost:8788
+npm run banco                  # cria o banco local, com dados inventados
+npm run dev -- --port 8788     # site e API em http://localhost:8788
+npm test                       # testes da API, das telas e do cálculo
 ```
 
-Não é preciso ter conta na Cloudflare nem fazer login: em `localhost`, a API aceita o usuário fictício de `DEV_EMAIL`. Uma faixa amarela no topo lembra que é o site de teste. Rodar `npm run banco` de novo apaga o que foi cadastrado ali e volta aos dados iniciais.
-
-**Opcional:** para ver o ponto de partida no mapa de Entregas, crie um arquivo `.dev.vars` na raiz (ele fica fora do git):
-
-```
-ORIGEM_LAT=-19.0
-ORIGEM_LON=-45.0
-```
-
-### Testes
+Para os testes do modelo, com Python 3:
 
 ```bash
-npm test                                   # API, telas e cálculo, em JavaScript
-python -m unittest discover -s tests       # modelo de predição, inclusive Python × JavaScript
+pip install -r requirements.txt
+python -m unittest discover -s tests
 ```
 
-Os testes da API rodam as migrações de verdade num SQLite em memória; os das telas usam um navegador simulado. Nenhum acessa a internet nem o banco publicado.
+## Documentação
 
-## Publicar
-
-O merge na `main` **não** publica o site. A ordem é:
-
-```bash
-# 1. só se houver migração nova: nos dois bancos, e sempre antes do site
-wrangler d1 migrations apply pascoa --remote
-wrangler d1 migrations apply pascoa-ficticio --remote
-
-# 2. o site e a API
-wrangler pages deploy --branch main
-```
-
-Variáveis do projeto no Cloudflare Pages, configuradas como secrets e nunca no `wrangler.toml`:
-
-| Variável | Para quê |
-|---|---|
-| `ACCESS_TEAM_DOMAIN` | Domínio da equipe no Cloudflare Access |
-| `ACCESS_AUD` | Código do aplicativo no Access. Sem ele e o domínio, a API recusa todo acesso |
-| `ORIGEM_LAT`, `ORIGEM_LON` | Ponto de partida das entregas. Opcionais |
-
-Mudou um secret, é preciso publicar de novo. O Access deve cobrir o domínio inteiro, inclusive as prévias.
-
-## Organização do código
-
-| Pasta | Conteúdo |
-|---|---|
-| `site/` | Telas. Cada uma tem `.html`, `.js` e `.css` próprios; `comum.js` e `styles.css` valem para todas |
-| `site/_headers` | Cabeçalhos de segurança das telas |
-| `functions/api/` | Rotas da API: o caminho do arquivo é o endereço. `_middleware.js` confere o login e escolhe o banco |
-| `functions/_lib/` | Regras de negócio, validação e contas usadas pelas rotas |
-| `db/` | Migrações, dados de teste e importação do histórico ([detalhes](db/README.md)) |
-| `docs/api.md` | Contrato da API: rotas, formatos, erros e regras |
-| `scripts/predicao.py` | Modelo de predição de referência |
-| `scripts/enderecos_ibge.py` | Gera `site/enderecos.json` a partir da lista de endereços do IBGE (CNEFE, Censo 2022) |
-| `data/historico/` | Vendas de 2024 e 2025, sem dados pessoais |
-| `tests/` | Testes; `tests/apoio/` tem o banco em memória e o navegador simulado |
-
-Os arquivos das telas maiores seguem a mesma divisão: funções puras, estado sem DOM (que os testes usam), HTML e, por último, a ligação com a página.
-
-**Convenções:** código, comentários e commits em português; dinheiro em centavos; datas em `AAAA-MM-DD`; mudanças só por PR. As regras completas estão em [`CLAUDE.md`](CLAUDE.md).
-
-## Privacidade e segurança
-
-- **Sem dados pessoais no repositório.** Clientes e pedidos ficam só no banco; o histórico em `data/` não tem nome, telefone nem endereço, e os testes usam dados inventados.
-- **Login conferido duas vezes.** O Cloudflare Access barra quem não é autorizado, e a API confere a assinatura do token em toda rota.
-- **Mapa.** O OpenStreetMap recebe a região mostrada na tela, nunca nome nem endereço. A sugestão de local é procurada no próprio aparelho.
-- **Entradas.** Todo valor recebido chega ao SQL como parâmetro, os textos têm limite de tamanho, e o que vai para a tela é escapado. Uma política de conteúdo (CSP) limita de onde a página carrega scripts.
-- **Dados de teste separados.** O botão de dados de teste, no menu, usa outro banco, com dados inventados. Se ele não existir, a API dá erro em vez de usar o de verdade.
+- [Desenvolvimento](docs/desenvolvimento.md): organização do código, testes, segurança e publicação
+- [Contrato da API](docs/api.md): rotas, formatos, erros e regras
+- [Banco de dados](db/README.md): migrações, dados de teste e importação do histórico
 
 ## Sobre o projeto
 
-Projeto pessoal. O foco inicial foi a análise de dados e a modelagem probabilística; a interface e boa parte da implementação foram feitas com o Claude Code, também como experimento sobre a ferramenta.
+Projeto pessoal de [Luís Henrique](https://github.com/luishcarvalho). O foco inicial foi a análise de dados e a modelagem probabilística; a interface e boa parte da implementação foram feitas com o Claude Code, também como experimento sobre a ferramenta.
