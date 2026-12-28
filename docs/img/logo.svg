@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Páscoa Dashboard: um coelho em forma de ovo, com um histograma na barriga">
-<clipPath id="ovo"><path d="M100 70C133 70 153 108 153 140C153 171 130 192 100 192C70 192 47 171 47 140C47 108 67 70 100 70Z"/></clipPath>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Páscoa Dashboard: um coelho formado por barras de gráfico">
 <rect width="200" height="200" rx="46" fill="#b53f17"/>
-<g transform="translate(-2 9) scale(.92)">
-<path d="M91 88C70 72 56 40 62 18C64 9 74 8 80 16C93 33 98 62 97 86Z" fill="#fff3e6"/>
-<path d="M106 88C112 62 122 44 137 38C150 33 164 42 170 58C173 66 166 71 160 66C150 58 140 60 133 70C127 79 120 86 112 90Z" fill="#fff3e6"/>
-<path d="M100 70C133 70 153 108 153 140C153 171 130 192 100 192C70 192 47 171 47 140C47 108 67 70 100 70Z" fill="#fff3e6"/>
-<circle cx="82" cy="114" r="5" fill="#3b2218"/><circle cx="118" cy="114" r="5" fill="#3b2218"/><path d="M94 124h12l-6 7z" fill="#3b2218" stroke="#3b2218" stroke-width="3" stroke-linejoin="round"/>
-<g clip-path="url(#ovo)"><rect x="49" y="176" width="12" height="29" rx="2" fill="#eb9a75"/><rect x="64" y="168" width="12" height="37" rx="2" fill="#eb9a75"/><rect x="79" y="157" width="12" height="48" rx="2" fill="#eb9a75"/><rect x="94" y="151" width="12" height="54" rx="2" fill="#eb9a75"/><rect x="109" y="159" width="12" height="46" rx="2" fill="#eb9a75"/><rect x="124" y="169" width="12" height="36" rx="2" fill="#eb9a75"/><rect x="139" y="178" width="12" height="27" rx="2" fill="#eb9a75"/></g>
-</g>
+<g fill="#eb9a75"><rect x="43" y="79" width="24" height="92" rx="8"/><rect x="133" y="97" width="24" height="74" rx="8"/></g>
+<path fill="#fff3e6" d="M73 37a8 8 0 0 1 8-8h8a8 8 0 0 1 8 8v68h6V53a8 8 0 0 1 8-8h8a8 8 0 0 1 8 8v110a8 8 0 0 1-8 8H81a8 8 0 0 1-8-8z"/>
+<g fill="#3b2218"><circle cx="87" cy="129" r="4.5"/><circle cx="113" cy="129" r="4.5"/><path d="M95 139h10l-5 6z" stroke="#3b2218" stroke-width="2.5" stroke-linejoin="round"/></g>
 </svg>

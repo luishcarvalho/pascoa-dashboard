@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/logo.svg" width="128" alt="Logo: um coelho em forma de ovo, com um histograma na barriga">
+  <img src="docs/img/logo.svg" width="128" alt="Logo: um coelho formado por barras de gráfico">
 </p>
 
 <h1 align="center">Páscoa Dashboard</h1>
